@@ -206,3 +206,5 @@ Documented (Quinbook help), not tested. What it settles for option C:
 | Studio (group 13174) and merch in Quinbook orders | None found: no Time Crimes, Parlay-1, Studio extras or merch lines in the latest 6,000 orders (2025-11-17 to 2026-12-06). The `isku` filter returns 0 even for the sweater with 7 historic orders | list scan, `dbd38f491e8b4018b909125dfb4c6f83` |
 
 Conclusion: merch is sold through SumUp today, not through Quinbook orders, so a merch sale as a Quinbook order is new and must be proven in the POC (stock decrement included). The rate of group 13174 stays unknown; parked at Rik's request.
+
+Update 2026-12-06: at Rik's request tried to set up the POC in Quinbook by API. `POST /v1/stock/categories` with `{"name":"TEST-Beurs app"}` answered 403 "Access to internal API is forbidden for api users" (x-request-id `dba710ee25d54177833cdf83fb2dc902`); nothing was created. The public spec has no route to create items or change TicketShop settings. These three POC steps (category, TEST-VOUCHER item, second shop) must be done in the backend.
