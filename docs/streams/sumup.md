@@ -87,3 +87,14 @@ Node 22, no dependencies. They send no Authorization header: the egress proxy in
 **C. Own host app on the SumUp Cloud API.** Documented and feasible, but only with a SumUp **Solo**, an Affiliate Key, and a reader that is logged out of the POS (pairing requires it; whether it can still serve the POS app is unknown). Attribution, guest email and stock live in our app and log, not in SumUp; SumUp gets our sale id and host id in `foreign_transaction_id` and `affiliate.tags`. Tips can be asked per checkout with `tip_rates`, or left off for vouchers. Result by webhook `solo.transaction.updated` or polling. Nothing proven live yet: 0 readers paired, reader models unknown.
 
 **D. SumUp POS for payment, one small page for the voucher.** Best fit with what is proven today. The host sells the voucher in the POS as now (own profile, voucher items at 127.50/170/195.50/212.50 at 9%). The page polls the Sales API, shows that host's recent unissued voucher sales (matched on `user_id` to the member list, item name to credit), the host taps the sale and the guest's email, and the page issues the Quinbook code. Attribution and tips come from SumUp, the guest email from the page, the payment proof is the SumUp sale id and transaction code. Open: whether the page can run on the POS Lite tablet (check 7), and SumUp inventory stays a closed box for stock.
+
+## Additions from the Cloud API and Sales API guides (pasted by Rik, 2026-12-06)
+
+Documented, not tested. Only what is new compared with the rows above:
+
+| Topic | Guide says | Meaning for option C |
+|---|---|---|
+| Menu lock | `PATCH /v0.1/merchants/{code}/readers/{id}/settings` with `menu_lock {enabled, passcode}` (4 digits) asks for a passcode before the Solo menu opens. Solo firmware 3.3.44.0+; reader must be online; `GET .../settings` reads it back | Hosts cannot log the Solo in, disconnect the API or change Wi-Fi by accident. Set it right after pairing. Raises the firmware needed for C to 3.3.44.0 |
+| Connectivity | Wi-Fi or mobile data; mobile data must be enabled by SumUp; Wi-Fi wins when both are on. Keep the Solo plugged in | Use the Beurs Wi-Fi; ask SumUp about mobile data only as a fallback |
+| Payment methods | Card only (`payment_type` omitted, `null` or `card`); anything else 422 | No cash or other methods through the reader; cash stays a separate button in our app |
+| Sales API access | OAuth scope `sales.read` plus `merchant.read`; `POST /v1.0/merchants/{code}/sales/search` (max 25 per page), 2 years of history; `User-Agent` required | Settles the open point in the OAuth section: a read-only OAuth token for reconciliation needs `sales.read`, not only `transactions.history`. Whether Cloud API payments appear as sales is not stated; check in the first test |

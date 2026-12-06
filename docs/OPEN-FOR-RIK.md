@@ -47,7 +47,7 @@ Status 2026-12-06: Rik asked Quinbook about restricting vouchers; waiting for th
 
 - Sizes: merch has no sizes in Quinbook today (one item per colour; Rik confirmed 2026-12-06), and the item screen and help text show no variants or article groups. Proposed: one item per size with a naming convention (`Sweater Black - Gold Embroidery | M`) that the app groups on; existing stock (e.g. 60 black sweaters) must be counted once per size. Still to check: whether "Add item" offers a group type. Items can only be created in the backend, not by API.
 
-- Sherlocked owns two SumUp Solos (Rik, 2026-12-06). Still needed: their firmware version (Settings > About on the Solo; 3.3.24.3+ for Cloud API checkouts) and whether the hostdesk and Alchemist readers are these Solos.
+- Sherlocked owns two SumUp Solos (Rik, 2026-12-06). Still needed: their firmware version (Settings > About on the Solo; 3.3.24.3+ for Cloud API checkouts, 3.3.44.0+ for the menu lock that stops hosts from changing the reader) and whether the hostdesk and Alchemist readers are these Solos.
 - SumUp Affiliate Key: me.sumup.com > Settings > For developers > Affiliate Keys (suggested app id `nl.sherlocked.aftersales`). Set as `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`.
 - Optional: SumUp sandbox account plus Virtual Solo, to test option C for free.
 - What are the room items in the SumUp POS (The Vault EUR 209/219/229 and similar): bookings paid at the desk or gift cards? Why are custom amounts used (all at 21% VAT)?
