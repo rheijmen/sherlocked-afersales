@@ -13,7 +13,7 @@ Kept for the record:
 ## Done
 
 - Quinbook permissions `ADD-CASHCOUPONS` / `LIST-CASHCOUPONS` granted; Q1 proven; test coupon removed (2026-12-06).
-- Tax group 13136 confirmed as 9% from existing vouchers.
+- Tax group 13136 taken as the 9% group (Rik's working assumption, 2026-12-06; existing vouchers use it at 9%). Still to verify before go-live, see Ask Quinbook.
 - Quinbook credentials added as env vars (2026-12-06). Login works as API-User "after-sales-beurs".
 - SumUp API key saved as network secret for api.sumup.com (2026-12-06). Read access proven.
 - Network: api3.quinbook.com, developer.sumup.com, mcp.sumup.com allowed (2026-12-06).
@@ -49,6 +49,7 @@ Kept for the record:
 
 ## Ask Quinbook
 
+- Confirm that tax group 13136 is 9% (Rik cannot see it in the backend).
 - Why does api3.quinbook.com call itself "DEV" / "Beta - test system"? It holds our live data (coupons created up to 2026-12-02), so we treat it as production.
 - Can API users restrict a voucher to events (`POST /v1/event/{iEvent}/coupons` answers "internal API is forbidden for api users"), or can `validEvents` be added to `POST /v1/coupons/cash`?
 - Is a voucher bought via a coupon item mailed to the buyer?
