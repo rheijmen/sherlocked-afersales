@@ -230,3 +230,10 @@ Conclusion: **proven.** The order route sells a voucher with credit and price as
 Still open: whether the confirmation mail with the voucher reached the test contact (Rik checks); whether a `pos_sumup`-style handler exists (we used `pos_card`); cleanup (cancel order 11889196 with refund, check the voucher is disabled; leaves a credit note).
 
 Update 2026-12-06 (Rik): the confirmation mail arrived at the test contact. **Mail route proven** for a voucher sold by API with `silent:false`: generic booking confirmation ("Thanks for your booking!", order number 11889196) listing Voucher TEST-VOUCHER, quantity 1, price 0.85, code; plus a voucher PDF with code, dates (sold, valid until), item name and QR code. Problem: **the value (EUR 1.00) appears nowhere**, only the price paid. For an 85% voucher the guest would see "Price 127.50" and not the 150 credit. Fix candidates (backend, not checked): enable the "Discount" variable in the item's Coupon template (Default template: background image plus positioned variables, as on the "€100 Voucher" item), and adjust the confirmation mail text under Settings > Templates.
+
+Q4 cleanup (2026-12-06, Rik's OK):
+- `POST /v2/order/11889196/payments/16274197/refund` 200 (`7d619fb1d53f40b58300ec578fd5622f`): Quinbook does not change the order in place but creates a successor order **11889202** (old one marked CHANGED/cancelled) holding the payment +0.85 and the refund -0.85, net paid 0. Lesson for the app: after a refund, follow the successor order.
+- `POST /v2/order/11889196/cancel` then answers 409 `V2_ORDER_CHANGED` with `successorOrder` (`005a68a9b71d49b1b87f73d18dbaefa9`).
+- `POST /v2/order/11889202/cancel {reason}` 200, refundMethod none (`a32862feafa7494486b78b60c3e809e8`); statuses end in CHANGED > CANCELD.
+- Voucher 4571449: gone from the cash list; coupon tester answers `invalid_deleted` (`b4a41d733cf74db3a04989f521fb5558`). Cancelling the order removes the voucher.
+- Left in place on purpose: item `TEST-VOUCHER` (SKU 238525, backend, offline only) for later tests; delete in the backend when phase 0 ends. Bookkeeping keeps orders 11889196/11889202 with invoice and credit note.
