@@ -8,3 +8,4 @@
 - 2026-12-06: Vouchers valid only for the Beurs rooms and Brain Fog, not for games or merch. All at 9% VAT, so single-purpose voucher, VAT at sale on the amount paid (to be confirmed by the accountant).
 - 2026-12-06: Creating a value code in Quinbook by API is the first test; everything depends on it.
 - 2026-12-06: Working assumption: Quinbook tax group 13136 is the 9% group, used for vouchers. Rik cannot check it in the backend; evidence: all existing cash vouchers use 13136 with `soldTaxRate` 9. Verify with Quinbook or the accountant before go-live.
+- 2026-12-06: No unrestricted voucher. A value voucher must only be redeemable on the Beurs rooms (The Vault, The Architect, The Alchemist) and Brain Fog, not on Studio games (Time Crimes, Parlay-1), Atlantis Protocol, games or merch. How to enforce it is open (see OPEN-FOR-RIK.md).

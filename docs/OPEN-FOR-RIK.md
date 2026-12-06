@@ -27,9 +27,16 @@ Kept for the record:
 | R5 | Q4: sell the voucher as a Quinbook order with SumUp payment | OK to create one live order and invoice (cancelling leaves a credit note). Does a voucher item exist in Quinbook, or may we create `TEST-VOUCHER-ITEM` in the backend? |
 | R6 | S1: EUR 1 payment on a Solo via the Cloud API, refunded | OK, a date, a person with a card at the Beurs. Steps in docs/streams/sumup.md, "Physical test at the Beurs". |
 
+## Voucher restriction (Rik decided 2026-12-06: no unrestricted voucher)
+
+The public API has no field to restrict a voucher to events or SKUs: not in `POST /v1/coupons/cash`, not in `PUT /v1/coupons/{id}`, not on a voucher stock item. The only route (`POST /v1/event/{id}/coupons`) answers "internal API is forbidden for api users". Routes, best first:
+
+1. Ask Quinbook to let API users restrict vouchers: add `validEvents` to `POST /v1/coupons/cash`, or open `POST /v1/event/{id}/coupons` to API users and document its body, or let a voucher stock item carry event restrictions that bought vouchers inherit.
+2. Meanwhile test whether an employee token (Quinbook OAuth authorization_code, one dedicated employee account) may use the internal route. Needs Rik to create an OAuth client in Quinbook and log in once. Undocumented route, so only as a stopgap.
+3. Fallback: set the restriction by hand in the Quinbook backend per voucher. Works only if the backend has that field (not checked), and costs a manual step per sale.
+
 ## Decisions for you
 
-- Voucher restriction: the API cannot limit a voucher to the Beurs rooms + Brain Fog (and today's vouchers are not limited either). Accept unrestricted, ask Quinbook to open it, or set it by hand per voucher?
 - Partly used voucher: single use (rest forfeited) or keep the remaining balance?
 - Pick option A, B, C or D (see docs/PHASE0-SUMMARY.md).
 
@@ -51,7 +58,7 @@ Kept for the record:
 
 - Confirm that tax group 13136 is 9% (Rik cannot see it in the backend).
 - Why does api3.quinbook.com call itself "DEV" / "Beta - test system"? It holds our live data (coupons created up to 2026-12-02), so we treat it as production.
-- Can API users restrict a voucher to events (`POST /v1/event/{iEvent}/coupons` answers "internal API is forbidden for api users"), or can `validEvents` be added to `POST /v1/coupons/cash`?
+- Restricting vouchers to events by API (see "Voucher restriction" above). Also: does the backend let staff set allowed activities per voucher, and is there an event-level setting to refuse vouchers?
 - Is a voucher bought via a coupon item mailed to the buyer?
 - Can one voucher work across two companies (if Brain Fog is separate)?
 - The new shop module (beta) and pricing.
