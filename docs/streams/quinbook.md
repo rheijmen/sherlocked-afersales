@@ -76,6 +76,17 @@ Evidence: `GET /v1/coupons/discount?campaignid=17157` 200 (total 250, x-request-
 
 Possible route without Quinbook changes ("pool route", untested): Rik creates a campaign in the backend restricted to the Beurs rooms + Brain Fog with a pool of single-use coupons. Our page reads unused codes with `GET /v1/coupons/discount?campaignid=...`, sets the amount and a marker with `PUT /v1/coupons/{id}` (`discountAmount`, `description`), and mails the code. Open: whether a campaign allows a fixed EUR amount, whether the PUT is allowed and keeps the restriction, and the accounting effect: a discount coupon lowers the booking price (no remaining balance, no sale price in Quinbook), unlike a value voucher. Needs a `TEST-` campaign from Rik and the accountant's view.
 
+### Quinbook setting: vouchers and a different tax rate (2026-12-06, Rik's screenshot)
+
+Quinbook backend setting "Allow vouchers to be redeemed for experiences and items with a different tax rate" is **No** (the default). Quinbook's note: by default it blocks redeeming a voucher on experiences and items with a different tax rate than the voucher.
+
+Meaning, with our voucher in tax group 13136 (9%):
+- Anything at another rate cannot be paid with the voucher. Merch at 21% is blocked by this alone.
+- Anything at 9% outside the Beurs rooms and Brain Fog is **not** blocked by it: the Dream Journal (9%), and the Studio games (group 13174) and Atlantis Protocol (group 14214) if their rate is also 9%.
+- The rate behind a tax group is not visible through the API: `GET /v1/event/{id}` returns `taxRate: 0` for every ticket pool (x-request-ids `2936e3be700a4fba835f947b06d3e897` Vault, `39fd60892ded4f0b8cda803d6e3835e7` Time Crimes). Rik must look up the rate of groups 13174 and 14214 in the backend.
+- VAT: with this setting on No, a voucher can only be spent at its own rate, which is what a single-purpose voucher needs (VAT known at sale). Keep it on No.
+- The coupon tester (`/v1/coupons/{id}/test`) said "valid" on Time Crimes, but its documented checks include no tax-rate check, so it does not settle this. A cart price check (`GET /v2/order/cart/{id}/calculate`, `couponErrors`) would; it needs the order permissions.
+
 Permissions to grant the API-User "after-sales-beurs" for the rest of phase 0: `ADD-CASHCOUPONS`, `LIST-CASHCOUPONS` (Q1); `LIST-STOCK` (Q5); `ADD-BOOKINGS`, `EDIT-BOOKINGS`, `LIST-BOOKINGS` (Q2, Q4, only with Rik's OK).
 
 ## Results
