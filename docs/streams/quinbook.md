@@ -237,3 +237,5 @@ Q4 cleanup (2026-12-06, Rik's OK):
 - `POST /v2/order/11889202/cancel {reason}` 200, refundMethod none (`a32862feafa7494486b78b60c3e809e8`); statuses end in CHANGED > CANCELD.
 - Voucher 4571449: gone from the cash list; coupon tester answers `invalid_deleted` (`b4a41d733cf74db3a04989f521fb5558`). Cancelling the order removes the voucher.
 - Left in place on purpose: item `TEST-VOUCHER` (SKU 238525, backend, offline only) for later tests; delete in the backend when phase 0 ends. Bookkeeping keeps orders 11889196/11889202 with invoice and credit note.
+
+Update 2026-12-06: merch sale as a Quinbook order with automatic stock decrement is not tested separately. Rik confirms from practice that Quinbook lowers stock on every sale (also in the help text; the sweater item shows 7 sold). The API route is the same as the proven voucher order (Q4), so a separate TEST-MERCH run is skipped.
