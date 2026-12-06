@@ -196,3 +196,13 @@ Documented (Quinbook help), not tested. What it settles for option C:
 | Sell a voucher in the backend | New booking, add the voucher item, customer info, "On-site payment", then "Pay now" with a payment method. With prepayment the PDF is delivered automatically once paid | This is the flow Q4 must reproduce by API (cart, checkout, `POST /v2/order/{id}/payments`). To test: is the PDF also mailed after an on-site payment |
 | Manual voucher | Promotions > Voucher overview; no revenue in Quinbook | Only for goodwill/raffles, not for sales at the Beurs |
 | CSV import | Settings > Other > Coupon import, type Voucher or Campaign coupons, with tax group | Not needed now; a fallback for bulk vouchers |
+
+## Orders read (orchestrator, 2026-12-06, read-only, `LIST-BOOKINGS`)
+
+| Question | Result | Evidence |
+|---|---|---|
+| VAT on Beurs rooms and Brain Fog orders | 9% on every line | `GET /v2/order?ievent=12770` / `21097` and `GET /v2/order/{id}`, x-request-ids `7960a840983b4f4c94a460c4bb3f4db9`, `f81534b9ec7b402fb83a4e90c8c8f23b` |
+| VAT on Atlantis Protocol | 21% (orders Nov 2025) | `GET /v2/order?ievent=18273`, `d726eb3c128941f6ae61a49a935f4953` |
+| Studio (group 13174) and merch in Quinbook orders | None found: no Time Crimes, Parlay-1, Studio extras or merch lines in the latest 6,000 orders (2025-11-17 to 2026-12-06). The `isku` filter returns 0 even for the sweater with 7 historic orders | list scan, `dbd38f491e8b4018b909125dfb4c6f83` |
+
+Conclusion: merch is sold through SumUp today, not through Quinbook orders, so a merch sale as a Quinbook order is new and must be proven in the POC (stock decrement included). The rate of group 13174 stays unknown; parked at Rik's request.
