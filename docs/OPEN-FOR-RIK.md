@@ -67,6 +67,7 @@ Status 2026-12-06: Rik asked Quinbook about restricting vouchers; waiting for th
 - Is a voucher bought via a coupon item mailed to the buyer?
 - Can one voucher work across two companies (if Brain Fog is separate)?
 - The new shop module (beta) and pricing.
+- The API-User has the "Items & Games" Add/Edit/Add movements permissions, yet the stock item and movement routes answer "internal API is forbidden for api users". Can these be opened to API users (create items and sizes, book stock movements)?
 
 ## Ask SumUp
 
