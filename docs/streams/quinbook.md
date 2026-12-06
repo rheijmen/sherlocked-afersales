@@ -161,3 +161,20 @@ Run from the repo root: `node --env-file=.env scripts/phase0/<script>.mjs`. In a
 | `q4-sell-voucher-order.mjs` | live order, invoice, payment | **NOT TO RUN without Rik's OK** |
 
 Run order once credentials exist: q0, q6 (gives the 9% `iTaxGroup` and room event ids), q5, q1, q1 `--probe`, q1 `--execute --taxgroup <id> --attach-events <rooms> --test-skus <room sku>,<merch sku>`, q1-cleanup `--execute`. Then stop and report; Q2 to Q4 wait for Rik.
+
+## Q5 live run: items, merch and stock (orchestrator, 2026-12-06)
+
+Read-only. `GET /v1/stock/en` (x-request-ids `914fcdfc07144f298bb63242c74ef60a`, `5db25280a9de43da9edc868af8e3f496`): HTTP 200, 117 items (none deleted), 7 categories. Script `scripts/phase0/q5-read-items-stock.mjs`, output `scripts/phase0/out/q5-stock.json` (gitignored).
+
+| Question | Result | Evidence | Conclusion |
+|---|---|---|---|
+| What is in Quinbook | 101 coupon items (vouchers and gift cards, incl. many "15%" room/player-count items at 85% of their value), 2 free-amount gift cards (`VARIABLE`), 14 generic items (fees, packages, Studio extras), 12 merch items | item list | Voucher items with separate value and price already exist; the 85% pattern is in use today |
+| Merch structure | Flat: one item per colour/print (5 sweaters, 2 T-shirts, tote bag, 3 boxed games, Dream Journal). **No sizes anywhere.** Article-group fields (`iStockItemGroup`, `groupName`, `groupLabel`, `groupSort`) exist but are empty on all 117 items | `iStockItemGroup: null` on every item | Variants are supported by the data model but not used. Sizes are not tracked at all today |
+| Merch stock | Sweater Black 60, Green 7, Red/Black 7, Blue -1, Red/Gold 0; T-shirt Black 31, White 15; tote 50; Emerald Flame 30, Medusa Report 32, Vandermist Dossier 27. `hasStock: true`, `minStock: 1` | `totalStock` | Plausible numbers, one store-wide count per item, no locations |
+| Stock on vouchers | Negative numbers (e.g. Alchemist presale 2nd batch -468) | `totalStock` | Quinbook decrements stock on every sale even when no stock is kept; negative = units sold. Ignore stock for vouchers |
+| Merch tax group | All merch items use tax group **14214**, as does the Atlantis Protocol event. `taxrate` is 0 on every item (the rate is not exposed) | `iTaxgroup` | 14214 is most likely the "products" 21% group Rik saw on the Dream Journal. If so, the setting "vouchers not on a different tax rate" already blocks merch with a 9% voucher, and Atlantis Protocol is at 21% (to confirm) |
+| Dream Journal | Two items: 40290 (tax group 14214, in the shop categories, POS and web) and 40278 (tax group 13136, same name and price) | items 40278, 40290 | Fix item 40290 to 9% or retire it and keep 40278; Rik to choose in the backend |
+| Images | Every merch item has small/medium/full image URLs | `imageMediumUrl` | A web app can show product photos straight from Quinbook |
+| Create or change items by API | Not possible: the public spec has only `GET /v1/stock/{language}`. Category management and single-item routes from the changelog answer 403 for the API user (`/v1/stock/skus`, `/v1/stock/movements`, `/v1/stock/items/{id}`) | swagger, probes | Items, sizes and stock are maintained in the Quinbook backend; the app only reads them |
+
+Consequence for option C: the app reads the item list from Quinbook and shows whatever is there, so a new item or size added in the backend appears in the app without a code change. For sizes, either use Quinbook article groups (one main product with S/M/L/XL sub-items, each its own stock), or a naming convention (`Sweater Black - Gold Embroidery | M`) that the app groups on. Article groups are cleaner if the backend lets staff create them; to be checked in the backend.
