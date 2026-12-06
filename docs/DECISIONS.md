@@ -1,0 +1,9 @@
+# Decisions (taken by Rik)
+
+- 2026-12-02/03: Value voucher replaces the per-room gift card and the Atlantis Protocol envelope. Credit amounts 150/200/230/250 plus free amount from 100. Guest pays 85%. No day restrictions. Never stackable.
+- 2026-12-03: Host bonus EUR 10 gross per voucher, paid through payroll. No commission on merch. No merch discount.
+- 2026-12-04: Pickup of online orders is out of scope for this project.
+- 2026-12-04: Discover first. Goal is the smoothest sale needing almost no training, close to today's process. Quinbook is the preferred single source of truth, but stock may live in SumUp inventory or an own database. Balance day on 1 or 2 January 2027 for opening stock.
+- 2026-12-06: Mail preferably goes out through Quinbook (not Resend), if Quinbook can mail a code created by API.
+- 2026-12-06: Vouchers valid only for the Beurs rooms and Brain Fog, not for games or merch. All at 9% VAT, so single-purpose voucher, VAT at sale on the amount paid (to be confirmed by the accountant).
+- 2026-12-06: Creating a value code in Quinbook by API is the first test; everything depends on it.
