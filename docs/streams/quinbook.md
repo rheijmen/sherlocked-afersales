@@ -62,6 +62,20 @@ Credentials present as env vars. Read-only calls plus one permission probe that 
 
 **Test objects created in Quinbook (all removed):** cash coupon `TEST-VOUCHER-150`, iCoupon 4571437, created 2026-12-06 21:55, disabled and deleted the same minute. Never used. Event attachment failed, so nothing to detach.
 
+### Campaigns, coupons and vouchers (2026-12-06, after Rik's backend screenshots)
+
+Quinbook's backend menu "Promotions" has three things: Campaigns, Coupon overview, Voucher overview.
+
+| Thing | What it is | API | Restriction to events |
+|---|---|---|---|
+| Voucher (Voucher overview) | Value voucher, `type: cash`. Holds credit, tracks use, sale price and VAT at sale. | `/v1/coupons/cash` (public). Create proven. | Not settable by API. 0 of the 100 newest real vouchers have a campaign or `validEvents`. |
+| Coupon (Coupon overview) | Discount coupon, `type: discount`, % or amount. | `/v1/coupons/discount` (public), list with `campaignid` filter. | Only through a campaign. |
+| Campaign | Container with rules: applies to events and products, weekdays, participants, payment methods, single use. Holds a pool of coupons ("Add coupons"). | `/v1/campaign*` exists (changelog 2026), but **403 "internal API is forbidden for api users"** for list, detail and coupons. | **Yes, and coupons inherit it**: a coupon of campaign 17157 ("10 % Aftersales | Alchemist codes") reads `validEvents: [The Alchemist]` and two SKUs. |
+
+Evidence: `GET /v1/coupons/discount?campaignid=17157` 200 (total 250, x-request-id `20b364e6c4394008bafe87ab5e7d322e`), detail of one coupon shows the inherited restriction; `GET /v1/campaign`, `/v1/campaign/17157`, `/v1/campaign/17157/coupons` 403 (x-request-ids `01afd6b566364cd6a271126b41065ed1`, `d24c87ade7b44c558ccde2883394e0aa`, `68c8df92681c4c0eb6a76d52b213f47b`).
+
+Possible route without Quinbook changes ("pool route", untested): Rik creates a campaign in the backend restricted to the Beurs rooms + Brain Fog with a pool of single-use coupons. Our page reads unused codes with `GET /v1/coupons/discount?campaignid=...`, sets the amount and a marker with `PUT /v1/coupons/{id}` (`discountAmount`, `description`), and mails the code. Open: whether a campaign allows a fixed EUR amount, whether the PUT is allowed and keeps the restriction, and the accounting effect: a discount coupon lowers the booking price (no remaining balance, no sale price in Quinbook), unlike a value voucher. Needs a `TEST-` campaign from Rik and the accountant's view.
+
 Permissions to grant the API-User "after-sales-beurs" for the rest of phase 0: `ADD-CASHCOUPONS`, `LIST-CASHCOUPONS` (Q1); `LIST-STOCK` (Q5); `ADD-BOOKINGS`, `EDIT-BOOKINGS`, `LIST-BOOKINGS` (Q2, Q4, only with Rik's OK).
 
 ## Results
