@@ -82,3 +82,7 @@ Status 2026-12-06: Rik asked Quinbook about restricting vouchers; waiting for th
 - Accountant: VAT for the voucher (single-purpose, 9%, at sale); which system books voucher revenue (SumUp or Quinbook) so it is not counted twice; payroll for the host bonus.
 - Victor: does the value voucher replace the Atlantis Protocol?
 - Voucher validity (three years was mentioned), EUR 75/100 amounts, location list, balance day on 1 or 2 January.
+
+## Later (backlog)
+
+- Voucher PDF design (Rik, 2026-12-06: the Quinbook example template is not good enough). Quinbook's coupon template is plain HTML/CSS with placeholders: `[PUBLIC_DESCRIPTION]`, `[DISCOUNT]`, `[CODE]`, `[QRIMAGE]`, `[REC_COMPANYNAME]`, `[REC_FIRSTNAME]`, `[REC_LASTNAME]`, `[REC_ADDRESS]`, `[REC_ZIP]`, `[REC_CITY]`, `[VALIDTHRU]`, `[CREATED_AT]`, `[DATE]`, `[ORDER_ID]`, `[ORDER_AT]` (per item: tab "Coupon template"). Build a Sherlocked-branded template in English (and Dutch?), test how Quinbook's PDF renderer handles fonts, images and layout before polishing. Check first which template the current voucher items use.
