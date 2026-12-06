@@ -35,7 +35,7 @@ The public API has no field to restrict a voucher to events or SKUs: not in `POS
 2. Meanwhile test whether an employee token (Quinbook OAuth authorization_code, one dedicated employee account) may use the internal route. Needs Rik to create an OAuth client in Quinbook and log in once. Undocumented route, so only as a stopgap.
 3. Fallback: set the restriction by hand in the Quinbook backend per voucher. Works only if the backend has that field (not checked), and costs a manual step per sale.
 
-Partial restriction already exists: Quinbook's setting "Allow vouchers to be redeemed for experiences and items with a different tax rate" is No, so a 9% voucher cannot be spent on anything at another rate. Group 13174 (Time Crimes, Parlay-1) is 21% ("products", Rik 2026-12-06), so the Studio games are blocked. Still to check: the rate of group 14214 (Atlantis Protocol), e.g. on an Atlantis invoice. Remaining gap: 9% merch such as the Dream Journal. Keep the setting on No.
+Partial restriction already exists: Quinbook's setting "Allow vouchers to be redeemed for experiences and items with a different tax rate" is No, so a 9% voucher cannot be spent on anything at another rate. Group 13174 (Time Crimes, Parlay-1) is 21% ("products", Rik 2026-12-06), so the Studio games are blocked. Still to check: the rate of group 14214 (Atlantis Protocol), e.g. on an Atlantis invoice. Dream Journal: Rik says it is or should be 21% (2026-12-06), but SumUp sells it at 9% today (proven: transaction `vat_rate` 0.09) and docs/PLAN.md also says 9%. Accountant to decide the right rate; fix the SumUp item and the Quinbook item to match. If it is 21%, the 9% voucher is blocked on it too, and Atlantis Protocol (group 14214) is the only possible gap left. Keep the setting on No.
 
 Status 2026-12-06: Rik asked Quinbook about restricting vouchers; waiting for their answer. The campaign "pool route" (docs/streams/quinbook.md) is on hold until then. If tested later, use campaign 17157 only with unused codes and Rik's OK (it has 19 uses by real guests).
 
@@ -76,6 +76,7 @@ Status 2026-12-06: Rik asked Quinbook about restricting vouchers; waiting for th
 
 ## Others
 
+- Accountant: correct VAT rate of the Dream Journal (sold at 9% in SumUp today; Rik expects 21%).
 - Accountant: VAT for the voucher (single-purpose, 9%, at sale); which system books voucher revenue (SumUp or Quinbook) so it is not counted twice; payroll for the host bonus.
 - Victor: does the value voucher replace the Atlantis Protocol?
 - Voucher validity (three years was mentioned), EUR 75/100 amounts, location list, balance day on 1 or 2 January.
