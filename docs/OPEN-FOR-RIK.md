@@ -35,7 +35,7 @@ The public API has no field to restrict a voucher to events or SKUs: not in `POS
 2. Meanwhile test whether an employee token (Quinbook OAuth authorization_code, one dedicated employee account) may use the internal route. Needs Rik to create an OAuth client in Quinbook and log in once. Undocumented route, so only as a stopgap.
 3. Fallback: set the restriction by hand in the Quinbook backend per voucher. Works only if the backend has that field (not checked), and costs a manual step per sale.
 
-Partial restriction already exists: Quinbook's setting "Allow vouchers to be redeemed for experiences and items with a different tax rate" is No, so a 9% voucher cannot be spent on anything at another rate. Check in the backend which rate tax groups 13174 (Time Crimes, Parlay-1) and 14214 (Atlantis Protocol) carry. If both differ from 9%, only 9% merch such as the Dream Journal remains open. Keep the setting on No.
+Partial restriction already exists: Quinbook's setting "Allow vouchers to be redeemed for experiences and items with a different tax rate" is No, so a 9% voucher cannot be spent on anything at another rate. Group 13174 (Time Crimes, Parlay-1) is 21% ("products", Rik 2026-12-06), so the Studio games are blocked. Still to check: the rate of group 14214 (Atlantis Protocol), e.g. on an Atlantis invoice. Remaining gap: 9% merch such as the Dream Journal. Keep the setting on No.
 
 Status 2026-12-06: Rik asked Quinbook about restricting vouchers; waiting for their answer. The campaign "pool route" (docs/streams/quinbook.md) is on hold until then. If tested later, use campaign 17157 only with unused codes and Rik's OK (it has 19 uses by real guests).
 
