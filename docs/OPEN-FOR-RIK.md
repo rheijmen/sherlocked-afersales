@@ -1,22 +1,64 @@
 # Open for Rik (not code)
 
-## Needed now to unblock phase 0 (added 2026-12-06 by the orchestrator)
+Updated 2026-12-06 after both phase 0 streams. Detail: docs/PHASE0-SUMMARY.md and docs/streams/*.md.
 
-| # | What | Why | How |
-|---|------|-----|-----|
-| R1 | Quinbook service-account credentials as environment variables `QUINBOOK_CLIENT_ID` and `QUINBOOK_CLIENT_SECRET` | Q1 (the gate) and every other Quinbook check. The token endpoint takes the secret in the request body, so a header-injected network secret does not work here. | Cloud environment menu in the session title bar, environment "After-Sales-Shop", Edit, Environment variables. Add both lines. They apply the next time the session starts or resumes. Values never go in chat or in the repo. |
-| R2 | SumUp API key, saved as a network secret for host `api.sumup.com` | S1-S3 read-only checks (merchant, readers, transactions, members) | SumUp dashboard (me.sumup.com) under the main account: Developers / API keys, create a secret key. Save it in the secure form the orchestrator opens (it is injected as `Authorization: Bearer` for api.sumup.com only). |
-| R3 | SumUp Affiliate Key and its App ID | Needed for any Cloud API reader checkout (option C) | SumUp dashboard: Developers / Affiliate Keys. Not very secret, but still set as environment variables `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`, plus `SUMUP_MERCHANT_CODE`. |
-| R4 | Model of both card readers (hostdesk downstairs, The Alchemist) | Cloud API works only with specific readers (S1, check 5) | Look at the back of the reader or in the SumUp app under Card readers. |
-| R5 | OK plus a person at the Beurs for one EUR 1 reader test, refunded straight after | S1: proves the Cloud API end to end. Needs a physical card tap. | Pick a moment; the script is prepared by the SumUp stream. |
-| R6 | OK for Quinbook writes beyond a TEST coupon: a test booking (can block a real slot), a test order with payment (creates a live invoice number), a test mail to an internal address | Q2, Q3, Q4 | Name the room and time slot, and the internal email address to use. |
+## To unblock the gate (Q1)
 
-## Earlier open points
+| # | What | How |
+|---|------|-----|
+| R1 | Quinbook service-account credentials as environment variables `QUINBOOK_CLIENT_ID` and `QUINBOOK_CLIENT_SECRET` | Cloud environment menu in the session title bar, environment "After-Sales-Shop", Edit, Environment variables. The token endpoint takes the secret in the request body, so a network secret does not work. Applies at the next session start or resume. Never in chat or the repo. |
+| R2 | Give the Quinbook API-User the permissions "Add Vouchers" (`ADD-CASHCOUPONS`) and "List Vouchers" (`LIST-CASHCOUPONS`), plus "List Activities" (`LIST-EVENTS`), "List Items" (`LIST-STOCK`), "Add Orders" / "Edit Orders" (`ADD-BOOKINGS`, `EDIT-BOOKINGS`) | Quinbook backend, user management of the API-User, or ask support@quinbook.com. Most likely cause of the earlier 403. |
+
+## Done
+
+- SumUp API key saved as network secret for api.sumup.com (2026-12-06). Read access proven.
+- Network: api3.quinbook.com, developer.sumup.com, mcp.sumup.com allowed (2026-12-06).
+
+## Needs your OK before we run it
+
+| # | Test | What we need from you |
+|---|------|-----------------------|
+| R3 | Q2: redeem a test voucher on a test booking | OK; a room and a far-future quiet slot; one room or game the voucher must NOT work on; one merch item |
+| R4 | Q3: mail route | An internal Sherlocked email address and an internal test contact in Quinbook |
+| R5 | Q4: sell the voucher as a Quinbook order with SumUp payment | OK to create one live order and invoice (cancelling leaves a credit note). Does a voucher item exist in Quinbook, or may we create `TEST-VOUCHER-ITEM` in the backend? |
+| R6 | S1: EUR 1 payment on a Solo via the Cloud API, refunded | OK, a date, a person with a card at the Beurs. Steps in docs/streams/sumup.md, "Physical test at the Beurs". |
+
+## Decisions for you
+
+- Partly used voucher: single use (rest forfeited) or keep the remaining balance?
+- Pick option A, B, C or D (see docs/PHASE0-SUMMARY.md).
+
+## To provide or check
+
+- Model and firmware of the readers: hostdesk downstairs, The Alchemist, and the one in the POS Lite bundle. Option C needs a SumUp Solo.
+- SumUp Affiliate Key: me.sumup.com > Settings > For developers > Affiliate Keys (suggested app id `nl.sherlocked.aftersales`). Set as `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`.
+- Optional: SumUp sandbox account plus Virtual Solo, to test option C for free.
+- Gunnar: does the POS Lite tablet have a browser (check 7)?
+- What are the room items in the SumUp POS (The Vault EUR 209/219/229 and similar): bookings paid at the desk or gift cards? Why are custom amounts used (all at 21% VAT)?
+- Process: hosts always sell under their own SumUp profile, never the owner account (about 15% of recent sales cannot be attributed).
+
+## Security
 
 - Rotate the SumUp account password (spoken in the recorded conversation).
-- Reader models (hostdesk, The Alchemist). Gunnar: does the POS Lite tablet have a browser?
-- Ask SumUp: profiles per person, tip reporting, reader-only plan and the tablet.
-- Ask Quinbook: the new shop module (beta), pricing, whether API-created codes get mailed.
-- Accountant: VAT for the voucher (single-purpose, 9%, at sale), reports, and payroll for the host bonus.
+- Rotate the SumUp API key after phase 0: it can read every staff member's POS PIN in clear text.
+
+## Ask Quinbook
+
+- Is api3.quinbook.com production? Its status says "DEV" and its swagger says "Beta - test system".
+- Body of `POST /v1/event/{iEvent}/coupons` (to limit a voucher to the Beurs rooms and Brain Fog).
+- Is a voucher bought via a coupon item mailed to the buyer?
+- Can one voucher work across two companies (if Brain Fog is separate)?
+- The new shop module (beta) and pricing.
+
+## Ask SumUp
+
+- Can a Cloud API checkout be recorded under an operator profile?
+- Can one Solo serve the POS app and the Cloud API at the same time?
+- Is the guest's receipt email available by API?
+- Reader-only plan cost, and what happens to the POS Lite tablet; tip reporting.
+
+## Others
+
+- Accountant: VAT for the voucher (single-purpose, 9%, at sale); which system books voucher revenue (SumUp or Quinbook) so it is not counted twice; payroll for the host bonus.
 - Victor: does the value voucher replace the Atlantis Protocol?
 - Voucher validity (three years was mentioned), EUR 75/100 amounts, location list, balance day on 1 or 2 January.
