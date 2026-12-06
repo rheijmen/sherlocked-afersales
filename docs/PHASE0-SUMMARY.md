@@ -10,17 +10,17 @@ Update 2026-12-06, after Rik added the Quinbook credentials:
 - **The 403 is proven**: the API-User lacks `ADD-CASHCOUPONS` (Quinbook's own answer: `missingPermissions: ["ADD-CASHCOUPONS"]`). Discount coupons work. Not a wrong endpoint, type or company.
 - **Q6 is proven**: Brain Fog is in the same Quinbook company as the Beurs rooms and uses the same tax group (13136).
 - **api3 holds live data** (coupons created up to 2026-12-02), despite its "DEV" / "Beta" label.
-- Q1 create is still open: it waits for Rik to grant `ADD-CASHCOUPONS` and `LIST-CASHCOUPONS`. No test objects were created.
+- **Q1 gate passed** (after Rik granted the permissions): `TEST-VOUCHER-150` (EUR 150, not tied to a customer, any day, 9% tax group 13136) was created, read back and removed. Two catches: (1) restricting it to the Beurs rooms + Brain Fog is not possible via the API (internal route, 403 for API users), so the coupon is also valid on Time Crimes; (2) a bare coupon has no sale price, so Quinbook does not know it was sold at 85%. Real vouchers in Quinbook today carry a sale price, so they come from orders.
 
 ## Results in brief
 
 | # | Question | Result | Basis |
 |---|----------|--------|-------|
-| Q1 | Value coupon by API | `POST /v1/coupons/cash` exists (since 2026-07-09): value, tax group, validity, count, company-wide, any day. Needs `iTaxgroup` or it cannot be redeemed. | Documented. Not run: credentials missing |
+| Q1 | Value coupon by API | Works: EUR 150, no customer, any day, tax group 13136 (9%). No sale price on a bare coupon. | **Proven** (created and removed iCoupon 4571437) |
 | Q1 | The 403 | The API-User lacks `ADD-CASHCOUPONS`; discount coupons work. | **Proven** (probe, x-request-id 7568664378f34115bf224e2b03ce459e) |
-| Q1 | Only Beurs rooms + Brain Fog | Coupon model has `validEvents`, but create has no such field. Undocumented route `POST /v1/event/{id}/coupons` exists (probe 401 vs 404). | Partly documented |
+| Q1 | Only Beurs rooms + Brain Fog | Not via the API: event attachment is internal (403 for API users). Unrestricted coupon passes on Time Crimes too. Current real vouchers are unrestricted as well. | **Proven** (blocked) |
 | Q2 | Partly used coupon | Quinbook tracks a remaining balance. Single use or keep balance is a setting (`availableCount`), i.e. Rik's choice. | Documented. Not run: needs Rik's OK |
-| Q3 | Mail by Quinbook | No mail on coupon creation. Mail only via the order route (order confirmation) or the coupon export. | Documented |
+| Q3 | Mail by Quinbook | No mail on coupon creation (proven); a PDF link is generated. Mail only via the order route or the coupon export. | Proven (no mail) / Documented (routes) |
 | Q4 | Sell as order, credit 150 / price 127.50, 9% | All building blocks exist: digital coupon items with separate value and price, VARIABLE type for free amount, `pos_*` payment with SumUp reference. | Documented. Not run: needs Rik's OK |
 | Q5 | Items, stock, variants, locations | Stock and variants readable. No locations, no stock write in the public API. | Documented |
 | Q6 | Brain Fog same company | Yes: same company 1905170, same tax group 13136 as the Beurs rooms. Studio games and Atlantis Protocol are in it too, so restriction must come from event attachment. | **Proven** |
