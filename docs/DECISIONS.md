@@ -13,3 +13,4 @@
 - 2026-12-06: Mary's Dream Journal is 9% VAT (it is a book). SumUp sells it at 9% (correct); the Quinbook item has tax tariff "products" at 21%, which is wrong and must be changed to 9%. Rik does not mind that a voucher can be spent on the Dream Journal.
 - 2026-12-06: Quinbook tax group 14214 ("Products") is 21%. It holds all merch and Atlantis Protocol (an outdoor activity, 21%). With the setting "vouchers not on a different tax rate" on No, a 9% voucher cannot be spent on merch or Atlantis Protocol.
 - 2026-12-06: Card only at the Beurs (debit or credit via the SumUp Solo). No cash payments in the host app.
+- 2026-12-06: Option C confirmed after the Q4 test. Creating Quinbook vouchers from SumUp POS (tablet) sales is not pursued: SumUp sale data has no guest email, so the voucher could not be tied to or mailed to the guest.
