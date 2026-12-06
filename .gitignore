@@ -6,3 +6,4 @@ node_modules/
 .vercel/
 *.log
 .DS_Store
+scripts/phase0/out/
