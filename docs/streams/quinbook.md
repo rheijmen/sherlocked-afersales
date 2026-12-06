@@ -210,3 +210,21 @@ Conclusion: merch is sold through SumUp today, not through Quinbook orders, so a
 Update 2026-12-06: at Rik's request tried to set up the POC in Quinbook by API. `POST /v1/stock/categories` with `{"name":"TEST-Beurs app"}` answered 403 "Access to internal API is forbidden for api users" (x-request-id `dba710ee25d54177833cdf83fb2dc902`); nothing was created. The public spec has no route to create items or change TicketShop settings. These three POC steps (category, TEST-VOUCHER item, second shop) must be done in the backend.
 
 Update 2026-12-06 (Rik, backend screenshots): the voucher item "€100 Voucher" (SKU 74813) is Type Digital, Digital type Voucher, with separate "Voucher value" and "Gross price" fields, "Validity (months)" (60), an "Expires at the end of the year" switch, optional "Valid from" / "Redeemable for dates from", and tax group **"In Person Players"** (the 9% group the vouchers use, 13136). So an item "credit 150, price 127.50" is a backend setting, no workaround. The separate "Create voucher" dialog (Promotions > Voucher overview) issues a manual voucher without a sale (no revenue); not what the app should use. A test contact "Newground TEST (Rik Heijmen)" exists.
+
+## Q4 live run: voucher sold as a Quinbook order (orchestrator, 2026-12-06, Rik's OK)
+
+Item `TEST-VOUCHER` (Rik created it in the backend): SKU 238525, stock item 51271, DIGITAL / COUPON, value 1.00, price 0.85, tax group 13136 ("In Person Players"), offline only, validity 36 months. Customer: Rik's test contact 6736797 ("Newground TEST"). No real money moved: the card payment was recorded with reference `TEST-PHASE0-NO-SUMUP`.
+
+| Step | Call | Result | Evidence |
+|---|---|---|---|
+| Add to cart | `POST /v2/order/cart/items {iSku:238525, quantity:1}` | 200, cart 24145 | `1a870d88f7864b06a9385aa41d40ff8f` |
+| Calculate | `GET /v2/order/cart/24145/calculate` | total 0.85, taxRate 9, tax 0.07 | `00fd0e7d129d45a0b9f7b4173a9b84e6` |
+| Checkout | `POST /v2/order/cart/24145/checkout {customer:{iCustomer}, paymentHandler:"onsite", internalInfo, silent:false}` | 200, order 11889196 (number 01905170.00027522) | `296e80d59e8b49e5898c7cbafcd791f4` |
+| Record payment | `POST /v2/order/11889196/payments {amount:0.85, paymentHandler:"pos_card", reference}` | 200, payment 16274197 SUCCESS, order completed | `1445575c3df74f348dd2948a89d9573e` |
+| Read order | `GET /v2/order/11889196` | statuses CREATED > BUNDLED > PAYPENDING > PAYCOMPLETED > COMPLETED; net 0.78, tax 0.07 | `57cd4454c74a42d997c2e00b76c07d08`, `68f0dea4fd8d4ef7b93d4b0810a2caea` |
+| Voucher issued | `issuedCoupons` on the order (appears a few seconds after payment) | iCoupon 4571449, value 1.00, valid 3 years, linked to order item and customer | same |
+| Sale price and VAT on the voucher | `GET /v1/coupons/cash` | `discountAmount` 1.00, `soldPrice` 0.85, `soldPriceNet` 0.78, `soldTaxRate` 9, tax group 13136 | `c60c11c3fc3242c8a379d956e8f2fd77` |
+
+Conclusion: **proven.** The order route sells a voucher with credit and price as two numbers, VAT 9% on the amount paid, the voucher issued automatically and tied to order and customer, and the card payment recorded with an external reference (where the SumUp transaction code goes). This is the core of option C on the Quinbook side.
+
+Still open: whether the confirmation mail with the voucher reached the test contact (Rik checks); whether a `pos_sumup`-style handler exists (we used `pos_card`); cleanup (cancel order 11889196 with refund, check the voucher is disabled; leaves a credit note).
