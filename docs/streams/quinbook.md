@@ -97,7 +97,7 @@ What Quinbook's docs say:
 
 ### Test objects created
 
-Desk research run: none. Live run 2026-12-06: one cash coupon `TEST-VOUCHER-150` (iCoupon 4571437), removed; see "Q1 live run". No cart, order, contact or mail was created. Calls made: unauthenticated GETs on docs and route probes, and one token request with dummy credentials (`TEST-invalid-client`), which was rejected. Nothing to clean up.
+Desk research run: none. Live run 2026-12-06: one cash coupon `TEST-VOUCHER-150` (iCoupon 4571437), removed; see "Q1 live run". No cart, order, contact or mail was created. The desk research run made only unauthenticated GETs and one token request with dummy credentials (`TEST-invalid-client`), which was rejected.
 
 ### Blocked, and exactly what is needed from Rik
 
