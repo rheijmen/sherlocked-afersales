@@ -6,11 +6,12 @@ Updated 2026-12-06 after both phase 0 streams. Detail: docs/PHASE0-SUMMARY.md an
 
 | # | What | How |
 |---|------|-----|
-| R1 | Quinbook service-account credentials as environment variables `QUINBOOK_CLIENT_ID` and `QUINBOOK_CLIENT_SECRET` | Cloud environment menu in the session title bar, environment "After-Sales-Shop", Edit, Environment variables. The token endpoint takes the secret in the request body, so a network secret does not work. Applies at the next session start or resume. Never in chat or the repo. |
-| R2 | Give the Quinbook API-User the permissions "Add Vouchers" (`ADD-CASHCOUPONS`) and "List Vouchers" (`LIST-CASHCOUPONS`), plus "List Activities" (`LIST-EVENTS`), "List Items" (`LIST-STOCK`), "Add Orders" / "Edit Orders" (`ADD-BOOKINGS`, `EDIT-BOOKINGS`) | Quinbook backend, user management of the API-User, or ask support@quinbook.com. Most likely cause of the earlier 403. |
+| R2 | Give the Quinbook API-User "after-sales-beurs" the permissions "Add Vouchers" (`ADD-CASHCOUPONS`) and "List Vouchers" (`LIST-CASHCOUPONS`). For later checks also "List Items" (`LIST-STOCK`) and the order permissions (`ADD-BOOKINGS`, `EDIT-BOOKINGS`, `LIST-BOOKINGS`). | Quinbook backend, user management of the API-User, or ask support@quinbook.com. **Proven cause of the 403** (2026-12-06): Quinbook answers `missingPermissions: ["ADD-CASHCOUPONS"]`. |
+| R2b | Confirm tax group 13136 is the 9% group | Quinbook backend, tax settings. All Beurs rooms and Brain Fog use it. |
 
 ## Done
 
+- Quinbook credentials added as env vars (2026-12-06). Login works as API-User "after-sales-beurs".
 - SumUp API key saved as network secret for api.sumup.com (2026-12-06). Read access proven.
 - Network: api3.quinbook.com, developer.sumup.com, mcp.sumup.com allowed (2026-12-06).
 
@@ -44,7 +45,7 @@ Updated 2026-12-06 after both phase 0 streams. Detail: docs/PHASE0-SUMMARY.md an
 
 ## Ask Quinbook
 
-- Is api3.quinbook.com production? Its status says "DEV" and its swagger says "Beta - test system".
+- Why does api3.quinbook.com call itself "DEV" / "Beta - test system"? It holds our live data (coupons created up to 2026-12-02), so we treat it as production.
 - Body of `POST /v1/event/{iEvent}/coupons` (to limit a voucher to the Beurs rooms and Brain Fog).
 - Is a voucher bought via a coupon item mailed to the buyer?
 - Can one voucher work across two companies (if Brain Fog is separate)?

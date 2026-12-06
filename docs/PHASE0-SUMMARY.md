@@ -6,20 +6,24 @@ Basis: **Proven** = seen in a live call. **Documented** = in the vendor docs or 
 
 ## State of the gate
 
-Q1 (create a value coupon in Quinbook by API) is **not yet proven**. Quinbook credentials are not in the environment, so no authenticated Quinbook call was made. Desk research points to a clear cause for the earlier 403 (missing `ADD-CASHCOUPONS` permission on the API-User) and a no-write probe to confirm it. Until Q1 is proven, no option is safe to pick for good.
+Update 2026-12-06, after Rik added the Quinbook credentials:
+- **The 403 is proven**: the API-User lacks `ADD-CASHCOUPONS` (Quinbook's own answer: `missingPermissions: ["ADD-CASHCOUPONS"]`). Discount coupons work. Not a wrong endpoint, type or company.
+- **Q6 is proven**: Brain Fog is in the same Quinbook company as the Beurs rooms and uses the same tax group (13136).
+- **api3 holds live data** (coupons created up to 2026-12-02), despite its "DEV" / "Beta" label.
+- Q1 create is still open: it waits for Rik to grant `ADD-CASHCOUPONS` and `LIST-CASHCOUPONS`. No test objects were created.
 
 ## Results in brief
 
 | # | Question | Result | Basis |
 |---|----------|--------|-------|
 | Q1 | Value coupon by API | `POST /v1/coupons/cash` exists (since 2026-07-09): value, tax group, validity, count, company-wide, any day. Needs `iTaxgroup` or it cannot be redeemed. | Documented. Not run: credentials missing |
-| Q1 | The 403 | Most likely the API-User has `MANAGE-CAMPAIGNS` (enough for discount coupons) but not `ADD-CASHCOUPONS` (required for cash coupons). | Documented (per-endpoint permission metadata) |
+| Q1 | The 403 | The API-User lacks `ADD-CASHCOUPONS`; discount coupons work. | **Proven** (probe, x-request-id 7568664378f34115bf224e2b03ce459e) |
 | Q1 | Only Beurs rooms + Brain Fog | Coupon model has `validEvents`, but create has no such field. Undocumented route `POST /v1/event/{id}/coupons` exists (probe 401 vs 404). | Partly documented |
 | Q2 | Partly used coupon | Quinbook tracks a remaining balance. Single use or keep balance is a setting (`availableCount`), i.e. Rik's choice. | Documented. Not run: needs Rik's OK |
 | Q3 | Mail by Quinbook | No mail on coupon creation. Mail only via the order route (order confirmation) or the coupon export. | Documented |
 | Q4 | Sell as order, credit 150 / price 127.50, 9% | All building blocks exist: digital coupon items with separate value and price, VARIABLE type for free amount, `pos_*` payment with SumUp reference. | Documented. Not run: needs Rik's OK |
 | Q5 | Items, stock, variants, locations | Stock and variants readable. No locations, no stock write in the public API. | Documented |
-| Q6 | Brain Fog same company | Coupons are company-scoped. If Brain Fog is a separate company, one coupon cannot cover both. | Documented. Not run |
+| Q6 | Brain Fog same company | Yes: same company 1905170, same tax group 13136 as the Beurs rooms. Studio games and Atlantis Protocol are in it too, so restriction must come from event attachment. | **Proven** |
 | S0 | SumUp API access | Works; one merchant account; 0 readers paired to the Cloud API. | Proven |
 | S1 | Cloud API | Only SumUp Solo; pairing requires the Solo logged out of the merchant account; webhook `solo.transaction.updated`; refund endpoint; Affiliate Key treated as required. | Documented. Not run: no Solo paired, no Affiliate Key, needs a card |
 | S2 | What a POS sale exposes | Item lines and the seller on every sale. **No guest receipt email.** No webhooks: poll the Sales API. | Proven |
@@ -29,7 +33,7 @@ Q1 (create a value coupon in Quinbook by API) is **not yet proven**. Quinbook cr
 | S6 | Plan cost, tablet | Not answerable from docs. | On Rik's list |
 
 Other findings:
-- api3.quinbook.com reports environment "DEV" and its swagger calls it "Beta - test system, do not use for live integrations", while it holds live data. Quinbook must confirm which host is production.
+- api3.quinbook.com reports environment "DEV" and its swagger calls it "Beta - test system", but it holds Sherlocked's live data (6,873 discount coupons, newest created 2026-12-02). Treated as production.
 - In SumUp today, 17 of 77 sale lines are "Custom amount", all at 21% VAT; one sale had a hand-typed discount.
 - The SumUp API key can read every member's POS PIN in clear text. Rotate the key after phase 0.
 
