@@ -51,7 +51,13 @@ Other findings:
 
 Stock is weak in every option: SumUp has no stock API and Quinbook has no locations or stock write. Stock per location most likely needs our own log (as phase 2 in the plan already assumes) or stays manual until the Quinbook shop module is known.
 
-## Recommendation
+## Rik's choice (2026-12-06): option C
+
+Rik chose C: an own web app with a SumUp Solo, Quinbook as the shop (orders, vouchers, VAT, mail), the SumUp POS tablets phased out. Reasons: one interface, Quinbook as the single source of truth, no dependence on SumUp POS features. Sherlocked already owns two Solos. What C still has to prove in phase 0: (1) a EUR 1 Cloud API payment on a Solo (S1, first on a Virtual Solo); (2) a Quinbook order with an offline SumUp payment (Q4); (3) voucher restriction to events (waiting on Quinbook). Stock per location will be our own log, because Quinbook has no locations and no stock write. Open: what Quinbook's own SumUp payment button does (likely an app switch to the SumUp app, not the Cloud API; the sibling repo notes a `sumup` payment handler next to `izettle` and `payleven`).
+
+The recommendation below (D) is kept for the record.
+
+## Recommendation (orchestrator, before Rik's choice)
 
 Option D, provisionally, as phase 1. It is the only option whose core (host attribution, item lines, payment proof) is already proven on Sherlocked's live SumUp data, and it keeps today's sale almost unchanged. It becomes final when Q1 is proven. Prefer the Quinbook order route (Q4) over a bare coupon if it works, because it records sale price and VAT in Quinbook; the bookkeeper must then decide which system books the revenue, so it is not counted twice (SumUp and Quinbook).
 

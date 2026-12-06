@@ -40,16 +40,14 @@ Status 2026-12-06: Rik asked Quinbook about restricting vouchers; waiting for th
 ## Decisions for you
 
 - Partly used voucher: single use (rest forfeited) or keep the remaining balance?
-- Pick option A, B, C or D (see docs/PHASE0-SUMMARY.md).
 
 ## To provide or check
 
-- Model and firmware of the readers: hostdesk downstairs, The Alchemist, and the one in the POS Lite bundle. Option C needs a SumUp Solo.
+- Sherlocked owns two SumUp Solos (Rik, 2026-12-06). Still needed: their firmware version (Settings > About on the Solo; 3.3.24.3+ for Cloud API checkouts) and whether the hostdesk and Alchemist readers are these Solos.
 - SumUp Affiliate Key: me.sumup.com > Settings > For developers > Affiliate Keys (suggested app id `nl.sherlocked.aftersales`). Set as `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`.
 - Optional: SumUp sandbox account plus Virtual Solo, to test option C for free.
-- Gunnar: does the POS Lite tablet have a browser (check 7)?
 - What are the room items in the SumUp POS (The Vault EUR 209/219/229 and similar): bookings paid at the desk or gift cards? Why are custom amounts used (all at 21% VAT)?
-- Process: hosts always sell under their own SumUp profile, never the owner account (about 15% of recent sales cannot be attributed).
+- Process, until the app replaces the tablets: hosts sell under their own SumUp profile, never the owner account.
 
 ## Security
 
@@ -58,6 +56,7 @@ Status 2026-12-06: Rik asked Quinbook about restricting vouchers; waiting for th
 
 ## Ask Quinbook
 
+- How does the SumUp payment button in Quinbook work (one of the four payment options): app switch to the SumUp app on the same device, or a push to a Solo through the SumUp Cloud API? Can an order paid elsewhere be recorded with the `sumup` handler by API?
 - Confirm that tax group 13136 is 9% (Rik cannot see it in the backend).
 - Why does api3.quinbook.com call itself "DEV" / "Beta - test system"? It holds our live data (coupons created up to 2026-12-02), so we treat it as production.
 - Restricting vouchers to events by API (see "Voucher restriction" above). Also: does the backend let staff set allowed activities per voucher, and is there an event-level setting to refuse vouchers?
@@ -67,10 +66,11 @@ Status 2026-12-06: Rik asked Quinbook about restricting vouchers; waiting for th
 
 ## Ask SumUp
 
-- Can a Cloud API checkout be recorded under an operator profile?
-- Can one Solo serve the POS app and the Cloud API at the same time?
-- Is the guest's receipt email available by API?
-- Reader-only plan cost, and what happens to the POS Lite tablet; tip reporting.
+- Can our two Solos stay paired to the Cloud API permanently (no POS app)? Firmware requirements?
+- Is the Affiliate Key mandatory for Cloud API checkouts (docs contradict)?
+- Can the guest get a SumUp receipt by email for a Cloud API payment?
+- Can an API key have limited scopes (it can read staff POS PINs today)?
+- Reader-only plan cost, and options for the POS Lite tablet (trade in or sell).
 
 ## Others
 
