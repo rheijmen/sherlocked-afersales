@@ -6,3 +6,6 @@ node_modules/
 .vercel/
 *.log
 .DS_Store
+
+# phase 0 script output (redacted, may still hold business data)
+scripts/phase0/out/
