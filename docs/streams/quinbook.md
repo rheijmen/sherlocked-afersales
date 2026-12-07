@@ -239,3 +239,14 @@ Q4 cleanup (2026-12-06, Rik's OK):
 - Left in place on purpose: item `TEST-VOUCHER` (SKU 238525, backend, offline only) for later tests; delete in the backend when phase 0 ends. Bookkeeping keeps orders 11889196/11889202 with invoice and credit note.
 
 Update 2026-12-06: merch sale as a Quinbook order with automatic stock decrement is not tested separately. Rik confirms from practice that Quinbook lowers stock on every sale (also in the help text; the sweater item shows 7 sold). The API route is the same as the proven voucher order (Q4), so a separate TEST-MERCH run is skipped.
+
+## Quinbook's answer on voucher restriction (Leon, Quinbook team, received 2026-12-07)
+
+- Restricting a voucher to specific activities is **not possible**, neither by API nor in the backoffice. `POST /v1/coupons/cash` has no field for it and restrictions cannot be added afterwards.
+- `POST /v1/event/{id}/coupons` is internal (403 expected) and meant for discount codes, not vouchers.
+- No activity-level setting refuses vouchers.
+- Rik's request to add `validEvents` to `POST /v1/coupons/cash` is passed to their team; no date.
+
+What still limits a voucher today: the setting "vouchers not on a different tax rate" (No) keeps 9% vouchers off everything at 21% (merch, Atlantis Protocol). Remaining gap: anything else at 9%. Known: the Studio games (Time Crimes, Parlay-1, tax group 13174, rate unknown), room extras in group 13136 (admin fee, extra player, celebration package; arguably fine), other voucher items in 13136, and Mary's Dream Journal once fixed to 9% (Rik accepts).
+
+Fallback route if the gap is not acceptable: sell a plain item (not a voucher) for the price at 9%, then create a fixed-amount discount code in a dedicated campaign restricted to the Beurs rooms and Brain Fog (`POST /v1/coupons/discount?campaignid=`; coupons inherit the campaign's events, proven). Costs: Rik creates the campaign in the backend (campaign create is internal); the code is not in Quinbook's voucher inventory; Quinbook does not mail it automatically (own mail or the coupon PDF route); accountant must confirm the VAT (VAT at sale on the item, later VAT on the discounted booking).
