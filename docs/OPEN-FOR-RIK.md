@@ -25,7 +25,7 @@ Kept for the record:
 | R3 | Q2: redeem a test voucher on a test booking | OK; a room and a far-future quiet slot; one room or game the voucher must NOT work on; one merch item |
 | R4 | Q3: mail route | An internal Sherlocked email address and an internal test contact in Quinbook |
 | R5 | Q4: sell the voucher as a Quinbook order with SumUp payment | OK to create one live order and invoice (cancelling leaves a credit note). Does a voucher item exist in Quinbook, or may we create `TEST-VOUCHER-ITEM` in the backend? |
-| R6 | S1: EUR 1 payment on a Solo via the Cloud API, refunded | OK, a date, a person with a card at the Beurs. Steps in docs/streams/sumup.md, "Physical test at the Beurs". |
+| R6 | S1: EUR 1 payment on a Solo via the Cloud API, refunded | OK, a date, a person with a card at the Beurs. Steps in docs/streams/sumup.md, "Physical test at the Beurs". Planned 2026-12-08 11:00, combined with the e2e voucher spike (`scripts/phase0/e2e-voucher-spike.mjs`: EUR 0.85 on the Solo, then a Quinbook order on Newground TEST with paymentHandler "sumup", voucher mailed, then refund and cancel). Rik's OK for the test order: 2026-12-07. |
 
 ## Voucher restriction (Rik decided 2026-12-06: no unrestricted voucher)
 
@@ -86,3 +86,4 @@ Status 2026-12-07: closed. Quinbook cannot restrict vouchers; Rik accepts the ta
 ## Later (backlog)
 
 - Voucher PDF design (Rik, 2026-12-06: the Quinbook example template is not good enough). Quinbook's coupon template is plain HTML/CSS with placeholders: `[PUBLIC_DESCRIPTION]`, `[DISCOUNT]`, `[CODE]`, `[QRIMAGE]`, `[REC_COMPANYNAME]`, `[REC_FIRSTNAME]`, `[REC_LASTNAME]`, `[REC_ADDRESS]`, `[REC_ZIP]`, `[REC_CITY]`, `[VALIDTHRU]`, `[CREATED_AT]`, `[DATE]`, `[ORDER_ID]`, `[ORDER_AT]` (per item: tab "Coupon template"). Build a Sherlocked-branded template in English (and Dutch?), test how Quinbook's PDF renderer handles fonts, images and layout before polishing. Check first which template the current voucher items use. Must show the credit (value), not only the price: the Q4 test mail and PDF showed price 0.85 but not the value 1.00. Also review the confirmation mail text ("Thanks for your booking!") for voucher sales.
+- Clickable host-app prototype (flow only, fake data): `docs/prototype/host-app.html`, also published as a private artifact. To review with hosts: login by letter + name, voucher guest picker with masked emails, sizes as a second layer.

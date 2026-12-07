@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beurs Shop prototype</title>
+<meta name="claude:search" content="Klikbaar prototype van een verkoopscherm voor hosts op een liggende tablet: inloggen met letter en naam, vouchers en merch kiezen in lagen, winkelwagen, gast kiezen met gemaskeerd e-mailadres en afrekenen op een kaartlezer. Donker scherm met goud, grote tikvlakken, voorbeelddata zonder koppeling. Lijkt op een kassa-app of point-of-sale.">
+<style>
+/* VOICE everyday work tool for hosts, calm and fast, nothing to read twice
+   IDEA a shop counter in the house style of the gold-key vouchers: charcoal and gold, big tiles
+   PICTURE the working till itself: rail left, tiles right, cart always in view
+   COLOUR charcoal ground, warm gold accent, off-white ink, green for paid, red for refused
+   TYPE Cinzel for titles and amounts, Manrope for everything a host taps
+   LAYOUT landscape: fixed rail 220px + content; below 700px rail becomes a top bar */
+:root{color-scheme:dark;--bg:#16171a;--panel:#202227;--tile:#2a2c32;--line:#3a3d45;--ink:#f3efe6;--mut:#a9a49a;--gold:#d6a43a;--gold2:#f0c766;--ok:#2fa36b;--bad:#d4553f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Manrope,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}
+h1,h2,.amt{font-family:Cinzel,Georgia,serif;letter-spacing:-.01em;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,3.4vw,40px)}
+h2{font-size:clamp(22px,2.4vw,30px)}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%}
+.rail{background:#101114;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px;gap:8px}
+.who{padding:8px 10px 14px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.who small{color:var(--mut);display:block;font-size:13px}
+.who b{font-size:18px}
+.nav{display:flex;align-items:center;gap:10px;min-height:56px;padding:0 14px;border-radius:12px;background:transparent;text-align:left;font-weight:600}
+.nav:hover{background:var(--panel)}
+.nav.on{background:var(--gold);color:#16171a}
+.nav svg{width:22px;height:22px;flex:none}
+.cartbtn{margin-top:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-align:left;min-height:72px}
+.cartbtn.has{border-color:var(--gold)}
+.cartbtn small{display:block;color:var(--mut);font-size:13px}
+.cartbtn b{font-size:20px}
+.out{color:var(--mut);min-height:48px;border-radius:12px;background:transparent;text-align:left;padding:0 14px}
+.out:hover{color:var(--ink);background:var(--panel)}
+.main{overflow:auto;padding:24px clamp(16px,3vw,36px) 32px;position:relative}
+.top{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.note{color:var(--mut);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.tile{background:var(--tile);border:1px solid var(--line);border-radius:16px;padding:18px;text-align:left;min-height:150px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;transition:transform .12s}
+.tile:active{transform:scale(.98)}
+.tile:hover{border-color:var(--gold)}
+.tile .amt{font-size:40px;color:var(--gold2)}
+.tile .sub{color:var(--mut);font-size:14px}
+.tile .price{font-weight:800;font-size:18px;white-space:nowrap}
+.tile[disabled]{opacity:.4;cursor:not-allowed}
+.sw{width:100%;height:64px;border-radius:10px;display:grid;place-items:center;font-family:Cinzel,serif;font-size:13px;color:#16171a}
+.back{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:48px;padding:0 18px;font-weight:600}
+.sizes{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;margin-top:18px}
+.size{background:var(--tile);border:1px solid var(--line);border-radius:14px;min-height:96px;font-size:28px;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.size small{font-size:13px;font-weight:600;color:var(--mut)}
+.size[disabled]{opacity:.35;cursor:not-allowed}
+.size:not([disabled]):hover{border-color:var(--gold)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.line{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.line:last-child{border-bottom:0}
+.qty{display:flex;align-items:center;gap:6px}
+.qb{width:44px;height:44px;border-radius:10px;background:var(--tile);border:1px solid var(--line);font-size:22px;font-weight:800}
+.rm{background:transparent;color:var(--mut);min-height:44px;padding:0 8px}
+.rm:hover{color:var(--bad)}
+.tot{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:16px;flex-wrap:wrap}
+.tot .amt{font-size:34px}
+.go{background:var(--gold);color:#16171a;font-weight:800;border-radius:14px;min-height:60px;padding:0 28px;font-size:19px}
+.go[disabled]{opacity:.4;cursor:not-allowed}
+.ghost{background:transparent;border:1px solid var(--line);border-radius:14px;min-height:60px;padding:0 22px;font-weight:600}
+.two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px;align-items:start}
+.guest{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--tile);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px;text-align:left;min-height:68px}
+.guest.on{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+.guest .t{font-weight:800;white-space:nowrap;font-size:18px}
+.guest .e{color:var(--mut);font-size:14px;overflow-wrap:anywhere}
+.tag{font-size:13px;border-radius:999px;padding:3px 10px;white-space:nowrap;background:#33363e}
+.tag.now{background:var(--gold);color:#16171a;font-weight:800}
+.grp{color:var(--mut);font-size:14px;margin:16px 0 8px;font-weight:600}
+input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;background:#111215;color:var(--ink);border:1px solid var(--line);border-radius:12px;min-height:54px;padding:0 14px}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.pad button{min-height:64px;border-radius:12px;background:var(--tile);border:1px solid var(--line);font-size:24px;font-weight:800}
+.big{font-size:clamp(44px,6vw,72px);color:var(--gold2)}
+.center{min-height:100%;display:grid;place-items:center;text-align:center;padding:24px}
+.solo{width:150px;height:210px;border-radius:24px;background:linear-gradient(160deg,#30333a,#1b1c20);border:2px solid #45484f;margin:0 auto 22px;position:relative;box-shadow:0 18px 0 -10px #0b0b0d}
+.solo i{position:absolute;inset:16px 14px 70px;border-radius:12px;background:#0d1a14;display:grid;place-items:center;font-style:normal;color:#7fe0b0;font-weight:800;font-size:22px}
+.solo:after{content:"";position:absolute;left:50%;bottom:22px;width:40px;height:40px;margin-left:-20px;border-radius:50%;border:3px solid var(--gold);animation:pulse 1.4s infinite}
+@keyframes pulse{50%{transform:scale(1.25);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.solo:after{animation:none}}
+.okmark{width:96px;height:96px;border-radius:50%;background:var(--ok);display:grid;place-items:center;margin:0 auto 18px}
+.code{font-family:Cinzel,serif;font-size:30px;letter-spacing:.08em;background:var(--panel);border:1px dashed var(--gold);border-radius:12px;padding:10px 18px;display:inline-block;margin:6px}
+.letters{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:12px;max-width:820px;margin:24px auto 0}
+.letters button{min-height:76px;border-radius:14px;background:var(--tile);border:1px solid var(--line);font-family:Cinzel,serif;font-size:30px}
+.letters button[disabled]{opacity:.25;cursor:not-allowed}
+.names{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;max-width:820px;margin:24px auto 0}
+.names button{min-height:76px;border-radius:14px;background:var(--tile);border:1px solid var(--line);font-size:20px;font-weight:600}
+.login{height:100%;overflow:auto;padding:40px 16px;text-align:center}
+.keys{width:64px;height:64px;margin:0 auto 14px;display:block}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#16171a;border-radius:12px;padding:12px 18px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+@media(max-width:700px){body{overflow:auto}.app{grid-template-columns:1fr;height:auto}.rail{flex-direction:row;flex-wrap:wrap;position:sticky;top:0;z-index:2;padding:10px}.who{border:0;margin:0;padding:4px 8px;width:100%}.nav{min-height:48px}.cartbtn{margin-top:0;min-height:48px;padding:6px 12px}.two{grid-template-columns:1fr}.line{grid-template-columns:minmax(0,1fr) auto auto}.line .lp{display:none}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div class="toast" id="toast"></div>
+<script>
+{
+const HOSTS=["Anouk Bakker","Jesse Bos","Mila Brouwer","Daan de Groot","Sara Hendriks","Noah Jansen","Lotte Kok","Finn Meijer","Eva Mulder","Thijs Peters","Iris Smit","Ruben Visser","Fleur de Wit"];
+const surname=n=>n.split(" ").filter(w=>!/^(de|van|der|den|het|ter)$/i.test(w)).slice(1).join(" ")||n;
+const CATS=[
+ {id:"vouchers",name:"Vouchers",icon:"M4 7h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"},
+ {id:"kleding",name:"Kleding",icon:"M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8z"},
+ {id:"games",name:"Games en boeken",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"}];
+const VOUCHERS=[150,200,230,250].map(v=>({id:"v"+v,cat:"vouchers",credit:v,price:+(v*.85).toFixed(2)}));
+const SZ=["S","M","L","XL"];
+const P=[
+ {id:"swb",cat:"kleding",name:"Sweater Black",sub:"Gold embroidery, front",price:65,col:"#1d1d1f",gold:1,stock:[8,22,20,10]},
+ {id:"swg",cat:"kleding",name:"Sweater Green",sub:"White print, front & back",price:55,col:"#2f5d46",stock:[1,3,2,1]},
+ {id:"swr",cat:"kleding",name:"Sweater Red",sub:"Black print, front & back",price:55,col:"#9c2b2b",stock:[2,2,3,0]},
+ {id:"swl",cat:"kleding",name:"Sweater Blue",sub:"Gold print, front & back",price:55,col:"#27406b",stock:[0,0,0,0]},
+ {id:"tsb",cat:"kleding",name:"T-shirt Black",sub:"Gold embroidery",price:29.95,col:"#1d1d1f",gold:1,stock:[6,10,9,6]},
+ {id:"tsw",cat:"kleding",name:"T-shirt White",sub:"Gold embroidery",price:29.95,col:"#ece8df",stock:[3,5,5,2]},
+ {id:"tote",cat:"kleding",name:"Tote bag",sub:"Black with gold",price:10,col:"#1d1d1f",gold:1,stock:[50]},
+ {id:"emf",cat:"games",name:"The Emerald Flame",sub:"Home mystery",price:89,col:"#1f5e4a",stock:[30]},
+ {id:"med",cat:"games",name:"The Medusa Report",sub:"Home mystery",price:54,col:"#4b3a62",stock:[32]},
+ {id:"van",cat:"games",name:"The Vandermist Dossier",sub:"Home mystery",price:54,col:"#5a4632",stock:[27]},
+ {id:"drm",cat:"games",name:"Mary's Dream Journal",sub:"Boek",price:12.5,col:"#6b5a8a",stock:[14]}];
+const pad2=n=>String(n).padStart(2,"0");
+const hm=d=>pad2(d.getHours())+":"+pad2(d.getMinutes());
+const now=new Date();
+const at=m=>{const d=new Date(now);d.setMinutes(Math.round((d.getMinutes()+m)/15)*15,0,0);return d};
+const GUESTS=[
+ {n:"Sanne Vermeulen",e:"sanne.vermeulen@gmail.com",room:"The Vault",start:at(-75),st:"Net klaar"},
+ {n:"Tom Willems",e:"t.willems@outlook.com",room:"The Architect",start:at(-60),st:"Net klaar"},
+ {n:"Julia Schneider",e:"julia.schneider@web.de",room:"The Alchemist",start:at(-30),st:"Speelt nu"},
+ {n:"Mark de Boer",e:"markdeboer@ziggo.nl",room:"The Vault",start:at(-15),st:"Speelt nu"},
+ {n:"Priya Nair",e:"priya.nair@company.com",room:"The Architect",start:at(30),st:"Straks"},
+ {n:"Lucas Martin",e:"lucas.martin@gmail.com",room:"The Alchemist",start:at(45),st:"Straks"}];
+const mask=e=>{const[u,d]=e.split("@");return u.length<=4?u[0]+"***@"+d:u.slice(0,2)+"*".repeat(Math.max(3,u.length-4))+u.slice(-2)+"@"+d};
+const eur=n=>"€ "+n.toFixed(2).replace(".",",");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const code=()=>Array.from({length:8},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.random()*32|0]).join("");
+let S={host:null,letter:null,view:"vouchers",prod:null,cart:[],guest:null,custom:"",free:"",step:null,codes:[]};
+const root=document.getElementById("root");
+const toast=t=>{const el=document.getElementById("toast");el.textContent=t;el.classList.add("show");clearTimeout(toast.h);toast.h=setTimeout(()=>el.classList.remove("show"),1600)};
+const cartCount=()=>S.cart.reduce((a,l)=>a+l.q,0);
+const cartTotal=()=>S.cart.reduce((a,l)=>a+l.q*l.price,0);
+const hasVoucher=()=>S.cart.some(l=>l.voucher);
+function add(line){const f=S.cart.find(l=>l.key===line.key);if(f)f.q++;else S.cart.push({...line,q:1});toast(line.label+" toegevoegd");render()}
+const KEYS='<svg class="keys" viewBox="0 0 64 64" fill="none" stroke="#d6a43a" stroke-width="4" stroke-linecap="round"><circle cx="17" cy="47" r="8"/><circle cx="47" cy="47" r="8"/><path d="M22 41 50 9M42 41 14 9M44 12l6 3M20 12l-6 3"/></svg>';
+function login(){
+ if(!S.letter){const have=new Set(HOSTS.map(h=>surname(h)[0].toUpperCase()));
+  return `<div class="login">${KEYS}<h1>Wie verkoopt?</h1><p class="note">Tik de eerste letter van je achternaam</p><div class="letters">${"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map(l=>`<button data-letter="${l}" ${have.has(l)?"":"disabled"}>${l}</button>`).join("")}</div><p class="note" style="margin-top:28px">Prototype met voorbeelddata. Geen koppeling met Quinbook of SumUp.</p></div>`}
+ const list=HOSTS.filter(h=>surname(h)[0].toUpperCase()===S.letter);
+ return `<div class="login">${KEYS}<h1>${S.letter}</h1><div class="names">${list.map(h=>`<button data-host="${esc(h)}">${esc(h)}</button>`).join("")}</div><p style="margin-top:24px"><button class="back" data-letter="">Andere letter</button></p></div>`}
+function rail(){
+ const c=cartCount();
+ return `<nav class="rail"><div class="who"><small>Ingelogd</small><b>${esc(S.host)}</b></div>
+ ${CATS.map(k=>`<button class="nav ${S.view===k.id&&!S.step?"on":""}" data-view="${k.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="${k.icon}"/></svg>${k.name}</button>`).join("")}
+ <button class="cartbtn ${c?"has":""}" data-view="cart"><small>Winkelwagen</small><b>${c?c+" × · "+eur(cartTotal()):"Leeg"}</b></button>
+ <button class="out" data-logout>Uitloggen</button></nav>`}
+function vouchers(){
+ const f=parseFloat(S.free)||0;
+ return `<div class="top"><div><h1>Vouchers</h1><p class="note">Tegoed voor The Vault, The Architect, The Alchemist en Brain Fog. Gast betaalt 85%.</p></div></div>
+ <div class="two"><div class="grid">${VOUCHERS.map(v=>`<button class="tile" data-voucher="${v.credit}"><span class="sub">Tegoed</span><span class="amt">€${v.credit}</span><span class="price">Gast betaalt ${eur(v.price)}</span></button>`).join("")}</div>
+ <div class="panel"><h2>Vrij bedrag</h2><p class="note">Minimaal €100 tegoed</p><input type="text" id="free" inputmode="decimal" readonly value="${S.free?"€ "+esc(S.free):""}" placeholder="€ 0"><div class="pad">${["1","2","3","4","5","6","7","8","9","C","0","⌫"].map(k=>`<button data-key="${k}">${k}</button>`).join("")}</div>
+ <div class="tot"><span>${f>=100?"Gast betaalt <b>"+eur(f*.85)+"</b>":"&nbsp;"}</span><button class="go" data-addfree ${f>=100?"":"disabled"}>Toevoegen</button></div></div></div>`}
+function swatch(p){return `<div class="sw" style="background:${p.col};color:${p.col==="#ece8df"?"#16171a":p.gold?"#d6a43a":"#f3efe6"}">SHERLOCKED</div>`}
+function products(cat){
+ const k=CATS.find(c=>c.id===cat);
+ if(S.prod){const p=P.find(x=>x.id===S.prod);
+  return `<div class="top"><div><button class="back" data-back>‹ Terug naar ${esc(k.name)}</button><h1 style="margin-top:16px">${esc(p.name)}</h1><p class="note">${esc(p.sub)} · ${eur(p.price)}</p></div></div>
+  <p class="note">Kies een maat. Grijze maten zijn op.</p><div class="sizes">${SZ.map((s,i)=>`<button class="size" data-size="${s}" data-i="${i}" ${p.stock[i]>0?"":"disabled"}>${s}<small>${p.stock[i]>0?p.stock[i]+" op voorraad":"op"}</small></button>`).join("")}</div>`}
+ return `<div class="top"><div><h1>${esc(k.name)}</h1><p class="note">Vaste prijzen, geen korting. Categorie en items komen uit Quinbook.</p></div></div>
+ <div class="grid">${P.filter(p=>p.cat===cat).map(p=>{const tot=p.stock.reduce((a,b)=>a+b,0),multi=p.stock.length>1;
+  return `<button class="tile" data-prod="${p.id}" ${tot?"":"disabled"}>${swatch(p)}<span><b>${esc(p.name)}</b><br><span class="sub">${esc(p.sub)}</span></span><span class="price">${eur(p.price)} <span class="sub">${tot?multi?"· "+SZ.length+" maten":"· "+tot+" op voorraad":"· op"}</span></span></button>`}).join("")}</div>`}
+function cart(){
+ if(!S.cart.length)return `<div class="top"><h1>Winkelwagen</h1></div><div class="panel"><p>Nog niets gekozen.</p><button class="ghost" data-view="vouchers">Naar vouchers</button></div>`;
+ return `<div class="top"><h1>Winkelwagen</h1><button class="rm" data-clear>Alles leegmaken</button></div><div class="panel">
+ ${S.cart.map((l,i)=>`<div class="line"><div><b>${esc(l.label)}</b><br><span class="note">${esc(l.detail)}</span></div><div class="qty"><button class="qb" data-dec="${i}" aria-label="Minder">−</button><b>${l.q}</b><button class="qb" data-inc="${i}" aria-label="Meer">+</button></div><b class="lp" style="white-space:nowrap">${eur(l.q*l.price)}</b><button class="rm" data-rm="${i}">Verwijder</button></div>`).join("")}
+ <div class="tot"><div><span class="note">Totaal</span><div class="amt">${eur(cartTotal())}</div></div><button class="go" data-checkout>${hasVoucher()?"Gast kiezen":"Afrekenen"}</button></div></div>`}
+function guestStep(){
+ const groups=["Speelt nu","Net klaar","Straks"];
+ const ok=S.guest!==null||/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom);
+ return `<div class="top"><div><button class="back" data-view="cart">‹ Winkelwagen</button><h1 style="margin-top:16px">Wie krijgt de voucher?</h1><p class="note">Gasten op de Beurs tussen ${hm(at(-90))} en ${hm(at(60))}. Quinbook mailt de voucher naar dit adres.</p></div></div>
+ <div class="two"><div>${groups.map(g=>{const gs=GUESTS.map((x,i)=>({...x,i})).filter(x=>x.st===g);return gs.length?`<div class="grp">${g}</div>`+gs.map(x=>`<button class="guest ${S.guest===x.i?"on":""}" data-guest="${x.i}"><span class="t">${hm(x.start)}</span><span><b>${esc(x.n)}</b><br><span class="e">${esc(mask(x.e))}</span></span><span class="tag ${g==="Speelt nu"?"now":""}">${esc(x.room)}</span></button>`).join(""):""}).join("")}</div>
+ <div class="panel"><h2>Ander adres</h2><p class="note">De gast typt zelf zijn e-mailadres</p><label for="custom" class="note">E-mailadres</label><input type="email" id="custom" autocomplete="off" value="${esc(S.custom)}" placeholder="naam@voorbeeld.nl">
+ <div class="tot"><div><span class="note">Te betalen</span><div class="amt">${eur(cartTotal())}</div></div><button class="go" data-pay ${ok?"":"disabled"}>Afrekenen</button></div></div></div>`}
+function payStep(){return `<div class="center"><div><div class="solo"><i>${eur(cartTotal())}</i></div><h1>Laat de gast pinnen</h1><p class="note">Bedrag staat op de SumUp Solo. Dit scherm springt vanzelf door.</p>
+ <p style="margin-top:22px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="go" data-paid>Simuleer: betaald</button><button class="ghost" data-declined>Simuleer: geweigerd</button><button class="ghost" data-view="cart">Annuleer</button></p></div></div>`}
+function failStep(){return `<div class="center"><div><h1 style="color:var(--bad)">Betaling niet gelukt</h1><p class="note">Er is niets geboekt en geen voucher gemaakt.</p><p style="margin-top:22px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="go" data-pay>Opnieuw proberen</button><button class="ghost" data-view="cart">Terug naar winkelwagen</button></p></div></div>`}
+function doneStep(){
+ const to=S.guest!==null?mask(GUESTS[S.guest].e):S.custom?mask(S.custom):null;
+ return `<div class="center"><div><div class="okmark"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></div><h1>Betaald</h1>
+ ${S.codes.length?`<p class="note">Vouchercode${S.codes.length>1?"s":""}, voor als de gast hem op een kaartje wil:</p>${S.codes.map(c=>`<span class="code">${c}</span>`).join("")}<p class="note">Quinbook mailt de voucher naar ${esc(to)}</p>`:`<p class="note">Order geboekt in Quinbook, voorraad bijgewerkt.</p>`}
+ <p class="note">Verkoop op naam van ${esc(S.host)}.</p><p style="margin-top:22px"><button class="go" data-logout>Klaar, uitloggen</button></p></div></div>`}
+function render(){
+ if(!S.host){root.innerHTML=login();return}
+ let body="";
+ if(S.step==="guest")body=guestStep();else if(S.step==="pay")body=payStep();else if(S.step==="fail")body=failStep();else if(S.step==="done")body=doneStep();
+ else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else body=products(S.view);
+ root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`;
+ const c=document.getElementById("custom");if(c)c.addEventListener("input",e=>{S.custom=e.target.value.trim();S.guest=null;const b=root.querySelector("[data-pay]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom);root.querySelectorAll(".guest.on").forEach(g=>g.classList.remove("on"))});
+}
+const reset=()=>{S={host:null,letter:null,view:"vouchers",prod:null,cart:[],guest:null,custom:"",free:"",step:null,codes:[]};render()};
+root.addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b||b.disabled)return;const d=b.dataset;
+ if("letter" in d){S.letter=d.letter||null;return render()}
+ if(d.host){S.host=d.host;return render()}
+ if("logout" in d)return reset();
+ if(d.view){S.view=d.view;S.prod=null;S.step=null;return render()}
+ if(d.voucher){const v=VOUCHERS.find(x=>x.credit==d.voucher);return add({key:v.id,label:"Voucher €"+v.credit,detail:"Tegoed €"+v.credit+", gast betaalt 85%",price:v.price,voucher:true})}
+ if(d.key){const k=d.key;if(k==="C")S.free="";else if(k==="⌫")S.free=S.free.slice(0,-1);else if(S.free.length<4)S.free=(S.free+k).replace(/^0+/,"");return render()}
+ if("addfree" in d){const f=parseFloat(S.free);S.free="";return add({key:"vf"+f,label:"Voucher €"+f,detail:"Vrij bedrag, gast betaalt 85%",price:+(f*.85).toFixed(2),voucher:true})}
+ if(d.prod){const p=P.find(x=>x.id===d.prod);if(p.stock.length>1){S.prod=p.id;return render()}return add({key:p.id,label:p.name,detail:p.sub,price:p.price})}
+ if("back" in d){S.prod=null;return render()}
+ if(d.size){const p=P.find(x=>x.id===S.prod);S.prod=null;return add({key:p.id+d.size,label:p.name+" · "+d.size,detail:p.sub,price:p.price})}
+ if(d.inc){S.cart[+d.inc].q++;return render()}
+ if(d.dec){const l=S.cart[+d.dec];if(--l.q<1)S.cart.splice(+d.dec,1);return render()}
+ if(d.rm){S.cart.splice(+d.rm,1);return render()}
+ if("clear" in d){S.cart=[];return render()}
+ if("checkout" in d){S.step=hasVoucher()?"guest":"pay";return render()}
+ if(d.guest){S.guest=+d.guest;S.custom="";return render()}
+ if("pay" in d){S.step="pay";return render()}
+ if("paid" in d){S.codes=S.cart.filter(l=>l.voucher).flatMap(l=>Array.from({length:l.q},code));S.step="done";return render()}
+ if("declined" in d){S.step="fail";return render()}
+});
+render();
+}
+</script>
+</body>
+</html>
