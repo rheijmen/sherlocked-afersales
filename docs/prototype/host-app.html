@@ -116,6 +116,9 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
 .bub{max-width:85%;padding:10px 14px;border-radius:14px;font-size:15px}.bub.a{background:var(--tile);align-self:flex-start;border-bottom-left-radius:4px}.bub.q{background:var(--gold);color:#16171a;align-self:flex-end;border-bottom-right-radius:4px;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}.chips button{background:transparent;border:1px solid var(--gold);color:var(--gold2);border-radius:999px;min-height:40px;padding:0 12px;font-size:14px}
 .chat .foot{padding:0 16px 14px;font-size:13px;color:var(--mut)}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;max-width:900px}.choices.four{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.choice{min-height:130px;justify-content:center}.choice b{font-size:22px}
+.linkbtn{background:none;color:var(--gold2);text-decoration:underline;padding:0;font-size:inherit}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#16171a;border-radius:12px;padding:12px 18px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 @media(max-width:700px){body{overflow:auto}.app{grid-template-columns:1fr;height:auto}.rail{flex-direction:row;flex-wrap:wrap;position:sticky;top:0;z-index:2;padding:10px}.who{border:0;margin:0;padding:4px 8px;width:100%}.nav{min-height:48px}.cartbtn{margin-top:0;min-height:48px;padding:6px 12px}.two{grid-template-columns:1fr}.line{grid-template-columns:minmax(0,1fr) auto auto}.line .lp{display:none}}
@@ -150,13 +153,16 @@ const pad2=n=>String(n).padStart(2,"0");
 const hm=d=>pad2(d.getHours())+":"+pad2(d.getMinutes());
 const now=new Date();
 const at=m=>{const d=new Date(now);d.setMinutes(Math.round((d.getMinutes()+m)/15)*15,0,0);return d};
+const ROOMS=["The Vault","The Architect","The Alchemist","Brain Fog"];
 const GUESTS=[
- {n:"Sanne Vermeulen",e:"sanne.vermeulen@gmail.com",room:"The Vault",start:at(-75),st:"Net klaar"},
- {n:"Tom Willems",e:"t.willems@outlook.com",room:"The Architect",start:at(-60),st:"Net klaar"},
- {n:"Julia Schneider",e:"julia.schneider@web.de",room:"The Alchemist",start:at(-30),st:"Speelt nu"},
- {n:"Mark de Boer",e:"markdeboer@ziggo.nl",room:"The Vault",start:at(-15),st:"Speelt nu"},
- {n:"Priya Nair",e:"priya.nair@company.com",room:"The Architect",start:at(30),st:"Straks"},
- {n:"Lucas Martin",e:"lucas.martin@gmail.com",room:"The Alchemist",start:at(45),st:"Straks"}];
+ {n:"Sanne Vermeulen",e:"sanne.vermeulen@gmail.com",room:"The Vault",start:at(-75),when:"done"},
+ {n:"Tom Willems",e:"t.willems@outlook.com",room:"The Architect",start:at(-60),when:"done"},
+ {n:"Julia Schneider",e:"julia.schneider@web.de",room:"The Alchemist",start:at(-90),when:"done"},
+ {n:"Mark de Boer",e:"markdeboer@ziggo.nl",room:"Brain Fog",start:at(-45),when:"done"},
+ {n:"Priya Nair",e:"priya.nair@company.com",room:"The Vault",start:at(30),when:"next"},
+ {n:"Lucas Martin",e:"lucas.martin@gmail.com",room:"The Architect",start:at(45),when:"next"},
+ {n:"Emma Laurent",e:"emma.laurent@orange.fr",room:"The Alchemist",start:at(15),when:"next"}];
+const short=n=>{const w=n.split(" ");return w[0]+" "+w[w.length-1][0]+"."};
 const mask=e=>{const[u,d]=e.split("@");return u.length<=4?u[0]+"***@"+d:u.slice(0,2)+"*".repeat(Math.max(3,u.length-4))+u.slice(-2)+"@"+d};
 const eur=n=>"€ "+n.toFixed(2).replace(".",",");
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -225,12 +231,19 @@ function cart(){
  ${S.cart.map((l,i)=>`<div class="line"><div><b>${esc(l.label)}</b><br><span class="note">${esc(l.detail)}</span></div><div class="qty"><button class="qb" data-dec="${i}" aria-label="Minder">−</button><b>${l.q}</b><button class="qb" data-inc="${i}" aria-label="Meer">+</button></div><b class="lp" style="white-space:nowrap">${eur(l.q*l.price)}</b><button class="rm" data-rm="${i}">Verwijder</button></div>`).join("")}
  <div class="tot"><div><span class="note">Totaal</span><div class="amt">${eur(cartTotal())}</div></div><button class="go" data-checkout>${hasVoucher()?"Gast kiezen":"Afrekenen"}</button></div></div>`}
 function guestStep(){
- const groups=["Speelt nu","Net klaar","Straks"];
- const ok=S.guest!==null||/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom);
- return `<div class="top"><div><button class="back" data-view="cart">‹ Winkelwagen</button><h1 style="margin-top:16px">Wie krijgt de voucher?</h1><p class="note">Gasten op de Beurs tussen ${hm(at(-90))} en ${hm(at(60))}. Quinbook mailt de voucher naar dit adres.</p></div></div>
- <div class="two"><div>${groups.map(g=>{const gs=GUESTS.map((x,i)=>({...x,i})).filter(x=>x.st===g);return gs.length?`<div class="grp">${g}</div>`+gs.map(x=>`<button class="guest ${S.guest===x.i?"on":""}" data-guest="${x.i}"><span class="t">${hm(x.start)}</span><span><b>${esc(x.n)}</b><br><span class="e">${esc(mask(x.e))}</span></span><span class="tag ${g==="Speelt nu"?"now":""}">${esc(x.room)}</span></button>`).join(""):""}).join("")}</div>
- <div class="panel"><h2>Ander adres</h2><p class="note">De gast typt zelf zijn e-mailadres</p><label for="custom" class="note">E-mailadres</label><input type="email" id="custom" autocomplete="off" value="${esc(S.custom)}" placeholder="naam@voorbeeld.nl">
- <div class="tot"><div><span class="note">Te betalen</span><div class="amt">${eur(cartTotal())}</div></div><button class="go" data-pay ${ok?"":"disabled"}>Afrekenen</button></div></div></div>`}
+ const g=S.gs,MODES={done:["Net klaar","Speler die net uit een kamer komt"],next:["Begint straks","Speler die zo gaat spelen"],other:["Ander e-mailadres","Nieuw adres invoeren"]};
+ const crumbs=[g!=="mode"&&S.gmode?MODES[S.gmode][0]:"",S.groom&&(g==="pick"||(g==="confirm"&&S.guest!==null))?S.groom:""].filter(Boolean).join(" › ");
+ let body="";
+ if(g==="mode")body=`<div class="choices">${Object.entries(MODES).map(([k,[t,sub]])=>`<button class="tile choice" data-gmode="${k}"><b>${t}</b><span class="sub">${sub}</span></button>`).join("")}</div>`;
+ if(g==="room")body=`<p class="note">Uit welke kamer?</p><div class="choices four">${ROOMS.map(r=>{const x=GUESTS.find(q=>q.room===r&&q.when===S.gmode);return `<button class="tile choice" data-groom="${r}" ${x?"":"disabled"}><b>${r}</b><span class="sub">${x?(S.gmode==="done"?"Gestart ":"Begint ")+hm(x.start):"Geen boeking"}</span></button>`}).join("")}</div>`;
+ if(g==="pick"){const list=GUESTS.map((x,i)=>({...x,i})).filter(x=>x.room===S.groom&&x.when===S.gmode);
+  body=`<p class="note">Is dit de gast?</p>${list.map(x=>`<button class="guest" data-gpick="${x.i}"><span class="t">${hm(x.start)}</span><span><b>${esc(short(x.n))}</b><br><span class="e">${esc(mask(x.e))}</span></span><span class="tag">Kies</span></button>`).join("")}<p class="note">Niet de goede persoon? Kies <button class="linkbtn" data-gmode="other">ander e-mailadres</button>.</p>`}
+ if(g==="other")body=`<div class="panel" style="max-width:560px"><label for="custom" class="note">E-mailadres van de gast</label><input type="email" id="custom" autocomplete="off" value="${esc(S.custom)}" placeholder="naam@voorbeeld.nl"><div class="tot"><span class="note">Laat de gast het zelf typen of controleren</span><button class="go" data-gnext ${/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom)?"":"disabled"}>Verder</button></div></div>`;
+ if(g==="confirm"){const x=S.guest!==null?GUESTS[S.guest]:null;
+  body=`<div class="panel" style="max-width:620px"><span class="note">Voucher gaat naar</span><h2 style="margin:6px 0">${x?esc(short(x.n)):"Nieuw adres"}</h2><p class="e" style="margin:0 0 14px">${esc(mask(x?x.e:S.custom))}</p>
+  ${S.cart.map(l=>`<div class="line" style="grid-template-columns:minmax(0,1fr) auto"><span>${l.q} × ${esc(l.label)}</span><b>${eur(l.q*l.price)}</b></div>`).join("")}
+  <div class="tot"><div><span class="note">Te betalen</span><div class="amt">${eur(cartTotal())}</div></div><button class="go" data-pay>Afrekenen</button></div><p class="note">Quinbook mailt de voucher naar dit adres.</p></div>`}
+ return `<div class="top"><div><button class="back" data-gback>‹ Terug</button><h1 style="margin-top:16px">${g==="confirm"?"Klopt dit?":"Wie krijgt de voucher?"}</h1>${crumbs?`<p class="note">${esc(crumbs)}</p>`:""}</div></div>${body}`}
 function payStep(){return `<div class="center"><div><div class="solo"><i>${eur(cartTotal())}</i></div><h1>Laat de gast pinnen</h1><p class="note">Bedrag staat op de SumUp Solo. Dit scherm springt vanzelf door.</p>
  <p style="margin-top:22px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="go" data-paid>Simuleer: betaald</button><button class="ghost" data-declined>Simuleer: geweigerd</button><button class="ghost" data-view="cart">Annuleer</button></p></div></div>`}
 function failStep(){return `<div class="center"><div><h1 style="color:var(--bad)">Betaling niet gelukt</h1><p class="note">Er is niets geboekt en geen voucher gemaakt.</p><p style="margin-top:22px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button class="go" data-pay>Opnieuw proberen</button><button class="ghost" data-view="cart">Terug naar winkelwagen</button></p></div></div>`}
@@ -245,7 +258,7 @@ function render(){
  if(S.step==="guest")body=guestStep();else if(S.step==="pay")body=payStep();else if(S.step==="fail")body=failStep();else if(S.step==="done")body=doneStep();
  else if(S.terms)body=termsStep();else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else body=products(S.view);
  root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`+chat()+(S.confirm?`<div class="modal"><div class="panel"><h2>Weet je zeker dat je wilt uitloggen?</h2><p>De bestaande bestelling (${cartCount()} × · ${eur(cartTotal())}) gaat verlopen.</p><div class="row"><button class="ghost" data-stay>Nee, blijven</button><button class="go" data-logout>Ja, uitloggen</button></div></div></div>`:"");
- const c=document.getElementById("custom");if(c)c.addEventListener("input",e=>{S.custom=e.target.value.trim();S.guest=null;const b=root.querySelector("[data-pay]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom);root.querySelectorAll(".guest.on").forEach(g=>g.classList.remove("on"))});
+ const c=document.getElementById("custom");if(c)c.addEventListener("input",e=>{S.custom=e.target.value.trim();const b=root.querySelector("[data-gnext]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom)});
 }
 const reset=()=>{S={host:null,letter:null,view:"vouchers",prod:null,cart:[],guest:null,custom:"",free:"",step:null,codes:[],lang:"nl",terms:null,chat:false,chatLog:[]};render()};
 root.addEventListener("click",e=>{
@@ -261,10 +274,10 @@ root.addEventListener("click",e=>{
  if(d.faq){S.chatLog.push(+d.faq);render();const g=document.getElementById("log");if(g)g.scrollTop=g.scrollHeight;return}
  if("tnext" in d){S.terms.step++;S.anim=1;render();S.anim=0;return}
  if("tback" in d){S.terms=null;return render()}
- if("tagree" in d){const v=S.terms;S.terms=null;S.chat=false;return add({key:"v"+v.credit,label:"Voucher €"+v.credit,detail:"Tegoed €"+v.credit+", 15% korting, voorwaarden akkoord",price:v.price,voucher:true})}
- if(d.voucher){const v=VOUCHERS.find(x=>x.credit==d.voucher);S.terms={credit:v.credit,price:v.price,step:0};return render()}
+ if("tagree" in d){const v=S.terms;S.terms=null;S.agreed=true;S.chat=false;return add({key:"v"+v.credit,label:"Voucher €"+v.credit,detail:"Tegoed €"+v.credit+", 15% korting, voorwaarden akkoord",price:v.price,voucher:true})}
+ if(d.voucher){const v=VOUCHERS.find(x=>x.credit==d.voucher);if(S.agreed&&hasVoucher())return add({key:"v"+v.credit,label:"Voucher €"+v.credit,detail:"Tegoed €"+v.credit+", 15% korting, voorwaarden akkoord",price:v.price,voucher:true});S.terms={credit:v.credit,price:v.price,step:0};return render()}
  if(d.key){const k=d.key;if(k==="C")S.free="";else if(k==="⌫")S.free=S.free.slice(0,-1);else if(S.free.length<4)S.free=(S.free+k).replace(/^0+/,"");return render()}
- if("addfree" in d){const f=parseFloat(S.free);S.free="";S.terms={credit:f,price:+(f*.85).toFixed(2),step:0};return render()}
+ if("addfree" in d){const f=parseFloat(S.free);S.free="";if(S.agreed&&hasVoucher())return add({key:"vf"+f,label:"Voucher €"+f,detail:"Vrij bedrag, 15% korting, voorwaarden akkoord",price:+(f*.85).toFixed(2),voucher:true});S.terms={credit:f,price:+(f*.85).toFixed(2),step:0};return render()}
  if(d.prod){const p=P.find(x=>x.id===d.prod);if(p.stock.length>1){S.prod=p.id;return render()}return add({key:p.id,label:p.name,detail:p.sub,price:p.price})}
  if("back" in d){S.prod=null;return render()}
  if(d.size){const p=P.find(x=>x.id===S.prod);S.prod=null;return add({key:p.id+d.size,label:p.name+" · "+d.size,detail:p.sub,price:p.price})}
@@ -272,8 +285,12 @@ root.addEventListener("click",e=>{
  if(d.dec){const l=S.cart[+d.dec];if(--l.q<1)S.cart.splice(+d.dec,1);return render()}
  if(d.rm){S.cart.splice(+d.rm,1);return render()}
  if("clear" in d){S.cart=[];return render()}
- if("checkout" in d){S.step=hasVoucher()?"guest":"pay";return render()}
- if(d.guest){S.guest=+d.guest;S.custom="";return render()}
+ if("checkout" in d){S.step=hasVoucher()?"guest":"pay";S.gs="mode";S.gmode=null;S.groom=null;S.guest=null;return render()}
+ if(d.gmode){S.gmode=d.gmode;S.guest=null;S.gs=d.gmode==="other"?"other":"room";return render()}
+ if(d.groom){S.groom=d.groom;S.gs="pick";return render()}
+ if(d.gpick){S.guest=+d.gpick;S.custom="";S.gs="confirm";return render()}
+ if("gnext" in d){S.guest=null;S.gs="confirm";return render()}
+ if("gback" in d){const b={mode:null,room:"mode",other:"mode",pick:"room",confirm:S.guest!==null?"pick":"other"}[S.gs];if(!b){S.step=null;S.view="cart"}else S.gs=b;return render()}
  if("pay" in d){S.step="pay";return render()}
  if("paid" in d){S.codes=S.cart.filter(l=>l.voucher).flatMap(l=>Array.from({length:l.q},code));S.step="done";return render()}
  if("declined" in d){S.step="fail";return render()}
