@@ -119,6 +119,7 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
 .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;max-width:900px}.choices.four{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
 .choice{min-height:130px;justify-content:center}.choice b{font-size:22px}
 .linkbtn{background:none;color:var(--gold2);text-decoration:underline;padding:0;font-size:inherit}
+.codes{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:8px 0}.vcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 16px 16px}.vcard .code{margin:6px 0 10px}.vmeta{display:flex;gap:28px;justify-content:center}.vmeta span{display:flex;flex-direction:column}.vmeta small{color:var(--mut);font-size:13px}.vmeta b{font-size:20px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#16171a;border-radius:12px;padding:12px 18px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 @media(max-width:700px){body{overflow:auto}.app{grid-template-columns:1fr;height:auto}.rail{flex-direction:row;flex-wrap:wrap;position:sticky;top:0;z-index:2;padding:10px}.who{border:0;margin:0;padding:4px 8px;width:100%}.nav{min-height:48px}.cartbtn{margin-top:0;min-height:48px;padding:6px 12px}.two{grid-template-columns:1fr}.line{grid-template-columns:minmax(0,1fr) auto auto}.line .lp{display:none}}
@@ -166,6 +167,7 @@ const short=n=>{const w=n.split(" ");return w[0]+" "+w[w.length-1][0]+"."};
 const mask=e=>{const[u,d]=e.split("@");return u.length<=4?u[0]+"***@"+d:u.slice(0,2)+"*".repeat(Math.max(3,u.length-4))+u.slice(-2)+"@"+d};
 const eur=n=>"€ "+n.toFixed(2).replace(".",",");
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const until=()=>{const d=new Date();d.setFullYear(d.getFullYear()+3);return d.toLocaleDateString("nl-NL",{day:"numeric",month:"long",year:"numeric"})};
 const code=()=>Array.from({length:8},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.random()*32|0]).join("");
 let S={host:null,letter:null,view:"vouchers",prod:null,cart:[],guest:null,custom:"",free:"",step:null,codes:[],lang:"nl",terms:null,chat:false,chatLog:[]};
 const root=document.getElementById("root");
@@ -250,7 +252,7 @@ function failStep(){return `<div class="center"><div><h1 style="color:var(--bad)
 function doneStep(){
  const to=S.guest!==null?mask(GUESTS[S.guest].e):S.custom?mask(S.custom):null;
  return `<div class="center"><div><div class="okmark"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#16171a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></div><h1>Betaald</h1>
- ${S.codes.length?`<p class="note">Vouchercode${S.codes.length>1?"s":""}, voor als de gast hem op een kaartje wil:</p>${S.codes.map(c=>`<span class="code">${c}</span>`).join("")}<p class="note">Quinbook mailt de voucher naar ${esc(to)}</p>`:`<p class="note">Order geboekt in Quinbook, voorraad bijgewerkt.</p>`}
+ ${S.codes.length?`<p class="note">Vouchercode${S.codes.length>1?"s":""}, voor als de gast hem op een kaartje wil:</p><div class="codes">${S.codes.map(x=>`<div class="vcard"><span class="code">${x.c}</span><div class="vmeta"><span><small>Waarde</small><b>€${x.credit}</b></span><span><small>Geldig t/m</small><b>${until()}</b></span></div></div>`).join("")}</div><p class="note">Quinbook mailt de voucher naar ${esc(to)}</p>`:`<p class="note">Order geboekt in Quinbook, voorraad bijgewerkt.</p>`}
  <p class="note">Verkoop op naam van ${esc(S.host)}.</p><p style="margin-top:22px"><button class="go" data-logout>Klaar, uitloggen</button></p></div></div>`}
 function render(){
  if(!S.host){root.innerHTML=login();return}
@@ -292,7 +294,7 @@ root.addEventListener("click",e=>{
  if("gnext" in d){S.guest=null;S.gs="confirm";return render()}
  if("gback" in d){const b={mode:null,room:"mode",other:"mode",pick:"room",confirm:S.guest!==null?"pick":"other"}[S.gs];if(!b){S.step=null;S.view="cart"}else S.gs=b;return render()}
  if("pay" in d){S.step="pay";return render()}
- if("paid" in d){S.codes=S.cart.filter(l=>l.voucher).flatMap(l=>Array.from({length:l.q},code));S.step="done";return render()}
+ if("paid" in d){S.codes=S.cart.filter(l=>l.voucher).flatMap(l=>Array.from({length:l.q},()=>({c:code(),credit:+l.label.replace(/[^0-9.]/g,"")})));S.step="done";return render()}
  if("declined" in d){S.step="fail";return render()}
 });
 render();
