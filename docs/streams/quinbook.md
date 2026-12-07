@@ -250,3 +250,12 @@ Update 2026-12-06: merch sale as a Quinbook order with automatic stock decrement
 What still limits a voucher today: the setting "vouchers not on a different tax rate" (No) keeps 9% vouchers off everything at 21% (merch, Atlantis Protocol). Remaining gap: anything else at 9%. Known: the Studio games (Time Crimes, Parlay-1, tax group 13174, rate unknown), room extras in group 13136 (admin fee, extra player, celebration package; arguably fine), other voucher items in 13136, and Mary's Dream Journal once fixed to 9% (Rik accepts).
 
 Fallback route if the gap is not acceptable: sell a plain item (not a voucher) for the price at 9%, then create a fixed-amount discount code in a dedicated campaign restricted to the Beurs rooms and Brain Fog (`POST /v1/coupons/discount?campaignid=`; coupons inherit the campaign's events, proven). Costs: Rik creates the campaign in the backend (campaign create is internal); the code is not in Quinbook's voucher inventory; Quinbook does not mail it automatically (own mail or the coupon PDF route); accountant must confirm the VAT (VAT at sale on the item, later VAT on the discounted booking).
+
+## Quinbook's answer on the SumUp payment option (Leon, Quinbook team, received 2026-12-07)
+
+- The SumUp tile under Add payment **only records** a payment (method SumUp, amount, reference typed by staff). Nothing is sent to a reader and the SumUp transaction number is not taken over automatically.
+- The card terminal tile is "Other POS". Both are bookkeeping labels; the account has SumUp and Other POS switched on.
+- API: `POST /v2/order/{id}/payments` with `paymentHandler: "sumup"` and the SumUp transaction code in `reference`. Partial amounts work; refunds via the refund endpoint. A refund moves the booking to a new order id, returned in the refund response (matches our Q4 cleanup).
+- Accepted handlers on that endpoint: `cash`, `transfer`, `sumup`, `izettle`, `payleven` and `pos_*`. `onsite` is **not** accepted (`V2_PAYMENT_HANDLER_NOT_ALLOWED`). Our `pos_card` works but has no label or filter in the backoffice; use `sumup` so app payments show up with the ones staff record.
+
+Consequence for option C: Quinbook does not start the payment on the Solo, so the Cloud API part stays ours (as planned). After a successful Solo payment the app books the order and records the payment with `paymentHandler: "sumup"` and the SumUp transaction code as `reference`.

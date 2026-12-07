@@ -60,10 +60,10 @@ Status 2026-12-07: closed. Quinbook cannot restrict vouchers; Rik accepts the ta
 
 ## Ask Quinbook
 
-- How does the SumUp payment button in Quinbook work (one of the four payment options): app switch to the SumUp app on the same device, or a push to a Solo through the SumUp Cloud API? Can an order paid elsewhere be recorded with the `sumup` handler by API?
+- Answered 2026-12-07: Quinbook's SumUp payment button only records a payment (no reader link). By API use `paymentHandler: "sumup"` with the SumUp transaction code as reference.
 - Confirm that tax group 13136 is 9% (Rik cannot see it in the backend).
 - Why does api3.quinbook.com call itself "DEV" / "Beta - test system"? It holds our live data (coupons created up to 2026-12-02), so we treat it as production.
-- Restricting vouchers to events by API (see "Voucher restriction" above). Also: does the backend let staff set allowed activities per voucher, and is there an event-level setting to refuse vouchers?
+- Answered 2026-12-07: restricting vouchers to activities is not possible (API or backoffice); feature request logged without a date.
 - Is a voucher bought via a coupon item mailed to the buyer?
 - Can one voucher work across two companies (if Brain Fog is separate)?
 - The new shop module (beta) and pricing.

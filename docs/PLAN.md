@@ -161,7 +161,7 @@ One small service sits between three front ends and four outside systems; it own
 
 Hosts, managers and the stock bot all talk to the same service, which starts the payment, waits for confirmation, and only then writes the order and its payment to Quinbook. Quinbook issues and mails the voucher.
 
-**Quinbook calls (proven 2026-12-06).** `POST /v2/order/cart/items`, `GET /v2/order/cart/{id}/calculate`, `POST /v2/order/cart/{id}/checkout` (existing customer, payment handler `onsite`), `POST /v2/order/{id}/payments` (`pos_card`, reference = SumUp transaction code). The voucher appears on the order a few seconds after payment. A refund creates a successor order; the app must follow `successorOrder`. Cancelling the order deletes the voucher.
+**Quinbook calls (proven 2026-12-06).** `POST /v2/order/cart/items`, `GET /v2/order/cart/{id}/calculate`, `POST /v2/order/cart/{id}/checkout` (existing customer, payment handler `onsite`), `POST /v2/order/{id}/payments` (`paymentHandler: "sumup"`, reference = SumUp transaction code; Quinbook's advice, 2026-12-07, so app payments appear with staff-recorded SumUp payments; the test used `pos_card`). Quinbook's own SumUp payment button only records a payment and does not drive a reader. The voucher appears on the order a few seconds after payment. A refund creates a successor order; the app must follow `successorOrder`. Cancelling the order deletes the voucher.
 
 **Why not inside SumUp.** The SumUp POS has no room for our own buttons, and its tablet is a closed till. SumUp's Cloud API gives us the part we need: our app pushes the amount to the reader and gets the result back.
 
