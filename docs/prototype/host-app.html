@@ -93,6 +93,7 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
 .names button{min-height:76px;border-radius:14px;background:var(--tile);border:1px solid var(--line);font-size:20px;font-weight:600}
 .login{height:100%;overflow:auto;padding:40px 16px;text-align:center}
 .keys{width:64px;height:64px;margin:0 auto 14px;display:block}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;padding:16px;z-index:5}.modal .panel{max-width:460px;width:100%;text-align:center;padding:28px}.modal p{color:var(--mut)}.modal .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:20px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#16171a;border-radius:12px;padding:12px 18px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 @media(max-width:700px){body{overflow:auto}.app{grid-template-columns:1fr;height:auto}.rail{flex-direction:row;flex-wrap:wrap;position:sticky;top:0;z-index:2;padding:10px}.who{border:0;margin:0;padding:4px 8px;width:100%}.nav{min-height:48px}.cartbtn{margin-top:0;min-height:48px;padding:6px 12px}.two{grid-template-columns:1fr}.line{grid-template-columns:minmax(0,1fr) auto auto}.line .lp{display:none}}
@@ -156,7 +157,7 @@ function rail(){
  return `<nav class="rail"><div class="who"><small>Ingelogd</small><b>${esc(S.host)}</b></div>
  ${CATS.map(k=>`<button class="nav ${S.view===k.id&&!S.step?"on":""}" data-view="${k.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="${k.icon}"/></svg>${k.name}</button>`).join("")}
  <button class="cartbtn ${c?"has":""}" data-view="cart"><small>Winkelwagen</small><b>${c?c+" × · "+eur(cartTotal()):"Leeg"}</b></button>
- <button class="out" data-logout>Uitloggen</button></nav>`}
+ <button class="out" data-askout>Uitloggen</button></nav>`}
 function vouchers(){
  const f=parseFloat(S.free)||0;
  return `<div class="top"><div><h1>Vouchers</h1><p class="note">Tegoed voor The Vault, The Architect, The Alchemist en Brain Fog. Gast betaalt 85%.</p></div></div>
@@ -197,7 +198,7 @@ function render(){
  let body="";
  if(S.step==="guest")body=guestStep();else if(S.step==="pay")body=payStep();else if(S.step==="fail")body=failStep();else if(S.step==="done")body=doneStep();
  else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else body=products(S.view);
- root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`;
+ root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`+(S.confirm?`<div class="modal"><div class="panel"><h2>Weet je zeker dat je wilt uitloggen?</h2><p>De bestaande bestelling (${cartCount()} × · ${eur(cartTotal())}) gaat verlopen.</p><div class="row"><button class="ghost" data-stay>Nee, blijven</button><button class="go" data-logout>Ja, uitloggen</button></div></div></div>`:"");
  const c=document.getElementById("custom");if(c)c.addEventListener("input",e=>{S.custom=e.target.value.trim();S.guest=null;const b=root.querySelector("[data-pay]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom);root.querySelectorAll(".guest.on").forEach(g=>g.classList.remove("on"))});
 }
 const reset=()=>{S={host:null,letter:null,view:"vouchers",prod:null,cart:[],guest:null,custom:"",free:"",step:null,codes:[]};render()};
@@ -205,6 +206,8 @@ root.addEventListener("click",e=>{
  const b=e.target.closest("button");if(!b||b.disabled)return;const d=b.dataset;
  if("letter" in d){S.letter=d.letter||null;return render()}
  if(d.host){S.host=d.host;return render()}
+ if("askout" in d){if(S.cart.length&&!S.step){S.confirm=true;return render()}return reset()}
+ if("stay" in d){S.confirm=false;return render()}
  if("logout" in d)return reset();
  if(d.view){S.view=d.view;S.prod=null;S.step=null;return render()}
  if(d.voucher){const v=VOUCHERS.find(x=>x.credit==d.voucher);return add({key:v.id,label:"Voucher €"+v.credit,detail:"Tegoed €"+v.credit+", gast betaalt 85%",price:v.price,voucher:true})}
