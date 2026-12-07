@@ -37,7 +37,7 @@ The public API has no field to restrict a voucher to events or SKUs: not in `POS
 
 Partial restriction already exists: Quinbook's setting "Allow vouchers to be redeemed for experiences and items with a different tax rate" is No, so a 9% voucher cannot be spent on anything at another rate. Tax group 14214 "Products" is 21% and holds all merch and Atlantis Protocol (an outdoor activity; Rik confirmed 2026-12-06), so the setting already keeps 9% vouchers off merch and Atlantis. Still to check: the rate of group 13174 (Time Crimes, Parlay-1). If it is 9%, a voucher can still be spent on the Studio games. Fix in Quinbook: Mary's Dream Journal has tariff "products" (21%) but is a book, so 9% (Rik, 2026-12-06). There are two Dream Journal items: 40290 (group 14214, in the shop) and 40278 (group 13136); fix 40290 or retire it. Keep the setting on No.
 
-Status 2026-12-07: Quinbook answered: restricting vouchers to activities is not possible (API or backoffice); `validEvents` on `POST /v1/coupons/cash` is a feature request without a date. Remaining limit is the tax-rate setting. Rik to decide: accept the gap (after checking the rate of the Studio group 13174) or use the campaign discount-code route (docs/streams/quinbook.md).
+Status 2026-12-07: closed. Quinbook cannot restrict vouchers; Rik accepts the tax-rate limit plus the small gap (see DECISIONS.md). Side note to check some day: in Quinbook, Time Crimes (21%) and Parlay-1 (9%) share tax group 13174, so one of them is booked at the wrong rate.
 
 ## Decisions for you
 
