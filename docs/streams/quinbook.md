@@ -385,3 +385,27 @@ Not proven by the portal, so the only things left for our TEST run:
 2. Mail behaviour with `silent:true` on both the create and the adopt checkout (no mail at all to the test contact).
 
 Reduced TEST plan (still needs Rik's direct OK in this session): free slot Alchemist 2027-01-20 12:00 (not the 10:00 slot, which holds order 11895826), test contact 6736797, `internalInfo "TEST-PLAYERS"`, `silent:true`; 4 players, record 229 with `transfer` reference `TEST-...`; `to-cart`, `PATCH quantity 5`, checkout-adopt `silent:true`; record the 10.00 delta on the successor with `sumup` reference `TEST-...`; read status and Amount Due; refund both payments, cancel the successor, confirm the slot is free; Rik checks his inbox for mail. Run against `api.quinbook.com`.
+
+### Add-players TEST run on Rik's order 11895826 (2026-12-08 ~16:49, Rik's direct OK "A", host api.quinbook.com)
+
+Rik chose option A in this session: use his own booking 11895826 (Alchemist 2027-01-20 10:00, 2 players, 219, unpaid, customer 2868085 = r\*\*\*@g\*\*\*.com, `silent:false`). No real money moved.
+
+| Step | Call | Result | Evidence (x-request-id) |
+|---|---|---|---|
+| 0 | `GET /v2/order/11895826` on **api.quinbook.com** | 200; our credentials work on the production host | `6f49d80cdefe47bab11be6cdc83a5d3a` |
+| 1 | `POST /v2/order/11895826/to-cart` | 200, cart 24379, item 44029 (sku 214746, qty 2) | `fcef3b79c02b4257817593600493fa77` |
+| 2 | `PATCH /v2/order/cart/24379/items/44029 {quantity:4}` | 200 | `2d34ad7efcad4516abb6fbde75417a60` |
+| 3 | `GET /v2/order/cart/24379/calculate` | total **229** (VAT 18.91) = pool price for 4p; Quinbook did the math | `982c270d46d94a1cbe8321444113da7b` |
+| 4 | `POST /v2/order/cart/24379/checkout {iOrder:11895826, customer:{iCustomer}, silent:true, internalInfo:"TEST-PLAYERS ..."}` | 200, **successor 11896420**, total 229 | `778abf94be814f10ae91539b1dc13413` |
+| 5 | Read successor and source | 11896420: status 4 PAYPENDING, 4 players, 229, `silent:true`. 11895826: status 102, last status CHANGED (replaced) | `99f7999d33bc4da7920d0523b7028455`, `d2e5d65a2f9449bc89f519e18f2ed3e6` |
+| 6 | `POST /v2/order/11896420/payments {amount:10, paymentHandler:"sumup", reference:"TEST-PLAYERS no real money"}` | **200, accepted**: payment 16284025, handler `sumup`, SUCCESS, totalPayed 10, completed false | `7616843c747d45fbadd45000205982ca` |
+| 7 | `POST /v2/order/11896420/payments/16284025/refund` | 200, **new successor 11896426**: +10 and -10 (REFUNDED), totalPayed 0 | `b53e9297fe4e4ea4841b36ec6adf425b` |
+| 8 | Orders on 2027-01-20 (all statuses) | Only 11896426 is active (status 4, 229, paid 0); 11895826 and 11896420 are replaced | `341fe1d35de7411496b4a542f99c8799` |
+
+Conclusions:
+- **`paymentHandler:"sumup"` works on a successor order** after checkout-adopt. Use it for the add-player top-up, with the SumUp transaction code in `reference`.
+- Quinbook calculates the new price itself (2p 219 -> 4p 229, +10).
+- Every change makes a new order id (adopt: 11895826 -> 11896420; refund: 11896420 -> 11896426). The app must always follow the newest id.
+- Mail: `silent:true` was sent on the checkout and is set on the successor. Whether any mail went out is for Rik to check in his inbox (r\*\*\*@g\*\*\*.com) for 2026-12-08 ~16:49.
+
+State left behind: booking now **11896426**, Alchemist 2027-01-20 10:00, **4 players**, total 229, unpaid, `silent:true`, `internalInfo` TEST-PLAYERS. Cart 24379 was consumed by the checkout. Not reverted to 2 players or cancelled: Rik decides.
