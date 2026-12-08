@@ -1,0 +1,81 @@
+import "server-only";
+import { quinbookGet, quinbookWrite } from "./client";
+import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher } from "@/lib/order/types";
+
+// Quinbook order route: cart -> checkout -> payment with paymentHandler "sumup".
+// Every write goes through quinbookWrite, which refuses while ORDERS_ENABLED is off.
+//
+// Proven on 2026-12-06/08 (docs/streams/quinbook.md Q4, e2e spike, order 11895121):
+//   POST /v2/order/cart/items            { iSku, quantity }                 -> { iCart }
+//   GET  /v2/order/cart/{iCart}/calculate
+//   POST /v2/order/cart/{iCart}/checkout  { customer: { iCustomer }, paymentHandler: "onsite", silent: false, internalInfo }
+//   POST /v2/order/{iOrder}/payments      { amount, paymentHandler: "sumup", reference: <SumUp transaction code> }
+//   GET  /v2/order/{iOrder}               -> issuedCoupons appear a few seconds after payment
+//
+// NOT proven yet (quinbook stream to confirm before the flag goes on):
+//   - adding a second line to an existing cart: body { iCart, iSku, quantity } is assumed
+//   - turning a guest email into a customer (iCustomer): lookup or create. Not implemented.
+//   - the voucher code / value / valid-until field names on issuedCoupons.
+
+type CartResponse = { iCart: number };
+type CheckoutResponse = { iOrder: number; orderNumber?: string };
+type OrderResponse = {
+  iOrder: number;
+  orderNumber?: string;
+  issuedCoupons?: { iCoupon: number; code?: string; amount?: number; validUntil?: string; validThru?: string }[];
+};
+
+export class CustomerResolutionNotImplemented extends Error {
+  constructor() {
+    super("Guest email -> Quinbook customer (iCustomer) is not implemented yet (quinbook stream)");
+    this.name = "CustomerResolutionNotImplemented";
+  }
+}
+
+async function resolveCustomer(_email: string): Promise<number> {
+  // To do (quinbook stream): find the customer by email, or create one, without mailing them.
+  throw new CustomerResolutionNotImplemented();
+}
+
+export const quinbookOrderBooker: OrderBooker = {
+  async book(input: BookOrderInput): Promise<BookedOrder> {
+    const iCustomer = await resolveCustomer(input.recipientEmail ?? "");
+    let iCart: number | null = null;
+    for (const line of input.lines) {
+      const res: CartResponse = await quinbookWrite<CartResponse>(
+        "POST",
+        "/v2/order/cart/items",
+        iCart ? { iCart, iSku: line.sku, quantity: line.qty } : { iSku: line.sku, quantity: line.qty },
+      );
+      iCart = res.iCart;
+    }
+    if (!iCart) throw new Error("Quinbook returned no cart");
+    const checkout = await quinbookWrite<CheckoutResponse>(
+      "POST",
+      `/v2/order/cart/${iCart}/checkout`,
+      {
+        customer: { iCustomer },
+        paymentHandler: "onsite",
+        silent: false, // Quinbook mails the confirmation with the voucher PDF
+        internalInfo: `host-app sale=${input.saleId} host=${input.hostId} location=${input.location} sumup=${input.transactionCode}`,
+      },
+      `checkout-${input.saleId}`,
+    );
+    await quinbookWrite(
+      "POST",
+      `/v2/order/${checkout.iOrder}/payments`,
+      { amount: input.amountCents / 100, paymentHandler: "sumup", reference: input.transactionCode },
+      `payment-${input.saleId}`,
+    );
+    return { orderId: checkout.iOrder, orderNumber: checkout.orderNumber ?? null };
+  },
+
+  async issuedVouchers(orderId: number): Promise<IssuedVoucher[]> {
+    const o = await quinbookGet<OrderResponse>(`/v2/order/${orderId}`);
+    return (o.issuedCoupons ?? []).map((c) => ({
+      code: c.code ?? String(c.iCoupon),
+      creditCents: Math.round((c.amount ?? 0) * 100),
+      validUntil: c.validUntil ?? c.validThru ?? null,
+    }));
+  },
+};

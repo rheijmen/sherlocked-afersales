@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { HOSTS } from "@/config/app";
+import { buildCatalogue } from "@/lib/catalogue/build";
+import { demoStock } from "@/lib/catalogue/demo";
+import { quoteCart } from "@/lib/order/quote";
+
+const cat = buildCatalogue(demoStock(), { source: "demo" });
+const host = HOSTS.find((h) => !h.test)!;
+const testHost = HOSTS.find((h) => h.test)!;
+const byName = (n: string) => cat.products.find((p) => p.name === n)!;
+const v150 = cat.products.find((p) => p.variants[0].creditCents === 15000)!.variants[0];
+const sweaterM = byName("Sweater Black - Gold Embroidery").variants.find((v) => v.size === "M")!;
+const sweaterXL = byName("Sweater Red - Black Print").variants.find((v) => v.size === "XL")!; // stock 0
+const testVoucher = cat.products.find((p) => p.category === "test")!.variants[0];
+
+describe("quoteCart", () => {
+  it("accepts a valid cart and totals in cents", () => {
+    const q = quoteCart(cat, [{ itemId: v150.itemId, qty: 2, priceCents: 12750 }, { itemId: sweaterM.itemId, qty: 1, priceCents: 6500 }], host);
+    expect(q.ok).toBe(true);
+    expect(q.totalCents).toBe(2 * 12750 + 6500);
+    expect(q.hasVoucher).toBe(true);
+  });
+
+  it("flags a price that changed since the tablet cached the catalogue", () => {
+    const q = quoteCart(cat, [{ itemId: v150.itemId, qty: 1, priceCents: 12000 }], host);
+    expect(q.ok).toBe(false);
+    expect(q.problems).toEqual([{ itemId: v150.itemId, reason: "price_changed", priceCents: 12750 }]);
+  });
+
+  it("flags out-of-stock and insufficient stock (merged duplicate lines)", () => {
+    expect(quoteCart(cat, [{ itemId: sweaterXL.itemId, qty: 1, priceCents: 5500 }], host).problems[0].reason).toBe("out_of_stock");
+    const q = quoteCart(cat, [{ itemId: sweaterM.itemId, qty: 20, priceCents: 6500 }, { itemId: sweaterM.itemId, qty: 5, priceCents: 6500 }], host);
+    expect(q.problems).toEqual([{ itemId: sweaterM.itemId, reason: "insufficient_stock", available: 22 }]);
+  });
+
+  it("never limits vouchers by stock", () => {
+    expect(quoteCart(cat, [{ itemId: v150.itemId, qty: 30, priceCents: 12750 }], host).ok).toBe(true);
+  });
+
+  it("rejects unknown items and bad quantities", () => {
+    expect(quoteCart(cat, [{ itemId: 1, qty: 1, priceCents: 100 }], host).problems[0].reason).toBe("not_found");
+    expect(quoteCart(cat, [{ itemId: v150.itemId, qty: 0, priceCents: 12750 }], host).problems[0].reason).toBe("invalid_qty");
+    expect(quoteCart(cat, [], host).errors).toEqual(["empty"]);
+  });
+
+  it("lets only a test host sell TEST items", () => {
+    expect(quoteCart(cat, [{ itemId: testVoucher.itemId, qty: 1, priceCents: 100 }], host).problems[0].reason).toBe("not_allowed");
+    expect(quoteCart(cat, [{ itemId: testVoucher.itemId, qty: 1, priceCents: 100 }], testHost).ok).toBe(true);
+  });
+});

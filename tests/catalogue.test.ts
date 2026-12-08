@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { buildCatalogue, buildRoomPrices, cleanName, splitSize } from "@/lib/catalogue/build";
+import { demoStock } from "@/lib/catalogue/demo";
+import type { QuinbookStockItem, QuinbookStockResponse } from "@/lib/quinbook/types";
+
+const base: Omit<QuinbookStockItem, "iStockItem" | "iSku" | "name" | "price"> = {
+  type: "PHYSICAL", digitalType: "GENERIC", digitalValue: null, taxrate: 21, iTaxgroup: 14214, totalStock: 5, minStock: 1,
+  hasStock: true, visibleOffline: true, visibleOnline: true, deletedAt: null, categoryIds: "1", categorySorts: "1:0", sort: 0,
+  imageSmallUrl: null, imageMediumUrl: null, imageFullUrl: null,
+};
+let id = 1;
+const it_ = (p: Partial<QuinbookStockItem> & { name: string; price: number }): QuinbookStockItem => ({ ...base, iStockItem: id, iSku: 1000 + id++, ...p });
+
+describe("cleanName", () => {
+  it("splits Quinbook <BR> markup and drops 'special price'", () => {
+    expect(cleanName("Mary's Dream Journal<BR>special price")).toEqual({ name: "Mary's Dream Journal", subtitle: null });
+    expect(cleanName("The Emerald Flame<br/>Home mystery")).toEqual({ name: "The Emerald Flame", subtitle: "Home mystery" });
+    expect(cleanName("  Tote &amp; bag ")).toEqual({ name: "Tote & bag", subtitle: null });
+  });
+});
+
+describe("splitSize", () => {
+  it("takes a known size after the last pipe", () => {
+    expect(splitSize("Sweater Black - Gold Embroidery | M")).toEqual({ base: "Sweater Black - Gold Embroidery", size: "M" });
+    expect(splitSize("T-shirt | xl")).toEqual({ base: "T-shirt", size: "XL" });
+  });
+  it("ignores pipes that are not sizes (room voucher names)", () => {
+    expect(splitSize("The Vault | 5 players | All Days")).toEqual({ base: "The Vault | 5 players | All Days", size: null });
+    expect(splitSize("Tote bag")).toEqual({ base: "Tote bag", size: null });
+  });
+});
+
+describe("buildCatalogue", () => {
+  const stock: QuinbookStockResponse = {
+    categories: [
+      { iStockCategory: 1, name: "Clothing", sort: 0, visibleOffline: true },
+      { iStockCategory: 2, name: "Vouchers", sort: 0, visibleOffline: true },
+    ],
+    items: [
+      it_({ name: "Sweater | L", price: 65, totalStock: 2 }),
+      it_({ name: "Sweater | S", price: 65, totalStock: 0 }),
+      it_({ name: "Sweater | M", price: 65, totalStock: 7, imageMediumUrl: "https://cdn.quinbook.com/x.jpg" }),
+      it_({ name: "Tote bag", price: 10, totalStock: 50 }),
+      it_({ name: "Hidden", price: 1, visibleOffline: false }),
+      it_({ name: "Gone", price: 1, deletedAt: "2026-01-01" }),
+      it_({ name: "Elsewhere", price: 1, categoryIds: "99" }),
+      it_({ name: "Gift Card<BR>Custom Amount", price: 0, categoryIds: "2", type: "DIGITAL", digitalType: "VARIABLE" }),
+      it_({ name: "Voucher €150", price: 127.5, categoryIds: "2", type: "DIGITAL", digitalType: "COUPON", digitalValue: 150, hasStock: false, totalStock: -40, taxrate: 9 }),
+      it_({ name: "Voucher €100", price: 85, categoryIds: "2", type: "DIGITAL", digitalType: "COUPON", digitalValue: 100, hasStock: false, totalStock: -3, taxrate: 9 }),
+    ],
+  };
+  const c = buildCatalogue(stock, { source: "live", now: new Date("2026-12-08T12:00:00Z") });
+
+  it("groups sizes into one product, ordered S M L", () => {
+    const sweater = c.products.find((p) => p.name === "Sweater")!;
+    expect(sweater.sized).toBe(true);
+    expect(sweater.variants.map((v) => v.size)).toEqual(["S", "M", "L"]);
+    expect(sweater.variants.map((v) => v.stock)).toEqual([0, 7, 2]);
+    expect(sweater.imageUrl).toBe("https://cdn.quinbook.com/x.jpg");
+  });
+
+  it("keeps vouchers with credit and price as separate numbers, no stock", () => {
+    const vouchers = c.products.filter((p) => p.category === "vouchers");
+    expect(vouchers.map((p) => [p.variants[0].creditCents, p.variants[0].priceCents, p.variants[0].stock])).toEqual([
+      [10000, 8500, null],
+      [15000, 12750, null],
+    ]);
+    expect(vouchers.every((p) => p.kind === "voucher")).toBe(true);
+  });
+
+  it("skips hidden, deleted, uncategorised and free-amount items", () => {
+    const names = c.products.map((p) => p.name);
+    expect(names).not.toContain("Gift Card");
+    expect(names).not.toContain("Hidden");
+    expect(names).not.toContain("Gone");
+    expect(names).not.toContain("Elsewhere");
+  });
+
+  it("orders vouchers first, then clothing", () => {
+    expect(c.products[0].category).toBe("vouchers");
+    expect(c.products.at(-1)!.category).toBe("clothing");
+  });
+
+  it("warns about configured categories that do not exist in Quinbook", () => {
+    expect(c.warnings.some((w) => w.includes('"Home"'))).toBe(true);
+  });
+});
+
+describe("buildRoomPrices", () => {
+  it("reads '<Room> | N players | Weekdays/All Days' voucher items, newest wins", () => {
+    const v = (name: string, value: number, iStockItem: number): QuinbookStockItem =>
+      ({ ...base, iStockItem, iSku: iStockItem, name, price: value, type: "DIGITAL", digitalType: "COUPON", digitalValue: value }) as QuinbookStockItem;
+    const rows = buildRoomPrices([
+      v("The Vault | 5 players | Weekdays", 209, 10),
+      v("The Vault | 5 players | All Days", 219, 11),
+      v("The Vault | 5 players | Weekdays", 210, 12),
+      v("15% The Vault | 5 players | Weekdays", 177, 13),
+      v("The Architect | 2 players | All Days", 159, 14),
+    ]);
+    expect(rows).toEqual([
+      { room: "The Vault", players: "5", weekdaysCents: 21000, allDaysCents: 21900 },
+      { room: "The Architect", players: "2", weekdaysCents: null, allDaysCents: 15900 },
+    ]);
+  });
+});
+
+describe("demo catalogue", () => {
+  it("has the six voucher amounts from Rik's decision of 2026-12-08", () => {
+    const c = buildCatalogue(demoStock(), { source: "demo" });
+    const v = c.products.filter((p) => p.category === "vouchers").map((p) => [p.variants[0].creditCents! / 100, p.variants[0].priceCents / 100]);
+    expect(v).toEqual([[100, 85], [125, 106.25], [150, 127.5], [200, 170], [225, 191.25], [250, 212.5]]);
+    expect(c.warnings).toEqual([]);
+    expect(c.roomPrices.length).toBeGreaterThan(10);
+  });
+});

@@ -1,0 +1,174 @@
+import { CATEGORIES, ROOMS, type AppCategory } from "@/config/app";
+import type { QuinbookStockItem, QuinbookStockResponse } from "@/lib/quinbook/types";
+import type { Catalogue, Product, RoomPriceRow, Variant } from "./types";
+
+// Pure: Quinbook GET /v1/stock/{lang} response -> app catalogue. No I/O, fully unit-tested.
+
+/** Size order for display. Anything after the last " | " that matches one of these is a size. */
+export const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "4XL", "ONE SIZE"];
+
+export const toCents = (eur: number | null | undefined): number => Math.round((eur ?? 0) * 100);
+
+/** Quinbook names carry markup ("Mary's Dream Journal<BR>special price"). */
+export function cleanName(raw: string): { name: string; subtitle: string | null } {
+  const parts = raw
+    .split(/<br\s*\/?>/i)
+    .map((p) =>
+      p
+        .replace(/<[^>]*>/g, "")
+        .replace(/&nbsp;/g, " ")
+        .replace(/&amp;/g, "&")
+        .replace(/\s+/g, " ")
+        .trim(),
+    )
+    .filter(Boolean)
+    // "special price" is a Quinbook POS label, not product info.
+    .filter((p) => !/^special price$/i.test(p));
+  return { name: parts[0] ?? raw.trim(), subtitle: parts.slice(1).join(" · ") || null };
+}
+
+/** "Sweater Black - Gold Embroidery | M" -> { base: "Sweater Black - Gold Embroidery", size: "M" }. */
+export function splitSize(name: string): { base: string; size: string | null } {
+  const m = name.match(/^(.*\S)\s*\|\s*([^|]+?)\s*$/);
+  if (!m) return { base: name, size: null };
+  const size = m[2].toUpperCase();
+  if (!SIZE_ORDER.includes(size)) return { base: name, size: null };
+  return { base: m[1], size: size === "ONE SIZE" ? "One size" : size };
+}
+
+const sizeRank = (s: string | null) => (s === null ? -1 : SIZE_ORDER.indexOf(s.toUpperCase()));
+
+function categoryIdsOf(item: QuinbookStockItem): number[] {
+  return (item.categoryIds ?? "")
+    .split(",")
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0);
+}
+
+function sortIn(item: QuinbookStockItem, categoryId: number): number {
+  for (const pair of (item.categorySorts ?? "").split(",")) {
+    const [c, s] = pair.split(":").map((x) => Number(x));
+    if (c === categoryId && Number.isFinite(s)) return s;
+  }
+  return item.sort ?? 0;
+}
+
+function toVariant(item: QuinbookStockItem, size: string | null, voucher: boolean): Variant {
+  return {
+    itemId: item.iStockItem,
+    sku: item.iSku,
+    size,
+    priceCents: toCents(item.price),
+    creditCents: voucher ? toCents(item.digitalValue) : null,
+    stock: voucher || !item.hasStock ? null : (item.totalStock ?? 0),
+    taxRate: item.taxrate,
+  };
+}
+
+const isVoucher = (i: QuinbookStockItem) => i.type === "DIGITAL" && i.digitalType === "COUPON";
+
+/** Room prices for the "room prices" modal, from voucher items "<Room> | N players | Weekdays|All Days". */
+export function buildRoomPrices(items: QuinbookStockItem[]): RoomPriceRow[] {
+  const re = new RegExp(`^(${ROOMS.join("|")})\\s*\\|\\s*(\\d+(?:-\\d+)?)\\s*players?\\s*\\|\\s*(weekdays|all days)$`, "i");
+  const rows = new Map<string, RoomPriceRow & { ids: { wd: number; ad: number } }>();
+  for (const i of items) {
+    if (i.deletedAt || !isVoucher(i)) continue;
+    const m = cleanName(i.name).name.match(re);
+    if (!m) continue;
+    const room = ROOMS.find((r) => r.toLowerCase() === m[1].toLowerCase())!;
+    const key = `${room}|${m[2]}`;
+    const row = rows.get(key) ?? { room, players: m[2], weekdaysCents: null, allDaysCents: null, ids: { wd: 0, ad: 0 } };
+    const cents = toCents(i.digitalValue);
+    // Several items can describe the same row; the newest item (highest id) wins.
+    if (/weekdays/i.test(m[3]) && i.iStockItem > row.ids.wd) {
+      row.weekdaysCents = cents;
+      row.ids.wd = i.iStockItem;
+    } else if (/all days/i.test(m[3]) && i.iStockItem > row.ids.ad) {
+      row.allDaysCents = cents;
+      row.ids.ad = i.iStockItem;
+    }
+    rows.set(key, row);
+  }
+  const roomRank = (r: string) => ROOMS.indexOf(r as (typeof ROOMS)[number]);
+  return [...rows.values()]
+    .map(({ ids: _ids, ...r }) => r)
+    .sort((a, b) => roomRank(a.room) - roomRank(b.room) || parseInt(a.players) - parseInt(b.players));
+}
+
+export function buildCatalogue(
+  stock: QuinbookStockResponse,
+  opts: { source: "demo" | "live"; now?: Date; categories?: AppCategory[] },
+): Catalogue {
+  const categories = opts.categories ?? CATEGORIES;
+  const warnings: string[] = [];
+  const byName = new Map(stock.categories.map((c) => [c.name.trim().toLowerCase(), c]));
+  const products: Product[] = [];
+  const seenItems = new Set<number>();
+
+  for (const cat of categories) {
+    const qbCats = cat.quinbook.map((n) => byName.get(n.toLowerCase())).filter((c) => !!c);
+    if (!qbCats.length) {
+      warnings.push(`App category "${cat.name}": none of the Quinbook categories ${cat.quinbook.map((n) => `"${n}"`).join(", ")} exist`);
+      continue;
+    }
+    const qbIds = new Set(qbCats.map((c) => c.iStockCategory));
+    const items = stock.items.filter(
+      (i) =>
+        !i.deletedAt &&
+        i.visibleOffline &&
+        // Free-amount vouchers are not sold in the app (Rik, 2026-12-08: six fixed items only).
+        i.digitalType !== "VARIABLE" &&
+        categoryIdsOf(i).some((id) => qbIds.has(id)) &&
+        !seenItems.has(i.iStockItem),
+    );
+    const groups = new Map<string, Product>();
+    for (const item of items) {
+      seenItems.add(item.iStockItem);
+      const voucher = isVoucher(item);
+      const { name, subtitle } = cleanName(item.name);
+      const { base, size } = cat.sized && !voucher ? splitSize(name) : { base: name, size: null };
+      const sort = Math.min(...categoryIdsOf(item).filter((id) => qbIds.has(id)).map((id) => sortIn(item, id)));
+      const key = size ? `group:${cat.id}:${base.toLowerCase()}` : `item:${item.iStockItem}`;
+      const existing = groups.get(key);
+      if (existing) {
+        existing.variants.push(toVariant(item, size, voucher));
+        existing.sort = Math.min(existing.sort, sort);
+        existing.imageUrl ??= item.imageMediumUrl;
+        continue;
+      }
+      groups.set(key, {
+        id: key,
+        category: cat.id,
+        kind: voucher ? "voucher" : "merch",
+        name: base,
+        subtitle,
+        imageUrl: item.imageMediumUrl,
+        sort,
+        sized: !!size,
+        variants: [toVariant(item, size, voucher)],
+      });
+    }
+    for (const p of groups.values()) {
+      p.variants.sort((a, b) => sizeRank(a.size) - sizeRank(b.size));
+      products.push(p);
+    }
+  }
+
+  const catRank = (id: string) => categories.findIndex((c) => c.id === id);
+  products.sort(
+    (a, b) =>
+      catRank(a.category) - catRank(b.category) ||
+      // Vouchers by credit, everything else by Quinbook sort then name.
+      (a.kind === "voucher" && b.kind === "voucher" ? (a.variants[0].creditCents ?? 0) - (b.variants[0].creditCents ?? 0) : 0) ||
+      a.sort - b.sort ||
+      a.name.localeCompare(b.name),
+  );
+
+  return {
+    generatedAt: (opts.now ?? new Date()).toISOString(),
+    source: opts.source,
+    products,
+    roomPrices: buildRoomPrices(stock.items),
+    warnings,
+  };
+}
