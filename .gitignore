@@ -12,3 +12,4 @@ scripts/phase0/out/
 
 # local build output of lib/ tests
 .build/
+scripts/phase1/out/
