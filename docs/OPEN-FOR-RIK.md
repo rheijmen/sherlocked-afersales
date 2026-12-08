@@ -15,6 +15,7 @@ Items, categories and stock can only be made in the Quinbook backend (no API). T
    - Hat: EUR 25, `Hat | Blue`, `Hat | Black`.
    - Tote bag: EUR 10, one item (Clothing or Shop?).
 4. Shop, tax "Products" (21%) unless noted: The Emerald Flame 89, The Medusa Report 54, The Vandermist Dossier 54, Mug 15, Mary's Dream Journal 12.50 at 9% (fix item 40290 or retire it).
+4b. Two items for the escape hatch "Vrij bedrag": `Vrij bedrag 9%` (tax In Person Players) and `Vrij bedrag 21%` (tax Products), price EUR 1.00, not visible online; the app sets the line price per sale and puts the note in internalInfo.
 5. Hide the old size-less clothing items (visible offline and online off) once the per-size items exist.
 6. Players: SumUp sells "1 extra player" EUR 10 and "7th player Vault" EUR 20 as loose items. In the app the host picks the booking and the app charges the room price difference (same numbers). Whether the API can raise the player count on a booking is open (quinbook stream).
 

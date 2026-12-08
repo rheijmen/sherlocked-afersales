@@ -24,3 +24,4 @@
 - 2026-12-08: New category Players (after Vouchers): add players to an existing booking. Price rule and live booking update still open (TEST run needs Rik's OK).
 - 2026-12-08: The category "Home" is renamed "Shop" (home games, Dream Journal, mug). Clothing stays a separate category. Rail: Vouchers, Players, Clothing, Shop.
 - 2026-12-08: Room order everywhere in the app (pickers, room prices modal): The Architect, The Vault, The Alchemist, Brain Fog.
+- 2026-12-08: Escape hatch "Vrij bedrag": the host can charge a free amount (min EUR 1.00) with a mandatory note and a VAT choice (9% or 21%), for exceptions such as a booking on another day. No commission. Players booking search stays limited to today.

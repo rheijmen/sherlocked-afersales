@@ -254,7 +254,16 @@ function playersView(){
   <div class="line" style="grid-template-columns:minmax(0,1fr) auto"><span>Wordt: ${x.p+k} spelers</span><b>${nw!==null?eur(nw):"–"}</b></div>
   ${diff===null?`<p class="note">${x.room==="Brain Fog"?"Brain Fog heeft geen prijs per speler in Quinbook.":"Maximaal aantal spelers voor deze kamer bereikt."}</p>`:`<div class="tot"><div><span class="note">Bijbetalen</span><div class="amt">${eur(diff)}</div></div><button class="go" data-pladd>In winkelwagen</button></div>`}
   <p class="note">Na betaling past Quinbook het aantal spelers in de boeking aan.</p></div>`}
- return `<div class="top"><div>${back?`<button class="back" data-plback>‹ Terug</button>`:""}<h1 ${back?'style="margin-top:16px"':""}>${title}</h1>${S.plmode&&g!=="mode"?`<p class="note">${MODES[S.plmode][0]}${S.plroom&&g!=="room"&&S.plmode!=="other"?" › "+S.plroom:""}</p>`:""}</div></div>${body}`}
+ return `<div class="top"><div>${back?`<button class="back" data-plback>‹ Terug</button>`:""}<h1 ${back?'style="margin-top:16px"':""}>${title}</h1>${S.plmode&&g!=="mode"?`<p class="note">${MODES[S.plmode][0]}${S.plroom&&g!=="room"&&S.plmode!=="other"?" › "+S.plroom:""}</p>`:""}</div>${g==="mode"?`<button class="ghost" data-freeopen>Vrij bedrag</button>`:""}</div>${body}`}
+// Escape hatch: free amount with a mandatory note. Quinbook: item "Vrij bedrag 9%" / "Vrij bedrag 21%", line price via manualAdjustment, note in internalInfo. No commission.
+function freeModal(){const c=S.fc||"",v=c?(+c/100):0,ok=v>=1&&(S.fnote||"").trim().length>=3,keys=["1","2","3","4","5","6","7","8","9","del","0","00"];
+ return `<div class="modal"><div class="panel" style="max-width:520px"><h2>Vrij bedrag</h2><p>Voor uitzonderingen, bijvoorbeeld een boeking op een andere dag. Altijd met notitie.</p>
+ <div style="min-height:56px;font-size:40px;font-weight:800;color:var(--ink)">${eur(v)}</div>
+ <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0">${keys.map(k=>`<button class="ghost" data-fkey="${k}" style="font-size:22px;font-weight:800">${k==="del"?"⌫":k}</button>`).join("")}</div>
+ <div class="row" style="margin-bottom:12px">${["9","21"].map(r=>`<button class="${(S.frate||"9")===r?"go":"ghost"}" data-frate="${r}">${r}% btw</button>`).join("")}</div>
+ <input type="text" id="fnote" autocomplete="off" placeholder="Notitie (verplicht): waarvoor en voor wie" value="${esc(S.fnote||"")}" style="width:100%">
+ <p class="note" style="margin:8px 0 0">${(S.frate||"9")==="9"?"9%: kamers, spelers, boeken.":"21%: kleding, games, mok."} Minimaal € 1,00. Geen commissie.</p>
+ <div class="row" style="margin-top:14px"><button class="ghost" data-fclose>Annuleren</button><button class="go" data-fadd ${ok?"":"disabled"}>In winkelwagen</button></div></div></div>`}
 function skuModal(){const v=S.sku,keys=["1","2","3","4","5","6","7","8","9","del","0","ok"];
  return `<div class="modal"><div class="panel"><h2>Code van de care card</h2><p>${S.skuMiss?"Onbekende code. Controleer de kaart.":"Typ het nummer onder de QR-code."}</p>
  <div style="min-height:56px;font-size:40px;font-weight:800;letter-spacing:6px;color:var(--ink)">${esc(v)||"&nbsp;"}</div>
@@ -308,7 +317,8 @@ function render(){
  let body="";
  if(S.step==="guest")body=guestStep();else if(S.step==="pay")body=payStep();else if(S.step==="fail")body=failStep();else if(S.step==="done")body=doneStep();
  else if(S.terms)body=termsStep();else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else if(S.view==="test")body=testView();else if(S.view==="specials")body=specialsView();else if(S.view==="spelers")body=playersView();else body=products(S.view);
- root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`+chat()+(S.prices?pricesModal():"")+(S.confirm?`<div class="modal"><div class="panel"><h2>Weet je zeker dat je wilt uitloggen?</h2><p>De bestaande bestelling (${cartCount()} × · ${eur(cartTotal())}) gaat verlopen.</p><div class="row"><button class="ghost" data-stay>Nee, blijven</button><button class="go" data-logout>Ja, uitloggen</button></div></div></div>`:"")+(S.sku!==undefined&&S.sku!==null?skuModal():"")+(S.soldout?`<div class="modal"><div class="panel"><h2>${esc(S.soldout.name)}${S.soldout.opt?" · "+esc(S.soldout.opt):""} is op</h2><p>Wil je melden dat de voorraad van <b>${esc(S.soldout.name)}${S.soldout.opt?" "+esc(S.soldout.opt):""}</b> op is? Dan wordt dat doorgegeven zodat er bijbesteld of aangevuld kan worden.</p><div class="row"><button class="ghost" data-sonot>Annuleren</button><button class="go" data-soreport>Ja, melden</button></div></div></div>`:"");
+ root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`+chat()+(S.prices?pricesModal():"")+(S.confirm?`<div class="modal"><div class="panel"><h2>Weet je zeker dat je wilt uitloggen?</h2><p>De bestaande bestelling (${cartCount()} × · ${eur(cartTotal())}) gaat verlopen.</p><div class="row"><button class="ghost" data-stay>Nee, blijven</button><button class="go" data-logout>Ja, uitloggen</button></div></div></div>`:"")+(S.sku!==undefined&&S.sku!==null?skuModal():"")+(S.free?freeModal():"")+(S.soldout?`<div class="modal"><div class="panel"><h2>${esc(S.soldout.name)}${S.soldout.opt?" · "+esc(S.soldout.opt):""} is op</h2><p>Wil je melden dat de voorraad van <b>${esc(S.soldout.name)}${S.soldout.opt?" "+esc(S.soldout.opt):""}</b> op is? Dan wordt dat doorgegeven zodat er bijbesteld of aangevuld kan worden.</p><div class="row"><button class="ghost" data-sonot>Annuleren</button><button class="go" data-soreport>Ja, melden</button></div></div></div>`:"");
+ const fn=document.getElementById("fnote");if(fn)fn.addEventListener("input",e=>{S.fnote=e.target.value;const b=root.querySelector("[data-fadd]");if(b)b.disabled=!(+S.fc/100>=1&&S.fnote.trim().length>=3)});
  const pm=document.getElementById("plmail");if(pm)pm.addEventListener("input",e=>{S.plmail=e.target.value.trim();S.plmiss=false;const b=root.querySelector("[data-plfind]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.plmail)});
  const c=document.getElementById("custom");if(c)c.addEventListener("input",e=>{S.custom=e.target.value.trim();const b=root.querySelector("[data-gnext]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom)});
 }
@@ -343,6 +353,11 @@ root.addEventListener("click",e=>{
  if("plback" in d){S.pl={room:"mode",other:"mode",pick:"room",add:S.plmode==="other"?"other":"pick"}[S.pl]||"mode";if(S.pl==="mode")S.plmode=null;return render()}
  if("pladd" in d){const x=GUESTS[S.plg],k=S.plk||1,diff=roomPrice(x.room,x.p+k,x.wk)-roomPrice(x.room,x.p,x.wk);S.pl=null;S.plmode=null;S.plroom=null;
   return add({key:"pl"+S.plg+"-"+k,label:"+"+k+" speler"+(k>1?"s":"")+" · "+x.room,detail:hm(x.start)+" · "+short(x.n)+" ("+x.p+" → "+(x.p+k)+")",price:diff})}
+ if("freeopen" in d){S.free=true;S.fc="";S.fnote="";S.frate="9";return render()}
+ if("fclose" in d){S.free=false;return render()}
+ if(d.fkey){const k=d.fkey;if(k==="del")S.fc=S.fc.slice(0,-1);else if(S.fc.length<6)S.fc=(S.fc+k).replace(/^0+/,"");return render()}
+ if(d.frate){S.frate=d.frate;return render()}
+ if("fadd" in d){const v=+S.fc/100,r=S.frate||"9",n=S.fnote.trim();S.free=false;return add({key:"free"+Date.now(),label:"Vrij bedrag · "+r+"% btw",detail:n,price:v})}
  if("skuopen" in d){S.sku="";S.skuMiss=false;return render()}
  if("skuclose" in d){S.sku=null;return render()}
  if(d.skukey){const k=d.skukey;if(k==="del")S.sku=S.sku.slice(0,-1);else if(k!=="ok"){if(S.sku.length<8)S.sku+=k}else{const f=findSku(S.sku);if(!f){S.skuMiss=true;S.sku="";return render()}S.sku=null;const lab=f.p.stock.length>1?opts(f.p)[f.i]:"";
