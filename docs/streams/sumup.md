@@ -172,7 +172,7 @@ Deliverable: `lib/sumup/` (TypeScript, no dependencies, framework-agnostic, serv
 
 ### What still needs the device or a sandbox (not done, needs Rik)
 
-1. Virtual Solo + sandbox merchant (free, no money): run the module end to end with a real `return_url` on a Vercel preview: webhook arrives, retry after decline (sandbox amounts like 4255 minor units simulate declines), `READER_BUSY` right after a decline or not, terminate result status, guest-cancel status.
+1. (Skipped by Rik's choice; folded into item 2.) Virtual Solo + sandbox merchant (free, no money): run the module end to end with a real `return_url` on a Vercel preview: webhook arrives, retry after decline (sandbox amounts like 4255 minor units simulate declines), `READER_BUSY` right after a decline or not, terminate result status, guest-cancel status.
 2. On the real Solo, EUR 1.00 only and with Rik: one decline-retry run (a card that declines, then a good card) and a menu-lock on/off check.
 3. Check whether `affiliate.tags` and `foreign_transaction_id` show up on the transaction and in the Sales API.
 
@@ -180,6 +180,6 @@ Deliverable: `lib/sumup/` (TypeScript, no dependencies, framework-agnostic, serv
 
 1. Answered (Rik, 2026-12-08): the host app runs on Sherlocked's existing iPads. Consequence: no in-app Payment Switch fallback (not documented for iOS web apps). Fallback when the Solo or the Cloud API is down: the SumUp app on the iPad with the Air (Bluetooth), sale entered in the host app afterwards with the SumUp transaction code and verified against the Transactions API. iPad set-up for the app stream: Safari > Share > Add to Home Screen, Guided Access to lock the iPad to the app.
 2. Who keeps the menu-lock PIN (4 digits) for the two Solos, and where? Without it, a locked Solo that is offline can only be unlocked via SumUp.
-3. OK to create a SumUp sandbox merchant + Virtual Solo for the webhook and retry tests (free, no real money)?
+3. Answered (Rik, 2026-12-08): no sandbox. Build on; webhook, retry and cancel behaviour are tested on the real Solo at the Beurs with EUR 1.00 payments once the app runs on a preview deployment.
 4. On a guest pressing cancel on the Solo or not tapping within the time: should the app re-send the amount (like a decline), or stop and let the host decide? Default now: stop.
 5. Preview cap stays at EUR 1.00 per checkout until you say otherwise. For go-live the cap is set to the highest voucher price (EUR 212.50) or a little above.
