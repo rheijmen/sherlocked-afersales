@@ -364,3 +364,24 @@ The orchestrator relayed Rik's OK for a TEST run on The Alchemist, 2027-01-20 10
 | Prices (pool 67365) | 4p 229, 5p 239 (difference 10), unchanged | `e61ddd5094864cdfb08178c8b3da8882` |
 
 Not touched: order 11895826. Next step needs a decision: run the same test on a free slot the same day (e.g. 12:00-13:30, `mask`), or confirm that 11895826 is someone's test booking. Rik's direct OK in this session is also still needed before any write.
+
+### What the booking portal already proves (read-only review, 2026-12-08)
+
+Source: `SherlockedTeam/sherlocked-booking-portal` at commit `846b58d` (read-only): `.claude/skills/quinbook/SKILL.md`, `src/lib/modify.ts`, `src/lib/topup-payment.ts`, `src/lib/room-policy.ts`, `docs/test-orders.md`, `docs/quinbook-mail-behaviour.md`.
+
+| Topic | Portal evidence | Meaning for us |
+|---|---|---|
+| Add-player flow | Live in production: `to-cart` -> `PATCH {quantity}` -> `calculate` -> delta = `total - totalPayed` -> checkout-adopt `{iOrder, customer}` | Same route as our docs reading; no need to re-prove the flow itself |
+| Successor after adopt | Original order is cancelled, a successor `iOrder` is created; writes on the original return 409 `V2_ORDER_CHANGED` with `details.successorOrder` (wrapper `mutateOrder` follows it) | App must follow the successor id, as seen in our Q4 refund |
+| Payment after adopt | Successor stays PAYPENDING with Amount Due = the top-up. Portal records it with `POST /v2/order/{successor}/payments {amount, paymentHandler:"transfer", reference}`; proven on test order 11404177 (status 4 -> 6, Amount Due 0) | Payment carry-over is proven: old payments stay, only the delta is due |
+| Price | Quinbook recalculates; Rik 2026-12-08: the extra-player price is whatever Quinbook calculates | Matches our cart test (159 -> 179) |
+| Known issues | (1) Custom-price/admin-discount orders give **negative** totals on recalculation: floor "to pay" at 0. (2) Cross-tariff `iSku` PATCH (weekday <-> weekend) is silently ignored. (3) `ERR_9999` catch-all: rebuild the cart, do not retry | Copy these guards into the host app |
+| Room policy (Rik 2026-05-10) | Architect 2-6, Vault 4-7, Alchemist 4-6 | Block "add player" above the max in the app |
+| Mail | Add-player checkout triggers a Quinbook order-update mail (German). Successor created via the API inherits `silent` from the original | Use `silent:true` if the guest should not get it; still to confirm for our flow |
+| **Host** | Quinbook support (2026-08-21): **production is `api.quinbook.com`**; `api3.quinbook.com` is their dev host (same database, offline during deployments, can carry breaking changes) | **Our scripts default to `api3`** (`scripts/phase0/lib.mjs`, unless `QUINBOOK_BASE_URL` is set). The app must use `api.quinbook.com`; future test runs too |
+
+Not proven by the portal, so the only things left for our TEST run:
+1. `paymentHandler: "sumup"` accepted on a successor order after adopt (portal uses `transfer`; Quinbook's Leon said `sumup` is accepted; the endpoint docs list `onsite, transfer, pos_*`).
+2. Mail behaviour with `silent:true` on both the create and the adopt checkout (no mail at all to the test contact).
+
+Reduced TEST plan (still needs Rik's direct OK in this session): free slot Alchemist 2027-01-20 12:00 (not the 10:00 slot, which holds order 11895826), test contact 6736797, `internalInfo "TEST-PLAYERS"`, `silent:true`; 4 players, record 229 with `transfer` reference `TEST-...`; `to-cart`, `PATCH quantity 5`, checkout-adopt `silent:true`; record the 10.00 delta on the successor with `sumup` reference `TEST-...`; read status and Amount Due; refund both payments, cancel the successor, confirm the slot is free; Rik checks his inbox for mail. Run against `api.quinbook.com`.
