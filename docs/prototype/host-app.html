@@ -131,12 +131,13 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
 <div class="toast" id="toast"></div>
 <script>
 {
-const HOSTS=["Anouk Bakker","Jesse Bos","Mila Brouwer","Daan de Groot","Sara Hendriks","Noah Jansen","Lotte Kok","Finn Meijer","Eva Mulder","Thijs Peters","Iris Smit","Ruben Visser","Fleur de Wit"];
+const HOSTS=["Test Account","Anouk Bakker","Jesse Bos","Mila Brouwer","Daan de Groot","Sara Hendriks","Noah Jansen","Lotte Kok","Finn Meijer","Eva Mulder","Thijs Peters","Iris Smit","Ruben Visser","Fleur de Wit"];
 const surname=n=>n.split(" ").filter(w=>!/^(de|van|der|den|het|ter)$/i.test(w)).slice(1).join(" ")||n;
 const CATS=[
  {id:"vouchers",name:"Vouchers",icon:"M4 7h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"},
  {id:"kleding",name:"Kleding",icon:"M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8z"},
- {id:"games",name:"Games en boeken",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"}];
+ {id:"games",name:"Games en boeken",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"},
+ {id:"test",name:"Test",icon:"M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",testOnly:1}];
 const VOUCHERS=[150,200,230,250].map(v=>({id:"v"+v,cat:"vouchers",credit:v,price:+(v*.85).toFixed(2)}));
 const SZ=["S","M","L","XL"];
 const P=[
@@ -186,7 +187,7 @@ function login(){
 function rail(){
  const c=cartCount();
  return `<nav class="rail"><div class="who"><small>Ingelogd</small><b>${esc(S.host)}</b></div>
- ${CATS.map(k=>`<button class="nav ${S.view===k.id&&!S.step?"on":""}" data-view="${k.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="${k.icon}"/></svg>${k.name}</button>`).join("")}
+ ${CATS.filter(k=>!k.testOnly||S.host==="Test Account").map(k=>`<button class="nav ${S.view===k.id&&!S.step?"on":""}" data-view="${k.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="${k.icon}"/></svg>${k.name}</button>`).join("")}
  <button class="cartbtn ${c?"has":""}" data-view="cart"><small>Winkelwagen</small><b>${c?c+" × · "+eur(cartTotal()):"Leeg"}</b></button>
  <button class="out" data-askout>Uitloggen</button></nav>`}
 const T={
@@ -219,6 +220,8 @@ function chat(){
  if(!S.chat)return `<button class="chatfab" data-chat>${L.q}</button>`;
  return `<div class="chat"><div class="log" id="log"><div class="bub a">${L.hi}</div>${S.chatLog.map(i=>`<div class="bub q">${L.faq[i][0]}</div><div class="bub a">${L.faq[i][1]}</div>`).join("")}</div>
  <div class="chips">${L.faq.map((f,i)=>`<button data-faq="${i}">${f[0]}</button>`).join("")}</div><div class="foot">${L.other}</div></div><button class="chatfab" data-chat>✕</button>`}
+function testView(){return `<div class="top"><div><h1>Test</h1><p class="note">Alleen zichtbaar voor het testaccount. Item uit de Quinbook-categorie "Beurs app - Test". Echte betaling van €1,00, daarna terugbetalen.</p></div></div>
+ <div class="grid"><button class="tile vt" data-tv><span class="badge">TEST</span><span class="sub">TEST-VOUCHER · tegoed</span><span class="amt">€1,18</span><span class="price">Jij betaalt € 1,00</span></button></div>`}
 function swatch(p){return `<div class="sw" style="background:${p.col};color:${p.col==="#ece8df"?"#16171a":p.gold?"#d6a43a":"#f3efe6"}">SHERLOCKED</div>`}
 function products(cat){
  const k=CATS.find(c=>c.id===cat);
@@ -262,7 +265,7 @@ function render(){
  if(!S.host){root.innerHTML=login();return}
  let body="";
  if(S.step==="guest")body=guestStep();else if(S.step==="pay")body=payStep();else if(S.step==="fail")body=failStep();else if(S.step==="done")body=doneStep();
- else if(S.terms)body=termsStep();else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else body=products(S.view);
+ else if(S.terms)body=termsStep();else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else if(S.view==="test")body=testView();else body=products(S.view);
  root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`+chat()+(S.confirm?`<div class="modal"><div class="panel"><h2>Weet je zeker dat je wilt uitloggen?</h2><p>De bestaande bestelling (${cartCount()} × · ${eur(cartTotal())}) gaat verlopen.</p><div class="row"><button class="ghost" data-stay>Nee, blijven</button><button class="go" data-logout>Ja, uitloggen</button></div></div></div>`:"");
  const c=document.getElementById("custom");if(c)c.addEventListener("input",e=>{S.custom=e.target.value.trim();const b=root.querySelector("[data-gnext]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom)});
 }
@@ -281,6 +284,7 @@ root.addEventListener("click",e=>{
  if("tnext" in d){S.terms.step++;S.anim=1;render();S.anim=0;return}
  if("tback" in d){S.terms=null;return render()}
  if("tagree" in d){const v=S.terms;S.terms=null;S.agreed=true;S.chat=false;return add({key:"v"+v.credit,label:"Voucher €"+v.credit,detail:"Tegoed €"+v.credit+", 15% korting, voorwaarden akkoord",price:v.price,voucher:true})}
+ if("tv" in d){if(S.agreed&&hasVoucher())return add({key:"vtest",label:"TEST-VOUCHER €1.18",detail:"Testitem, echte betaling €1,00",price:1,voucher:true});S.terms={credit:1.18,price:1,step:0,test:1};return render()}
  if(d.voucher){const v=VOUCHERS.find(x=>x.credit==d.voucher);if(S.agreed&&hasVoucher())return add({key:"v"+v.credit,label:"Voucher €"+v.credit,detail:"Tegoed €"+v.credit+", 15% korting, voorwaarden akkoord",price:v.price,voucher:true});S.terms={credit:v.credit,price:v.price,step:0};return render()}
  if(d.key){const k=d.key;if(k==="C")S.free="";else if(k==="⌫")S.free=S.free.slice(0,-1);else if(S.free.length<4)S.free=(S.free+k).replace(/^0+/,"");return render()}
  if("addfree" in d){const f=parseFloat(S.free);S.free="";if(S.agreed&&hasVoucher())return add({key:"vf"+f,label:"Voucher €"+f,detail:"Vrij bedrag, 15% korting, voorwaarden akkoord",price:+(f*.85).toFixed(2),voucher:true});S.terms={credit:f,price:+(f*.85).toFixed(2),step:0};return render()}

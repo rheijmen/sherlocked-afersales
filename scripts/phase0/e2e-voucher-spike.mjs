@@ -133,8 +133,8 @@ async function cleanup() {
   const refundable = tx.currency === "EUR" && Number(tx.amount) <= MAX_EUR && tx.status === "SUCCESSFUL";
   // Quinbook order + payment
   const o = await qb("GET", `/v2/order/${iOrder}`);
-  const pay = (o.body?.payments ?? []).find((p) => p.paymentHandler === "sumup" && Number(p.amount) > 0);
-  const iPayment = pay?.iPayment ?? pay?.id;
+  const pay = (o.body?.payments ?? []).find((p) => (p.handler ?? p.paymentHandler) === "sumup" && Number(p.amount) > 0);
+  const iPayment = pay?.iOrderPayment ?? pay?.iPayment ?? pay?.id;
   console.log("quinbook order:", o.status, JSON.stringify({ internalInfo: o.body?.internalInfo, totalPayed: o.body?.totalPayed, iPayment }));
   if (!String(o.body?.internalInfo ?? "").startsWith("TEST-")) { console.error("Refusing: order is not a TEST- order."); process.exit(3); }
   if (!live()) { console.log(`Dry run: refund SumUp ${txId}${refundable ? "" : " (NOT refundable, skipped)"}, refund QB payment ${iPayment}, cancel successor. Add --riks-ok --execute.`); return; }
