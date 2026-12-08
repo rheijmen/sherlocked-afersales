@@ -4,7 +4,7 @@ import type { QuinbookStockItem, QuinbookStockResponse } from "@/lib/quinbook/ty
 // same builder as live data. Ids are in the 900000 range: they never match a real item.
 // Products and stock follow the prototype (docs/prototype/host-app.html).
 
-const CAT = { vouchers: 990001, clothing: 990002, home: 990003, specials: 990004, test: 990005, rooms: 990006 };
+const CAT = { vouchers: 990001, clothing: 990002, shop: 990003, specials: 990004, test: 990005, rooms: 990006 };
 
 let nextId = 900000;
 function item(p: Partial<QuinbookStockItem> & { name: string; price: number; cat: number[] }): QuinbookStockItem {
@@ -65,11 +65,11 @@ export function demoStock(): QuinbookStockResponse {
     ...sized("T-shirt Blue", 29.95, { XS: 0, S: 4, M: 6, L: 6, XL: 3, XXL: 1 }),
     ...sized("Hat", 25, { Blue: 4, Black: 0 }),
     item({ name: "Tote bag", price: 10, cat: [CAT.clothing], totalStock: 50 }),
-    item({ name: "The Emerald Flame<BR>Home mystery", price: 89, cat: [CAT.home], totalStock: 30 }),
-    item({ name: "The Medusa Report<BR>Home mystery", price: 54, cat: [CAT.home], totalStock: 32 }),
-    item({ name: "The Vandermist Dossier<BR>Home mystery", price: 54, cat: [CAT.home], totalStock: 27 }),
-    item({ name: "Mary's Dream Journal<BR>Book", price: 12.5, cat: [CAT.home], totalStock: 14, taxrate: 9, iTaxgroup: 13136 }),
-    item({ name: "Mug<BR>Sherlocked mug", price: 15, cat: [CAT.home], totalStock: 0 }),
+    item({ name: "The Emerald Flame<BR>Home mystery", price: 89, cat: [CAT.shop], totalStock: 30 }),
+    item({ name: "The Medusa Report<BR>Home mystery", price: 54, cat: [CAT.shop], totalStock: 32 }),
+    item({ name: "The Vandermist Dossier<BR>Home mystery", price: 54, cat: [CAT.shop], totalStock: 27 }),
+    item({ name: "Mary's Dream Journal<BR>Book", price: 12.5, cat: [CAT.shop], totalStock: 14, taxrate: 9, iTaxgroup: 13136 }),
+    item({ name: "Mug<BR>Sherlocked mug", price: 15, cat: [CAT.shop], totalStock: 0 }),
     item({ name: "Alchemist Candle<BR>Demo special", price: 24.5, cat: [CAT.specials], totalStock: 6 }),
     voucher(1, 1, "TEST-VOUCHER", [CAT.test]),
     ...roomPrice("The Vault", 4, 199, 209),
@@ -91,7 +91,7 @@ export function demoStock(): QuinbookStockResponse {
     categories: [
       { iStockCategory: CAT.vouchers, name: "Vouchers", sort: 0, visibleOffline: true },
       { iStockCategory: CAT.clothing, name: "Clothing", sort: 1, visibleOffline: true },
-      { iStockCategory: CAT.home, name: "Home", sort: 2, visibleOffline: true },
+      { iStockCategory: CAT.shop, name: "Shop", sort: 2, visibleOffline: true },
       { iStockCategory: CAT.specials, name: "Specials", sort: 3, visibleOffline: true },
       { iStockCategory: CAT.test, name: "Test", sort: 4, visibleOffline: false },
       { iStockCategory: CAT.rooms, name: "Room vouchers", sort: 5, visibleOffline: false },

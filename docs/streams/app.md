@@ -31,6 +31,10 @@ Price column for players (orchestrator, 2026-12-08, after the quinbook stream's 
 
 Open: host commission on players (none in the app today).
 
+## Category rename, 2026-12-08
+
+Rik renamed "Home" to "Shop". App category id `shop`, label Shop, mapped to Quinbook categories "Shop" / "Beurs app - Shop". Rail: Vouchers, Players, Clothing, Shop (Specials and Test only for the test account, Specials also at the Alchemist). Earlier rows below that say "Home" describe the state at the time.
+
 ## Code entry (primary) and QR scanning (extra), 2026-12-08
 
 Reprioritised by Rik via the orchestrator: typing the code from the care card comes first; QR scanning is an extra after launch.
@@ -41,7 +45,7 @@ Reprioritised by Rik via the orchestrator: typing the code from the care card co
 | Unknown code | Typed 123, OK | "Onbekende code. Controleer de kaart.", display cleared, modal stays open | As specified |
 | Sold-out code | Typed 950049 (Hat Black) with a hardware keyboard + Enter | Existing report modal "Hat · Black is op" | Keyboard works too (laptop testing) |
 | iSku visible | Size picker | Each size shows its iSku under the stock count | Hosts can compare with the card |
-| Rail | Default build | Vouchers / Players / Clothing / Home only | Scan moved out of the rail |
+| Rail | Default build | Vouchers / Players / Clothing / Shop only | Scan moved out of the rail |
 | Scan as extra | `QR_SCAN_ENABLED=true` | "Scan" button next to "Code invoeren"; same lookup and messages as typing | Off by default |
 | Care card | Print view -> PDF | Bare iSku in large digits under the QR; QR payload `sherlocked:sku:<iSku>`. Printed card still scans back to Premium Sweater M | Matches the orchestrator's spec |
 
@@ -104,7 +108,7 @@ The decoder `.wasm` is copied from `node_modules` into `public/zxing/` by `scrip
 - **Sale service** (`src/lib/order/service.ts`): re-check, log the sale with the host, payment on the reader with auto-retry up to 3 declines, only then the Quinbook order (cart, checkout, payment `"sumup"` with the SumUp transaction code), then read the voucher codes. Idempotent per checkout. Paid but booking failed becomes `needs_repair`, never charged twice.
 - **Quinbook client** (`src/lib/quinbook/client.ts`): OAuth client_credentials as in `scripts/phase0/lib.mjs`; `quinbookWrite` refuses every write while the flag is off.
 - **SumUp stub** (`src/lib/payment/sumup.ts`) implementing `PaymentProvider` (`startCheckout`, `getResult`, `cancel`), with the proven endpoints noted for the sumup stream.
-- **Screens** (`src/components/HostApp.tsx`): login by surname letter then name; left rail with Vouchers, Players, Clothing, Home (+ Specials, Test); "Code invoeren" keypad in Clothing (QR scan behind a flag); sizes and colours as a second layer with the iSku shown, sold-out report; cart; voucher terms once per cart; stepped recipient picker; pay screen with retry banner; fail, repair and paid screens; NL/EN toggle on guest screens; FAQ chat; room prices modal; Sherlocked yellow, never green.
+- **Screens** (`src/components/HostApp.tsx`): login by surname letter then name; left rail with Vouchers, Players, Clothing, Shop (+ Specials, Test); "Code invoeren" keypad in Clothing (QR scan behind a flag); sizes and colours as a second layer with the iSku shown, sold-out report; cart; voucher terms once per cart; stepped recipient picker; pay screen with retry banner; fail, repair and paid screens; NL/EN toggle on guest screens; FAQ chat; room prices modal; Sherlocked yellow, never green.
 - **PWA**: `app/manifest.ts`, icons, `public/sw.js` (shell and static cache, product images cache-first, catalogue network-first, sales never cached). The tablet keeps the catalogue in localStorage and refreshes it daily or on tap ("vernieuwen" on the login screen).
 - **Config** (`src/config/app.ts`): host list (placeholder names), locations Beurs / Alchemist, category mapping. A tablet sets its location once with `?location=alchemist`.
 

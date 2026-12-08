@@ -88,7 +88,7 @@ describe("buildCatalogue", () => {
   });
 
   it("warns about configured categories that do not exist in Quinbook", () => {
-    expect(c.warnings.some((w) => w.includes('"Home"'))).toBe(true);
+    expect(c.warnings.some((w) => w.includes('"Shop"'))).toBe(true);
   });
 });
 

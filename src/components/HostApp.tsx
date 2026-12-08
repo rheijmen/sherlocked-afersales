@@ -786,7 +786,7 @@ function ProductsView(props: {
   onScan?: () => void;
 }) {
   const { catalogue, category, prod } = props;
-  const catName = { vouchers: "Vouchers", players: "Players", clothing: "Clothing", home: "Home", specials: "Specials", test: "Test" }[category];
+  const catName = { vouchers: "Vouchers", players: "Players", clothing: "Clothing", shop: "Shop", specials: "Specials", test: "Test" }[category];
   const product = prod ? catalogue.products.find((p) => p.id === prod) : null;
   if (product) {
     return (

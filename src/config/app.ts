@@ -35,14 +35,14 @@ export const HOSTS: Host[] = [
   { id: "h-fleur-de-wit", name: "Fleur de Wit" },
 ];
 
-export type AppCategoryId = "vouchers" | "players" | "clothing" | "home" | "specials" | "test";
+export type AppCategoryId = "vouchers" | "players" | "clothing" | "shop" | "specials" | "test";
 
 export type AppCategory = {
   id: AppCategoryId;
   name: string;
   /**
    * Quinbook category names (case-insensitive) whose items show in this app category.
-   * The categories Vouchers/Clothing/Home/Specials/Test do not exist in Quinbook yet
+   * The categories Vouchers/Clothing/Shop/Specials/Test do not exist in Quinbook yet
    * (live read 2026-12-08: only "Aftersale | Giftcards | Shop", "General Gift Card", room
    * categories, ...). Until Rik creates them, live mode shows these app categories empty.
    */
@@ -59,7 +59,8 @@ export const CATEGORIES: AppCategory[] = [
   { id: "vouchers", name: "Vouchers", quinbook: ["Vouchers", "Beurs app - Vouchers"], visibility: "all" },
   { id: "players", name: "Players", quinbook: [], visibility: "all", flow: "players" },
   { id: "clothing", name: "Clothing", quinbook: ["Clothing", "Beurs app - Clothing"], visibility: "all", sized: true },
-  { id: "home", name: "Home", quinbook: ["Home", "Beurs app - Home"], visibility: "all" },
+  // Was "Home"; renamed to "Shop" by Rik on 2026-12-08.
+  { id: "shop", name: "Shop", quinbook: ["Shop", "Beurs app - Shop"], visibility: "all" },
   { id: "specials", name: "Specials", quinbook: ["Specials", "Beurs app - Specials"], visibility: "alchemist-or-test", sized: true },
   { id: "test", name: "Test", quinbook: ["Test", "Beurs app - Test"], visibility: "test" },
 ];
