@@ -16,6 +16,10 @@ Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 202
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
 | Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
 
+## Live in OS (2026-12-08)
+
+With Rik's OK: PR SherlockedTeam/sherlocked-crm-portal#28 squash-merged to `main` (b1bbfed); workflow "Database migratie (handmatig)" run 48125511418 succeeded (migration 0015 plus starting rules); workflow "Vercel Deploy (handmatig)" run 48125784866 succeeded. `AFTERSALES_EMAILS` is set in Vercel (production + preview). Not checked from here: the live page (crm.sherlocked.nl is blocked for this session) and whether Victor, Marcello and Ella are OS admins.
+
 ## Built in OS (2026-12-08)
 
 Rik's decisions (DECISIONS.md, 2026-12-08): After Sales under BEURS; first version admin-only and limited to four people; never pay data in OS (counts per host, no commission amounts); build in the OS repo on a branch with a draft PR; the host app writes the sale log directly into the OS database.
