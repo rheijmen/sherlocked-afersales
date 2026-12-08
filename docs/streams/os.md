@@ -33,7 +33,7 @@ Draft PR: SherlockedTeam/sherlocked-crm-portal#28, branch `stream/os`.
 
 Checks: OS `tsc` clean; vitest 694/695 (the one failure, `ladder.test.ts`, also fails on `main` without this change); `next build` passes. Not run against a database or in a browser.
 
-Before go-live (Rik): run the migration on production, set `AFTERSALES_EMAILS` in Vercel (the four must be OS admins), enter the starting rules (Vouchers EUR 10.00; Clothing, Home, Specials 0).
+Before go-live (Rik): run the migration on production; `AFTERSALES_EMAILS` is set in Vercel (production + preview, 2026-12-08, the four must be OS admins); enter the starting rules (Vouchers EUR 10.00; Clothing, Home, Specials 0).
 
 ### Write contract for the host app
 
