@@ -183,3 +183,15 @@ Deliverable: `lib/sumup/` (TypeScript, no dependencies, framework-agnostic, serv
 3. Answered (Rik, 2026-12-08): no sandbox. Build on; webhook, retry and cancel behaviour are tested on the real Solo at the Beurs with EUR 1.00 payments once the app runs on a preview deployment.
 4. On a guest pressing cancel on the Solo or not tapping within the time: should the app re-send the amount (like a decline), or stop and let the host decide? Default now: stop.
 5. Preview cap stays at EUR 1.00 per checkout until you say otherwise. For go-live the cap is set to the highest voucher price (EUR 212.50) or a little above.
+
+### Live test of lib/sumup on the Solo, 2026-12-08 evening (Rik present)
+
+Script: `scripts/phase1/s-live-solo.mjs` (EUR 1.00 cap, polling, no webhook). Raw log: `scripts/phase1/out/live-solo-2026-12-08.jsonl` (gitignored).
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Pairing via `ReaderAdmin.pairReader` | First code as typed, and O/0 variants | 400 `BAD_REQUEST` "malformed pairing code" (four tries). A fresh code worked. | 400 x4; then 201 reader `rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF`, model solo | Pairing works; a misread code gives "malformed", not "expired". Module no longer upper-cases the code. |
+| Menu lock without sending a passcode | `PATCH .../settings {"menu_lock":{"enabled":true}}` | 422 `READER_ACTION_FAILED` "The reader failed to apply the settings update." Lock state read back: `enabled: false`. | API response | No passcode is stored on the reader yet; the first enable must include the 4-digit passcode (as the docs say). Waiting for `SUMUP_MENU_LOCK_PASSCODE`. |
+| B. Host cancel (terminate) | EUR 1.00 sent, `cancel()` after ~11 s, no card | Session `cancelled` within 1 s of terminate; no retry; reader back to IDLE. Transactions API afterwards shows the attempt as `FAILED`. | tx TAAA7XTUX7S (FAILED, nothing charged), foreign id `TEST-live-4a07b914.8cf840eb.1` | Terminate works. At decision time GetReaderCheckout said `cancelled`; later the transaction reads `FAILED`. The `cancelRequested` flag, not the status, is what stops the retry: correct. |
+| C. Guest presses X on the Solo | EUR 1.00 sent, Rik cancelled on the Solo | Attempt 1 verified `FAILED` after ~28 s, so the module treated it as a decline and re-sent. Re-send got 422 `READER_BUSY` twice (~5 s), stayed queued, then went out. Attempt 2 was paid with a card tap. | tx TAAA7XTU99U (FAILED), tx TAAA7XTVBAG (SUCCESSFUL, EUR 1.00, id a4a26286-60c4-471a-a8c9-64556bb39b34) | (1) Auto re-send and READER_BUSY handling proven live. (2) A guest cancel on the Solo is indistinguishable from a decline by status: both are `FAILED`. So "stop on guest cancel" is not possible by status; only by `failure_reason` text, which SumUp says not to match on. (3) Foreign ids per attempt reach SumUp. |
+| Money moved | | One EUR 1.00 charge (TAAA7XTVBAG) on attempt 2 of test C. Not refunded yet. | | Rik decides: keep or refund. |
