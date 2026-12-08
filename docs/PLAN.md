@@ -153,6 +153,14 @@ Option C, the working hypothesis: a voucher sale is five taps and one card payme
 
 **What changes for hosts.** The Trello steps under "Policies for guests, After sales" shrink to this list. The 10/15% poster can go back up in the shop with the new voucher amounts.
 
+### Shop items: care card and code (2026-12-08)
+
+- Sherlocked packs clothing in cellophane with a care card per item: size (large), Quinbook item name, Quinbook code (iSku) as number and QR.
+- The host adds an item by tapping main article and size, or by typing the code via "Code invoeren" (top right in Clothing). Unknown code: clear message. Sold-out: the report modal.
+- Care card print sheet: generated from the Quinbook item list (item + quantity), later in OS. Pack per batch (one item and size at a time) so a card never ends up in the wrong bag.
+- Extra, after launch: scan the QR with the iPad camera (iOS Safari has no native barcode API, so a JS decoder library; verify on a real iPad).
+- Never delete and recreate a Quinbook item: it gets a new code and the printed cards go stale.
+
 ## Architecture
 
 One small service sits between three front ends and four outside systems; it owns the sale, Quinbook owns the data.
