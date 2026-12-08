@@ -351,3 +351,16 @@ Test objects: cart 24364 (items 44011, 44014), created and deleted 2026-12-08 ~1
 Proposed TEST run (needs Rik's OK, writes a live order): book `Architect Weekdays` 4 players on a far-future slot for test contact 6736797 with `silent:true` and `internalInfo:"TEST-ADD-PLAYERS"`; record a EUR 1 `sumup`-style payment reference `TEST-...` (no real money); `to-cart`, `PATCH quantity 6`, `checkout {iOrder, silent:true}`; read the new order (players, `totalPayed`, payments carried over, invoice, mail); record the difference as a payment; then cancel with refund and confirm the slot is free again.
 
 Open for Rik: (a) OK for that TEST run? (b) price rule for added players: pool difference (Quinbook calculates, e.g. +20) or the flat "Extra Player fee" of EUR 45 per player?
+
+### Add-players TEST run: stopped before any write (2026-12-08 ~15:10)
+
+The orchestrator relayed Rik's OK for a TEST run on The Alchemist, 2027-01-20 10:00, Weekdays. Pre-check (read-only) found the slot **already booked**: the guard "stop if the slot holds a real booking" applies, so nothing was created.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Slots Alchemist 2027-01-20 | 10:00-11:30 `type: booking`; 12:00 to 22:00 open (`mask`) | `0eeffc2bdd5e49ef917eed152ae0a01d` |
+| Orders on that date (all statuses) | One order, 11895826, serviceAt 10:00, status 4 (PAYPENDING), not cancelled | `6a9448434eda42c0bacf17e6fa4c6b73` |
+| Is it a test order? | No sign of it: customer is **not** the test contact 6736797, `vendorType: onsite`, created 2026-12-08 14:08:50, no `internalInfo`, Weekdays x2 players, total 219, nothing paid | `b7cd015bb0024ed7938065c2bee5b9a6` |
+| Prices (pool 67365) | 4p 229, 5p 239 (difference 10), unchanged | `e61ddd5094864cdfb08178c8b3da8882` |
+
+Not touched: order 11895826. Next step needs a decision: run the same test on a free slot the same day (e.g. 12:00-13:30, `mask`), or confirm that 11895826 is someone's test booking. Rik's direct OK in this session is also still needed before any write.
