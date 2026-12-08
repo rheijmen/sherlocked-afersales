@@ -176,11 +176,19 @@ export function buildCatalogue(
       a.name.localeCompare(b.name),
   );
 
+  // Free-amount items live outside the app categories; found by exact name.
+  const freeSku = (rate: 9 | 21) =>
+    stock.items.find((i) => !i.deletedAt && cleanName(i.name).name.toLowerCase() === `vrij bedrag ${rate}%`)?.iSku ?? null;
+  const freeAmountSkus = { 9: freeSku(9), 21: freeSku(21) };
+  if (opts.source === "live" && (!freeAmountSkus[9] || !freeAmountSkus[21]))
+    warnings.push('Quinbook items "Vrij bedrag 9%" / "Vrij bedrag 21%" not found: free amounts cannot be booked live');
+
   return {
     generatedAt: (opts.now ?? new Date()).toISOString(),
     source: opts.source,
     products,
     roomPrices: buildRoomPrices(stock.items),
     warnings,
+    freeAmountSkus,
   };
 }

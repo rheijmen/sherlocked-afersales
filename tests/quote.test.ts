@@ -84,3 +84,38 @@ describe("quoteCart: players", () => {
     expect(quoteCart(cat, [line(1, 500)], host, { b1: vault4 }).problems[0]).toEqual({ key: "players:b1", reason: "price_changed", priceCents: 1000 });
   });
 });
+
+describe("quoteCart: vrij bedrag", () => {
+  const free = (o: Partial<{ amountCents: number; vat: 9 | 21; note: string }> = {}) => ({ type: "free" as const, id: "f1", amountCents: 2500, vat: 9 as const, note: "boeking 12 dec", ...o });
+  it("accepts a valid free amount with the Quinbook sku for its VAT rate", () => {
+    const q = quoteCart(cat, [free()], host);
+    expect(q.ok).toBe(true);
+    expect(q.lines[0]).toMatchObject({ kind: "free", priceCents: 2500, taxRate: 9, note: "boeking 12 dec" });
+    expect(q.lines[0].sku).toBe(cat.freeAmountSkus![9]);
+    expect(quoteCart(cat, [free({ vat: 21 })], host).lines[0].sku).toBe(cat.freeAmountSkus![21]);
+  });
+  it("needs at least EUR 1.00, 9% or 21%, and a note of 3+ characters", () => {
+    expect(quoteCart(cat, [free({ amountCents: 99 })], host).problems[0]).toMatchObject({ reason: "free_invalid", field: "amount" });
+    expect(quoteCart(cat, [free({ vat: 6 as 9 })], host).problems[0]).toMatchObject({ reason: "free_invalid", field: "vat" });
+    expect(quoteCart(cat, [free({ note: " a " })], host).problems[0]).toMatchObject({ reason: "free_invalid", field: "note" });
+  });
+});
+
+describe("quoteCart: live players quote", () => {
+  const b = { ref: "qb-1-2", room: "The Vault", start: "", when: "done" as const, shortName: "x", maskedEmail: "x", players: 4, weekend: false };
+  it("uses Quinbook's calculate when given, instead of the price table", () => {
+    const q = quoteCart(cat, [{ type: "players", bookingRef: "qb-1-2", add: 1, priceCents: 0 }], host, { "qb-1-2": b }, {
+      "qb-1-2:1": { ok: true, currentCents: 20000, newCents: 19000, diffCents: 0, max: 7 },
+    });
+    // A zero delta (floored) prices the line at 0; on its own that is below the card minimum.
+    expect(q.problems).toEqual([]);
+    expect(q.lines[0].priceCents).toBe(0);
+    expect(q.errors).toEqual(["below_card_minimum"]);
+  });
+  it("reports an unavailable live price", () => {
+    const q = quoteCart(cat, [{ type: "players", bookingRef: "qb-1-2", add: 1, priceCents: 1000 }], host, { "qb-1-2": b }, {
+      "qb-1-2:1": { ok: false, reason: "unavailable", max: null, message: "uit" },
+    });
+    expect(q.problems[0]).toEqual({ key: "players:qb-1-2", reason: "players_unavailable", message: "uit" });
+  });
+});

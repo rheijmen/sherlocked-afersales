@@ -21,7 +21,7 @@ import { isSize } from "@/lib/catalogue/build";
 import { eur, eurShort, maskEmail } from "@/lib/format";
 import { TEXT, type Lang } from "@/lib/i18n";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
-import { quotePlayers, type BookingInfo } from "@/lib/players";
+import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
 import { CartIcon, CategoryIcon, CheckIcon, KeysIcon, ScanIcon } from "./icons";
 
@@ -38,10 +38,12 @@ type CartLine = {
   itemId: number;
   /** Players lines only. */
   players?: { bookingRef: string; add: number };
+  /** Free-amount lines only. */
+  free?: { vat: 9 | 21; note: string };
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch" | "players";
+  kind: "voucher" | "merch" | "players" | "free";
   label: string;
   detail: string;
 };
@@ -59,7 +61,9 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const toInput = (l: CartLine) =>
   l.players
     ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
-    : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents };
+    : l.free
+      ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
+      : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents };
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 const validUntilLabel = () => {
   const d = new Date();
@@ -111,6 +115,7 @@ export default function HostApp() {
   const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
   const [scanning, setScanning] = useState(false);
   const [codeEntry, setCodeEntry] = useState(false);
+  const [freeOpen, setFreeOpen] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
 
   // guest picker
@@ -123,7 +128,7 @@ export default function HostApp() {
 
   // payment
   const [attempt, setAttempt] = useState(1);
-  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean } | null>(null);
+  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean } | null>(null);
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
@@ -270,7 +275,7 @@ export default function HostApp() {
     setCart((c) =>
       c.flatMap((l) => {
         const probs = quote.problems.filter((p) => p.key === l.key);
-        const drop = ["not_found", "out_of_stock", "not_allowed", "booking_not_found", "players_over_max", "players_no_price", "invalid_qty"];
+        const drop = ["not_found", "out_of_stock", "not_allowed", "booking_not_found", "players_over_max", "players_no_price", "players_unavailable", "free_invalid", "invalid_qty"];
         if (probs.some((p) => drop.includes(p.reason))) return [];
         let next = { ...l };
         for (const p of probs) {
@@ -337,7 +342,7 @@ export default function HostApp() {
   }
 
   function finishPaid(vouchers: PaidVoucher[], to: string | null) {
-    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch"), players: cart.some((l) => l.kind === "players") });
+    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free") });
     setStep("done");
   }
 
@@ -452,7 +457,7 @@ export default function HostApp() {
   else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
   else if (view === "test") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={(p) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p))} category="test" />;
   else if (view === "players")
-    body = <PlayersView catalogue={catalogue} onAdd={(line) => add(line)} />;
+    body = <PlayersView onAdd={(line) => add(line)} onFree={() => setFreeOpen(true)} />;
   else
     body = (
       <ProductsView
@@ -522,6 +527,24 @@ export default function HostApp() {
       </div>
       {showChat && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
+      {freeOpen && (
+        <FreeAmountModal
+          onClose={() => setFreeOpen(false)}
+          onAdd={(amountCents, vat, note) => {
+            setFreeOpen(false);
+            add({
+              key: `free:${crypto.randomUUID()}`,
+              itemId: 0,
+              free: { vat, note },
+              priceCents: amountCents,
+              creditCents: null,
+              kind: "free",
+              label: `Vrij bedrag · ${vat}% btw`,
+              detail: note,
+            });
+          }}
+        />
+      )}
       {codeEntry && <CodeEntryModal onClose={() => setCodeEntry(false)} onSubmit={(sku) => sellByCode(sku)} />}
       {scanning && <Scanner onCode={onScan} onClose={() => setScanning(false)} />}
       {scanError && (
@@ -900,6 +923,10 @@ function problemText(p: QuoteProblem): string {
       return "boeking niet meer gevonden";
     case "players_over_max":
       return `meer dan het maximum${p.max ? ` (${p.max})` : ""} spelers`;
+    case "players_unavailable":
+      return p.message ? `prijs niet beschikbaar (${p.message})` : "prijs niet beschikbaar";
+    case "free_invalid":
+      return p.field === "note" ? "notitie ontbreekt" : p.field === "vat" ? "ongeldig btw-tarief" : "ongeldig bedrag";
     case "players_no_price":
       return "geen prijs voor dit aantal spelers in Quinbook";
   }
@@ -964,7 +991,7 @@ function CartView(props: {
               <br />
               <span className="note">{l.detail}</span>
             </div>
-            {l.kind === "players" ? (
+            {l.kind === "players" || l.kind === "free" ? (
               <span />
             ) : (
             <div className="qty">
@@ -1265,7 +1292,7 @@ function RepairStep({ onDone }: { onDone: () => void }) {
   );
 }
 
-function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean } | null; host: Host; onDone: () => void }) {
+function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean } | null; host: Host; onDone: () => void }) {
   const vouchers = paid?.vouchers ?? [];
   return (
     <div className="center">
@@ -1299,6 +1326,7 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
         ) : null}
         {paid?.merch && <p className="note">Order geboekt in Quinbook, voorraad bijgewerkt.</p>}
         {paid?.players && <p className="note">Aantal spelers in de boeking bijgewerkt.</p>}
+        {paid?.free && <p className="note">Vrij bedrag geboekt met je notitie.</p>}
         <p className="note">Verkoop op naam van {host.name}.</p>
         <p className="actions">
           <button className="go" onClick={onDone}>
@@ -1425,7 +1453,7 @@ type PlayersStage = "mode" | "room" | "pick" | "other" | "add";
 // Players: add players to an existing booking. The price difference comes from the room price
 // table (Quinbook room voucher items). Bookings come from a MOCKED route for now (/api/bookings);
 // updating the booking in Quinbook is being researched by the quinbook stream.
-function PlayersView({ catalogue, onAdd }: { catalogue: Catalogue; onAdd: (line: Omit<CartLine, "qty">) => void }) {
+function PlayersView({ onAdd, onFree }: { onAdd: (line: Omit<CartLine, "qty">) => void; onFree: () => void }) {
   const [stage, setStage] = useState<PlayersStage>("mode");
   const [mode, setMode] = useState<"done" | "next" | "other" | null>(null);
   const [room, setRoom] = useState<string | null>(null);
@@ -1435,6 +1463,20 @@ function PlayersView({ catalogue, onAdd }: { catalogue: Catalogue; onAdd: (line:
   const [email, setEmail] = useState("");
   const [miss, setMiss] = useState(false);
   const [searching, setSearching] = useState(false);
+  // Price comes from the server (live: Quinbook cart calculate; demo: room price table).
+  const [pq, setPq] = useState<{ key: string; q: PlayersQuote } | null>(null);
+  const quoteKey = booking ? `${booking.ref}:${k}` : null;
+  useEffect(() => {
+    if (!booking || !quoteKey) return;
+    let live = true;
+    fetch("/api/players/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookingRef: booking.ref, add: k }) })
+      .then((r) => r.json())
+      .then((q: PlayersQuote) => live && setPq({ key: quoteKey, q }))
+      .catch(() => live && setPq({ key: quoteKey, q: { ok: false, reason: "unavailable", max: null, message: "geen verbinding" } }));
+    return () => {
+      live = false;
+    };
+  }, [booking, k, quoteKey]);
 
   useEffect(() => {
     fetch("/api/bookings", { cache: "no-store" })
@@ -1567,9 +1609,9 @@ function PlayersView({ catalogue, onAdd }: { catalogue: Catalogue; onAdd: (line:
   }
   if (stage === "add" && booking) {
     title = "+ speler";
-    const q = quotePlayers(catalogue.roomPrices, booking, k);
-    const qMore = quotePlayers(catalogue.roomPrices, booking, k + 1);
-    const cur = quotePlayers(catalogue.roomPrices, booking, 1);
+    const q = pq?.key === quoteKey ? pq.q : null;
+    // Stepper capped by the room policy (Architect 2-6, Vault 4-7, Alchemist 4-6).
+    const max = resolveRoomBounds(booking.room)?.max ?? (q && q.max) ?? booking.players + k;
     body = (
       <div className="panel" style={{ maxWidth: 620 }}>
         <span className="note">
@@ -1577,7 +1619,7 @@ function PlayersView({ catalogue, onAdd }: { catalogue: Catalogue; onAdd: (line:
         </span>
         <div className="line two-col" style={{ marginTop: 14 }}>
           <span>Nu: {booking.players} spelers</span>
-          <b>{cur.ok ? eur(cur.currentCents) : "–"}</b>
+          <b>{q?.ok ? eur(q.currentCents) : "–"}</b>
         </div>
         <div className="line" style={{ gridTemplateColumns: "minmax(0,1fr) auto auto auto" }}>
           <span>Erbij</span>
@@ -1585,15 +1627,17 @@ function PlayersView({ catalogue, onAdd }: { catalogue: Catalogue; onAdd: (line:
             −
           </button>
           <b style={{ fontSize: 24, minWidth: 28, textAlign: "center" }}>{k}</b>
-          <button className="qb" aria-label="Meer" disabled={!qMore.ok} onClick={() => setK(k + 1)}>
+          <button className="qb" aria-label="Meer" disabled={booking.players + k >= max} onClick={() => setK(k + 1)}>
             +
           </button>
         </div>
         <div className="line two-col">
           <span>Wordt: {booking.players + k} spelers</span>
-          <b>{q.ok ? eur(q.newCents) : "–"}</b>
+          <b>{q?.ok ? eur(q.newCents) : "–"}</b>
         </div>
-        {q.ok ? (
+        {!q ? (
+          <p className="note">Prijs ophalen…</p>
+        ) : q.ok ? (
           <div className="tot">
             <div>
               <span className="note">Bijbetalen</span>
@@ -1623,7 +1667,13 @@ function PlayersView({ catalogue, onAdd }: { catalogue: Catalogue; onAdd: (line:
           </div>
         ) : (
           <p className="note">
-            {q.reason === "over_max" ? "Maximaal aantal spelers voor deze kamer bereikt." : `${booking.room} heeft geen prijs per speler in Quinbook.`}
+            {q.reason === "over_max"
+              ? "Maximaal aantal spelers voor deze kamer bereikt."
+              : q.reason === "multi_item"
+                ? "Deze boeking heeft meerdere kamers. Laat dit via de balie of Vrij bedrag lopen."
+                : q.reason === "unavailable"
+                  ? `Prijs niet beschikbaar${q.message ? `: ${q.message}` : ""}.`
+                  : `${booking.room} heeft geen prijs per speler in Quinbook.`}
           </p>
         )}
         <p className="note">Na betaling past Quinbook het aantal spelers in de boeking aan.</p>
@@ -1643,6 +1693,11 @@ function PlayersView({ catalogue, onAdd }: { catalogue: Catalogue; onAdd: (line:
           <h1 style={stage !== "mode" ? { marginTop: 16 } : undefined}>{title}</h1>
           {crumbs && <p className="note">{crumbs}</p>}
         </div>
+        {stage === "mode" && (
+          <button className="ghost codebtn" onClick={onFree}>
+            Vrij bedrag
+          </button>
+        )}
       </div>
       {body}
     </>
@@ -1704,6 +1759,56 @@ function CodeEntryModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: 
         <button className="ghost" style={{ width: "100%" }} onClick={onClose}>
           Annuleren
         </button>
+      </div>
+    </div>
+  );
+}
+
+// Escape hatch for exceptions (e.g. a booking on another day): amount in cents on a keypad,
+// VAT 9% or 21%, mandatory note. Booked on Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%"
+// with the line price via manualAdjustment; the note goes in internalInfo with the host. No commission.
+function FreeAmountModal({ onClose, onAdd }: { onClose: () => void; onAdd: (amountCents: number, vat: 9 | 21, note: string) => void }) {
+  const [digits, setDigits] = useState("");
+  const [vat, setVat] = useState<9 | 21>(9);
+  const [note, setNote] = useState("");
+  const cents = Number(digits || "0");
+  const ok = cents >= 100 && note.trim().length >= 3;
+  const press = (k: string) => {
+    if (k === "del") return setDigits((d) => d.slice(0, -1));
+    setDigits((d) => (d + k).replace(/^0+/, "").slice(0, 6));
+  };
+  return (
+    <div className="modal" role="dialog" aria-label="Vrij bedrag">
+      <div className="panel codepanel" style={{ maxWidth: 520 }}>
+        <h2>Vrij bedrag</h2>
+        <p>Voor uitzonderingen, bijvoorbeeld een boeking op een andere dag. Altijd met notitie.</p>
+        <div className="codedisplay">{eur(cents)}</div>
+        <div className="keypad">
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "00"].map((k) => (
+            <button key={k} className="ghost digit" aria-label={k === "del" ? "Wissen" : undefined} onClick={() => press(k)}>
+              {k === "del" ? "⌫" : k}
+            </button>
+          ))}
+        </div>
+        <div className="row" style={{ marginBottom: 12 }}>
+          {([9, 21] as const).map((r) => (
+            <button key={r} className={vat === r ? "go" : "ghost"} style={{ minHeight: 52 }} onClick={() => setVat(r)}>
+              {r}% btw
+            </button>
+          ))}
+        </div>
+        <input type="text" id="fnote" autoComplete="off" placeholder="Notitie (verplicht): waarvoor en voor wie" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+        <p className="note" style={{ margin: "8px 0 0" }}>
+          {vat === 9 ? "9%: kamers, spelers, boeken." : "21%: kleding, games, mok."} Minimaal € 1,00. Geen commissie.
+        </p>
+        <div className="row" style={{ marginTop: 14 }}>
+          <button className="ghost" onClick={onClose}>
+            Annuleren
+          </button>
+          <button className="go" disabled={!ok} onClick={() => onAdd(cents, vat, note.trim())}>
+            In winkelwagen
+          </button>
+        </div>
       </div>
     </div>
   );

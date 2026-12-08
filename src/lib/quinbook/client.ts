@@ -106,7 +106,7 @@ export function quinbookGet<T>(path: string): Promise<T> {
  * Write call (orders, payments). Refuses unless the ORDERS_ENABLED feature flag is on.
  * Do not turn the flag on without Rik's OK: every call creates live data.
  */
-export function quinbookWrite<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
+export function quinbookWrite<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, idempotencyKey?: string): Promise<T> {
   if (!serverEnv().ordersEnabled) {
     return Promise.reject(new QuinbookError(`Refused ${method} ${path}: ORDERS_ENABLED is off`, 0, null, null));
   }

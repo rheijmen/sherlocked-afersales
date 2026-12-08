@@ -1,6 +1,6 @@
 import { CATEGORIES, MIN_CARD_AMOUNT_CENTS, type Host } from "@/config/app";
 import { availableStock, findVariant, type Catalogue } from "@/lib/catalogue/types";
-import { quotePlayers, type BookingInfo } from "@/lib/players";
+import { quotePlayers, type BookingInfo, type PlayersQuote } from "@/lib/players";
 
 // Pure: re-check a cart against a fresh catalogue right before payment.
 // Prices on the tablet may be up to a day old; the server price always wins,
@@ -9,10 +9,24 @@ import { quotePlayers, type BookingInfo } from "@/lib/players";
 export type ItemLineInput = { type?: "item"; itemId: number; qty: number; priceCents: number };
 /** Extra players on an existing booking: one line per booking, `add` players. */
 export type PlayersLineInput = { type: "players"; bookingRef: string; add: number; priceCents: number };
-export type CartLineInput = ItemLineInput | PlayersLineInput;
+/**
+ * "Vrij bedrag": the escape hatch for exceptions (e.g. a booking on another day). Fixed VAT rate,
+ * mandatory note, no commission. Booked in Quinbook on item "Vrij bedrag 9%" / "Vrij bedrag 21%"
+ * with the line price set through manualAdjustment.
+ */
+export type FreeLineInput = { type: "free"; id: string; amountCents: number; vat: 9 | 21; note: string };
+export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput;
+
+export const FREE_MIN_CENTS = 100;
+export const FREE_MAX_CENTS = 100_000; // EUR 1000: a typo guard, not a business rule
+export const FREE_NOTE_MIN = 3;
 
 /** Stable key of a cart line, shared by the tablet and the server. */
-export const lineKey = (l: CartLineInput) => (l.type === "players" ? `players:${l.bookingRef}` : `item:${l.itemId}`);
+export const lineKey = (l: CartLineInput) =>
+  l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : `item:${l.itemId}`;
+
+/** Key for a precomputed players quote (server-side Quinbook calculate). */
+export const playersQuoteKey = (bookingRef: string, add: number) => `${bookingRef}:${add}`;
 
 export type QuoteProblem = { key: string } & (
   | { reason: "not_found" }
@@ -24,6 +38,8 @@ export type QuoteProblem = { key: string } & (
   | { reason: "booking_not_found" }
   | { reason: "players_over_max"; max: number | null }
   | { reason: "players_no_price" }
+  | { reason: "players_unavailable"; message?: string }
+  | { reason: "free_invalid"; field: "amount" | "vat" | "note" }
 );
 
 export type QuotedLine = {
@@ -34,12 +50,14 @@ export type QuotedLine = {
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch" | "players";
+  kind: "voucher" | "merch" | "players" | "free";
   name: string;
   size: string | null;
   taxRate: number;
   /** Players lines only. */
   booking?: { ref: string; room: string; from: number; to: number };
+  /** Free-amount lines only: the host's mandatory note. */
+  note?: string;
 };
 
 export type Quote = {
@@ -57,6 +75,8 @@ export function quoteCart(
   input: CartLineInput[],
   host: Host | null,
   bookings: Record<string, BookingInfo | null> = {},
+  /** Live players prices from Quinbook (cart calculate), keyed by playersQuoteKey. Missing = price table. */
+  playersQuotes: Record<string, PlayersQuote> = {},
 ): Quote {
   const problems: QuoteProblem[] = [];
   const lines: QuotedLine[] = [];
@@ -69,20 +89,43 @@ export function quoteCart(
     const prev = merged.get(key);
     if (!prev) merged.set(key, { ...l });
     else if (prev.type === "players" && l.type === "players") merged.set(key, { ...prev, add: prev.add + l.add, priceCents: prev.priceCents + l.priceCents });
-    else if (prev.type !== "players" && l.type !== "players") merged.set(key, { ...prev, qty: prev.qty + l.qty });
+    else if (prev.type !== "players" && prev.type !== "free" && l.type !== "players" && l.type !== "free") merged.set(key, { ...prev, qty: prev.qty + l.qty });
   }
 
   for (const [key, l] of merged) {
+    if (l.type === "free") {
+      const amountOk = Number.isInteger(l.amountCents) && l.amountCents >= FREE_MIN_CENTS && l.amountCents <= FREE_MAX_CENTS;
+      const note = (l.note ?? "").trim();
+      if (!amountOk) problems.push({ key, reason: "free_invalid", field: "amount" });
+      else if (l.vat !== 9 && l.vat !== 21) problems.push({ key, reason: "free_invalid", field: "vat" });
+      else if (note.length < FREE_NOTE_MIN || note.length > 200) problems.push({ key, reason: "free_invalid", field: "note" });
+      else
+        lines.push({
+          key,
+          itemId: 0,
+          sku: catalogue.freeAmountSkus?.[l.vat] ?? 0,
+          qty: 1,
+          priceCents: l.amountCents,
+          creditCents: null,
+          kind: "free",
+          name: `Vrij bedrag ${l.vat}%`,
+          size: null,
+          taxRate: l.vat,
+          note,
+        });
+      continue;
+    }
     if (l.type === "players") {
       const b = bookings[l.bookingRef];
       if (!b) {
         problems.push({ key, reason: "booking_not_found" });
         continue;
       }
-      const q = quotePlayers(catalogue.roomPrices, b, l.add);
+      const q = playersQuotes[playersQuoteKey(l.bookingRef, l.add)] ?? quotePlayers(catalogue.roomPrices, b, l.add);
       if (!q.ok) {
         if (q.reason === "over_max") problems.push({ key, reason: "players_over_max", max: q.max });
         else if (q.reason === "invalid_add") problems.push({ key, reason: "invalid_qty" });
+        else if (q.reason === "unavailable" || q.reason === "multi_item") problems.push({ key, reason: "players_unavailable", message: q.message });
         else problems.push({ key, reason: "players_no_price" });
         continue;
       }

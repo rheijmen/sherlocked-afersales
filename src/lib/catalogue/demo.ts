@@ -72,6 +72,9 @@ export function demoStock(): QuinbookStockResponse {
     item({ name: "Mug<BR>Sherlocked mug", price: 15, cat: [CAT.shop], totalStock: 0 }),
     item({ name: "Alchemist Candle<BR>Demo special", price: 24.5, cat: [CAT.specials], totalStock: 6 }),
     voucher(1, 1, "TEST-VOUCHER", [CAT.test]),
+    // Free-amount items (in no app category; the price is set per line via manualAdjustment).
+    item({ name: "Vrij bedrag 9%", price: 0, cat: [], taxrate: 9, iTaxgroup: 13136, hasStock: false }),
+    item({ name: "Vrij bedrag 21%", price: 0, cat: [], taxrate: 21, iTaxgroup: 14214, hasStock: false }),
     ...roomPrice("The Architect", 2, 149, 159),
     ...roomPrice("The Architect", 3, 149, 159),
     ...roomPrice("The Architect", 4, 159, 169),

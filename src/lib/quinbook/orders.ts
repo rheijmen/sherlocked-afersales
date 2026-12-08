@@ -42,14 +42,17 @@ export const quinbookOrderBooker: OrderBooker = {
     // Players lines change an existing booking (player count + payment), not a new order.
     // How to do that by API is open (quinbook stream). Refuse rather than guess.
     if (input.lines.some((l) => l.kind === "players")) throw new Error("Adding players to a booking is not implemented yet (quinbook stream)");
+    if (input.lines.some((l) => l.kind === "free" && !l.sku)) throw new Error('Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%" is missing');
     const iCustomer = await resolveCustomer(input.recipientEmail ?? "");
     let iCart: number | null = null;
     for (const line of input.lines) {
-      const res: CartResponse = await quinbookWrite<CartResponse>(
-        "POST",
-        "/v2/order/cart/items",
-        iCart ? { iCart, iSku: line.sku, quantity: line.qty } : { iSku: line.sku, quantity: line.qty },
-      );
+      // Free amount: the line price is set with manualAdjustment (absolute line price, proven
+      // 2026-12-08 on a cart: docs/streams/quinbook.md), the host's note as its notice.
+      const item =
+        line.kind === "free"
+          ? { iSku: line.sku, quantity: 1, manualAdjustment: line.priceCents / 100, manualAdjustmentNotice: line.note }
+          : { iSku: line.sku, quantity: line.qty };
+      const res: CartResponse = await quinbookWrite<CartResponse>("POST", "/v2/order/cart/items", iCart ? { iCart, ...item } : item);
       iCart = res.iCart;
     }
     if (!iCart) throw new Error("Quinbook returned no cart");
@@ -60,7 +63,10 @@ export const quinbookOrderBooker: OrderBooker = {
         customer: { iCustomer },
         paymentHandler: "onsite",
         silent: false, // Quinbook mails the confirmation with the voucher PDF
-        internalInfo: `host-app sale=${input.saleId} host=${input.hostId} location=${input.location} sumup=${input.transactionCode}`,
+        internalInfo: [
+          `host-app sale=${input.saleId} host=${input.hostId} location=${input.location} sumup=${input.transactionCode}`,
+          ...input.lines.filter((l) => l.kind === "free").map((l) => `Vrij bedrag ${l.taxRate}% EUR ${(l.priceCents / 100).toFixed(2)}: ${l.note} (host ${input.hostId})`),
+        ].join("\n"),
       },
       `checkout-${input.saleId}`,
     );

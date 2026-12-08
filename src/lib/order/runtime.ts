@@ -4,6 +4,7 @@ import { getFreshCatalogue } from "@/lib/catalogue/source";
 import { bookingByRef, guestDirectory } from "@/lib/guests";
 import { sumupProvider } from "@/lib/payment/sumup";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
+import { playersQuotesFor } from "./pricing";
 import { createSaleService } from "./service";
 import type { Sale, SaleLog } from "./types";
 
@@ -36,5 +37,6 @@ export const saleService = createSaleService({
   log: memorySaleLog,
   guests: guestDirectory,
   bookings: bookingByRef,
+  playersQuotes: playersQuotesFor,
   newId: () => randomUUID(),
 });

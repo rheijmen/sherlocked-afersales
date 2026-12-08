@@ -1,7 +1,7 @@
 import { HOSTS, MAX_PAYMENT_ATTEMPTS } from "@/config/app";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
-import type { BookingInfo } from "@/lib/players";
+import type { BookingInfo, PlayersQuote } from "@/lib/players";
 import { bookingRefs, quoteCart } from "./quote";
 import type { GuestDirectory, OrderBooker, Sale, SaleLog, SaleRequest, StartSaleResult } from "./types";
 
@@ -24,6 +24,8 @@ export type SaleServiceDeps = {
   guests: GuestDirectory;
   /** Resolves a booking ref (Players lines) to the booking, server-side. */
   bookings: (ref: string) => Promise<BookingInfo | null>;
+  /** Live players prices (Quinbook cart calculate); empty in demo, where the price table is used. */
+  playersQuotes?: (lines: SaleRequest["lines"]) => Promise<Record<string, PlayersQuote>>;
   newId: () => string;
   now?: () => Date;
 };
@@ -81,7 +83,8 @@ export function createSaleService(deps: SaleServiceDeps) {
 
       const refs = bookingRefs(req.lines);
       const bookings = Object.fromEntries(await Promise.all(refs.map(async (r) => [r, await deps.bookings(r)] as const)));
-      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings);
+      const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};
+      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes);
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
 
       let recipientEmail: string | null = null;

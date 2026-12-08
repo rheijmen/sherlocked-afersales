@@ -31,6 +31,22 @@ Price column for players (orchestrator, 2026-12-08, after the quinbook stream's 
 
 Open: host commission on players (none in the app today).
 
+## Players price from Quinbook, and "Vrij bedrag", 2026-12-08
+
+Per Rik via the orchestrator. Logic mirrors the booking portal (SherlockedTeam/sherlocked-booking-portal: `src/lib/modify.ts`, `src/lib/room-policy.ts`, `.claude/skills/quinbook/SKILL.md`).
+
+| Question | What was built / tried | Result | Conclusion |
+|---|---|---|---|
+| Players price | Server-side only (`POST /api/players/quote`, also used by the cart re-check and the sale). Live: `GET /v2/order/{id}` -> pick the room line (MULTI_ITEM on a multi-room booking without a named room) -> room policy bounds (ROOM_FULL) -> `POST /v2/order/{id}/to-cart` -> `PATCH .../items/{iCartItem} {quantity}` (cart line matched on iSku + slot, never index 0) -> `GET .../calculate` -> delta = new total - `totalPayed`, floored at 0 -> `DELETE` cart (preview). Demo: the room price table with the same bounds and floor | Unit tests for room pick, cart-line match, bounds, floor; Playwright: Architect 3 -> 4 = EUR 10, stepper stops at 6 | The live path is code only: to-cart/PATCH/DELETE are writes, so they are refused while ORDERS_ENABLED is off (the tablet then shows "Prijs niet beschikbaar"). Not run against live Quinbook. Checkout-adopt after payment is not built; players lines stay refused by the live booker until Rik OKs the TEST run |
+| Room bounds | `ROOM_BOUNDS` in `src/lib/players.ts`: Architect 2-6, Vault 4-7, Alchemist 4-6; Brain Fog falls back to Quinbook's bounds | Tests | Same as the portal |
+| Booking search | Players stays limited to today's bookings (mocked `/api/bookings`; live 501) | - | Unchanged |
+| "Vrij bedrag" | Button top right in Players -> keypad in cents (00 key), VAT 9% (default) or 21%, mandatory note (3+ chars), min EUR 1.00 -> cart line "Vrij bedrag · 9% btw" with the note | Playwright: EUR 25,00 at 21% with note, in cart next to players, paid; "In winkelwagen" disabled until the note is filled; server rejects < EUR 1.00, other VAT rates and short notes | Quinbook booking: items "Vrij bedrag 9%" / "Vrij bedrag 21%" found by exact name (warning when missing live; Rik creates them), line price via `manualAdjustment` (absolute, proven on a cart) with the note as `manualAdjustmentNotice`, note + host in the order's `internalInfo`. No commission |
+| iPad fit | 1024 × 768 viewport | Modal fits and scrolls inside the screen | All modals capped at the screen height |
+
+For the OS stream (After Sales export): every sale line carries `kind` (`voucher`, `merch`, `players`, `free`); free-amount lines also carry `note` and `taxRate`. Commission only on `voucher`. Show `free` lines with their note so they can be checked.
+
+Open: a players change that costs EUR 0 (floored delta) cannot be paid on the card reader (SumUp minimum EUR 1.00) and is shown as below the minimum; how to commit such a change without payment is for the quinbook stream / Rik.
+
 ## Room order, 2026-12-08
 
 Rik's fixed room order, used everywhere (guest and booking room pickers, Players, room prices modal, voucher terms and FAQ, demo data): The Architect, The Vault, The Alchemist, Brain Fog. It is the `ROOMS` list in `src/config/app.ts`; Quinbook's order is not used.

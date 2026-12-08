@@ -44,6 +44,8 @@ export type Catalogue = {
   roomPrices: RoomPriceRow[];
   /** Non-fatal problems (e.g. a configured Quinbook category that does not exist). */
   warnings: string[];
+  /** iSku of the Quinbook items "Vrij bedrag 9%" / "Vrij bedrag 21%" (Rik creates them); null if missing. */
+  freeAmountSkus?: { 9: number | null; 21: number | null };
 };
 
 export function availableStock(v: Variant): number {

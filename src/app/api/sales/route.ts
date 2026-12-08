@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { serverEnv } from "@/lib/env";
 import { saleService } from "@/lib/order/runtime";
+import { sanitizeLines } from "@/lib/order/lines";
 import type { SaleRequest } from "@/lib/order/types";
 import { publicSale } from "./view";
 
@@ -17,6 +18,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "bad_json" }, { status: 400 });
   }
   if (!body?.clientSaleId || !body.hostId || !Array.isArray(body.lines)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  body = { ...body, lines: sanitizeLines(body.lines) };
   try {
     const result = await saleService.start(body);
     if (!result.ok) return NextResponse.json(result, { status: 422 });
