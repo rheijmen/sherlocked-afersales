@@ -1,0 +1,7 @@
+{
+  "name": "sherlocked-aftersales",
+  "private": true,
+  "scripts": {
+    "test:sumup": "tsc -p lib/sumup/tsconfig.json && node --test lib/sumup/test/*.test.mjs"
+  }
+}

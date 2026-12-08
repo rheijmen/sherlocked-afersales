@@ -9,3 +9,6 @@ node_modules/
 
 # phase 0 script output (redacted, may still hold business data)
 scripts/phase0/out/
+
+# local build output of lib/ tests
+.build/
