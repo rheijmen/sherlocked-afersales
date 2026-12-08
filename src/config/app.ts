@@ -1,0 +1,95 @@
+// App configuration that is not secret and safe to ship to the browser.
+// Hosts and locations live here "as config for now" (phase 1 skeleton); later
+// they move to Sherlocked OS > After Sales or the app's own database.
+
+export type LocationId = "beurs" | "alchemist";
+
+export const LOCATIONS: Record<LocationId, { id: LocationId; name: string }> = {
+  beurs: { id: "beurs", name: "Beurs" },
+  alchemist: { id: "alchemist", name: "The Alchemist" },
+};
+
+export type Host = {
+  /** Stable id, stored on every sale (commission attribution). Never reuse an id. */
+  id: string;
+  name: string;
+  /** Sees the Test category (and Specials everywhere). Test sales use TEST- items only. */
+  test?: boolean;
+};
+
+// PLACEHOLDER names (same fake names as the prototype). Rik supplies the real list.
+export const HOSTS: Host[] = [
+  { id: "test", name: "Test Account", test: true },
+  { id: "h-anouk-bakker", name: "Anouk Bakker" },
+  { id: "h-jesse-bos", name: "Jesse Bos" },
+  { id: "h-mila-brouwer", name: "Mila Brouwer" },
+  { id: "h-daan-de-groot", name: "Daan de Groot" },
+  { id: "h-sara-hendriks", name: "Sara Hendriks" },
+  { id: "h-noah-jansen", name: "Noah Jansen" },
+  { id: "h-lotte-kok", name: "Lotte Kok" },
+  { id: "h-finn-meijer", name: "Finn Meijer" },
+  { id: "h-eva-mulder", name: "Eva Mulder" },
+  { id: "h-thijs-peters", name: "Thijs Peters" },
+  { id: "h-iris-smit", name: "Iris Smit" },
+  { id: "h-ruben-visser", name: "Ruben Visser" },
+  { id: "h-fleur-de-wit", name: "Fleur de Wit" },
+];
+
+export type AppCategoryId = "vouchers" | "players" | "clothing" | "shop" | "specials" | "test";
+
+export type AppCategory = {
+  id: AppCategoryId;
+  name: string;
+  /**
+   * Quinbook category names (case-insensitive) whose items show in this app category. The
+   * "Aftersale " prefix used in Quinbook is ignored, so "Clothing" matches "Aftersale Clothing"
+   * (live read 2026-12-08: Aftersale Vouchers / Clothing / Shop / Specials exist; no Test category).
+   */
+  quinbook: string[];
+  /** Only for test hosts, or (specials) at the Alchemist location. */
+  visibility: "all" | "test" | "alchemist-or-test";
+  /** Group items named "<main article> | <size or colour>" into one tile with a variant picker. */
+  sized?: boolean;
+  /** Not an item list but a flow: "players" adds players to an existing booking. */
+  flow?: "players";
+};
+
+export const CATEGORIES: AppCategory[] = [
+  { id: "vouchers", name: "Vouchers", quinbook: ["Vouchers", "Beurs app - Vouchers"], visibility: "all" },
+  { id: "players", name: "Players", quinbook: [], visibility: "all", flow: "players" },
+  { id: "clothing", name: "Clothing", quinbook: ["Clothing", "Beurs app - Clothing"], visibility: "all", sized: true },
+  // Was "Home"; renamed to "Shop" by Rik on 2026-12-08.
+  { id: "shop", name: "Shop", quinbook: ["Shop", "Beurs app - Shop"], visibility: "all" },
+  { id: "specials", name: "Specials", quinbook: ["Specials", "Beurs app - Specials"], visibility: "alchemist-or-test", sized: true },
+  { id: "test", name: "Test", quinbook: ["Test", "Beurs app - Test"], visibility: "test" },
+];
+
+export function visibleCategories(host: Host | null, location: LocationId): AppCategory[] {
+  return CATEGORIES.filter((c) => {
+    if (c.visibility === "all") return true;
+    if (c.visibility === "test") return !!host?.test;
+    return location === "alchemist" || !!host?.test;
+  });
+}
+
+/** Rooms the voucher is valid for; also the rooms in the guest picker. */
+// Fixed display order (Rik, 2026-12-08), used in every room picker and the room prices modal. Not Quinbook's order.
+export const ROOMS = ["The Architect", "The Vault", "The Alchemist", "Brain Fog"] as const;
+
+/** Payment retries on the reader after a decline, before the sale is dropped. */
+export const MAX_PAYMENT_ATTEMPTS = 3;
+
+/** How long the tablet trusts its cached catalogue before fetching a fresh one. */
+export const CATALOGUE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Voucher validity in months (Quinbook item setting, Rik 2026-12-08). Display only. */
+export const VOUCHER_VALIDITY_MONTHS = 36;
+
+/** SumUp declines card payments under EUR 1.00. */
+export const MIN_CARD_AMOUNT_CENTS = 100;
+
+/** Surname used for the login letter: skips Dutch particles ("de", "van", ...). */
+export function surname(name: string): string {
+  const parts = name.split(" ").filter((w) => !/^(de|van|der|den|het|ter|te)$/i.test(w));
+  return parts.slice(1).join(" ") || name;
+}

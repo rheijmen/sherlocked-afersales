@@ -3,13 +3,11 @@
     "target": "ES2022",
     "lib": ["ES2022", "DOM"],
     "module": "commonjs",
-    "moduleResolution": "node10",
-    "ignoreDeprecations": "6.0",
+    "moduleResolution": "node",
     "strict": true,
-    "noEmitOnError": true,
     "skipLibCheck": true,
     "types": [],
     "outDir": "../../.build/sumup"
   },
-  "include": ["*.ts"]
+  "include": ["../../src/lib/sumup/*.ts"]
 }

@@ -1,0 +1,168 @@
+# Stream: app (branch stream/app)
+
+Phase 1 skeleton of the host PWA: Next.js 16 (App Router, TypeScript), meant for Vercel. Flow and look follow `docs/prototype/host-app.html`.
+
+## Status on 2026-12-08
+
+Builds, runs and passes tests locally. Demo mode runs the full flow end to end (simulated payment). Live mode reads the Quinbook catalogue (GET only). The order route exists but sits behind `ORDERS_ENABLED`, which is off; the SumUp provider is a stub for the sumup stream. No Vercel project is linked to this repo (checked via the Vercel API: no project for `rheijmen/sherlocked-afersales`), so no preview was made.
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Does the app build and pass tests? | `npm run typecheck`, `npm test`, `npm run build` | Typecheck clean, 28 tests passing (catalogue builder, quote, sale service, formatting, category visibility), production build OK | local runs on 2026-12-08 | Skeleton is sound |
+| Does the full host flow work? | Playwright on `next start` (demo): login by letter B, Jesse Bos; EUR 150 voucher, terms in 3 steps, agree; EUR 100 voucher (no terms again); Sweater Black, size M; cart; guest picker "Net klaar" > The Vault > guest; pay; simulated decline (retry banner "Poging 2 van 3"); simulated paid | Paid screen with two codes, value and valid-until date (36 months), masked recipient, host name. No console errors | screenshots in the session scratchpad | Flow matches the prototype |
+| Is price and stock re-checked before payment? | Tampered the cached price on the tablet (EUR 0.01), then checkout | Server quote flagged "prijs is nu € 85,00"; "Winkelwagen bijwerken" applied the server price | `POST /api/checkout/quote` | Day-old tablet data is safe |
+| Do Test and Specials show only where they should? | Unit test + Playwright with "Test Account" | Normal host at the Beurs: Vouchers, Clothing, Home. At the Alchemist: + Specials. Test account: + Specials + Test. TEST items are refused for non-test hosts by the server | `tests/format.test.ts`, `tests/quote.test.ts` | As specified |
+| Does the live catalogue read work? | `DATA_MODE=live`, `GET /api/catalogue` | HTTP 200 from Quinbook, but every app category is empty: the Quinbook categories Vouchers, Clothing, Home, Specials, Test do not exist yet. Room prices: 13 rows (All Days only) | Quinbook `GET /v1/stock/en`, x-request-ids `bc879032e1f24929a91da6e7163d4073`, `e24fe0b5c47b4f38afeade2eb51fac19` | Works; waits for Rik to create the categories and the six voucher items |
+| How do items link to categories? | Read the live response | `categoryIds` is a comma-separated string (e.g. `"2771,4599"`), `iStockCategory` is always null, `categorySorts` holds `"cat:sort"` pairs. Existing categories: "Aftersale \| Giftcards \| Shop", "City Games", "General Gift Card", "The Alchemist", "The Architect", "The Vault", "Backend cancellation" | same reads | The app maps its categories to Quinbook category names in `src/config/app.ts` |
+| Does a real merch read render? | Ran the builder on the live response with Clothing mapped to "Aftersale \| Giftcards \| Shop" (scratch test, not committed) | All merch with photos, prices and stock (Sweater Black 60, Blue -1 shown as sold out). Room vouchers in that category were classed as vouchers, so they would go through the terms flow, not as merch | scratch run | Mapping to a mixed category works but is messy: dedicated categories are better |
+| Are secrets kept off the browser? | Grepped the client bundle (`.next/static`) for the Quinbook and SumUp values and for `api3.quinbook`/`client_credentials` | Not found; only a UI text mentions the flag name | grep on 2026-12-08 | Quinbook is called only from server routes |
+| Installable and offline? | Playwright: service worker registered, reload while offline | Caches `shell-v1` (4) and `static-v1` (10); offline reload shows the login screen; catalogue comes from localStorage | Playwright run | PWA works; install prompt itself needs HTTPS (Vercel) |
+
+## Update 2026-12-08 (orchestrator rules, prototype commit 3cfeb26)
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Sizes and colours grouped on `<main article> \| <variant>`? | Builder groups on the text before the first ` \| ` in sized categories (Clothing, Specials); sizes ordered XS..XXL, colours in Quinbook order | `Hat \| Blue` / `Hat \| Black` become one tile "1 van 2 kleuren"; sweaters "4 van 6 maten" | `tests/catalogue.test.ts`, Playwright | As specified. Room voucher names with pipes are not affected (only sized, non-voucher items) |
+| Sold out still tappable, with a report? | Tap a grey size, and a sold-out single item (Mug) | Modal "Wil je melden dat de voorraad van Hat Black op is?" with Annuleren / Ja, melden, then toast "Gemeld: Hat Black is op". `POST /api/stock-reports` answers 202 and only logs on the server | Playwright, server log line `stock report` | Where the report goes (OS, mail, Telegram) is still open: route is a stub |
+| Players category | Players after Vouchers: Net gespeeld / Moet nog beginnen / Ander e-mailadres, booking with current players and price, stepper capped at the room max, difference to pay, line into the normal cart, paid | Vault 4 -> 6 weekday: EUR 199 -> 219, pay EUR 20.00; email search finds the booking or says "Geen boeking van vandaag op dit adres"; Brain Fog: no price per player | `tests/quote.test.ts` (players), Playwright | UI done against a MOCKED `GET /api/bookings` (demo data; live answers 501). Server re-checks the difference in `/api/checkout/quote`. Booking update in Quinbook is not built: `quinbookOrderBooker` refuses players lines until the quinbook stream knows the API |
+| Catalogue like the SumUp export | Demo data: 4 sweater colours (55), Premium Sweater (65), T-shirt White/Blue (29.95), Hat Blue/Black (25), Tote (10); Home: Emerald Flame, Medusa, Vandermist, Dream Journal, Mug (15), sizes XS-XXL | 32 tests passing, build OK, both Playwright runs without console errors | local runs | Demo mirrors the target catalogue |
+
+Price column for players (orchestrator, 2026-12-08, after the quinbook stream's finding): taken from the booking's own sku (`orderItems[].skuName` Weekdays / Weekends / Holidays), never from the weekday (`weekendFromSkuName` in `src/lib/players.ts`). When the live booking route exists, Quinbook's cart calculate becomes the final price and the server quote compares against it. Players lines stay refused by the live booker until Rik OKs the quinbook stream's TEST run.
+
+Open: host commission on players (none in the app today).
+
+## Quinbook category names, 2026-12-08
+
+Rik named the categories in Quinbook with an "Aftersale" prefix. Live read (`GET /v1/stock/en`, x-request-id `e4f8ce27e1f146ce9972f18ed46b89d9`): **Aftersale Vouchers** (5539, 0 items), **Aftersale Clothing** (5542, 2 items: Hat | Blue, Hat | Black), **Aftersale Shop** (5545, 0 items), **Aftersale Specials** (5548, 0 items). No Test category; no "Vrij bedrag 9%/21%" items yet. The old mixed category "Aftersale | Giftcards | Shop" (4599) still holds the size-less merch and room vouchers; the app ignores it.
+
+The app now drops the prefix when matching (`stripAftersale` in `src/lib/catalogue/build.ts`): "Clothing" matches "Aftersale Clothing". The app's live `/api/catalogue` shows Clothing > Hat with Blue/Black at EUR 25; remaining warnings: no Test category, no free-amount items. The Hat items have stock tracking off in Quinbook, so the app shows them as always available.
+
+## Players price from Quinbook, and "Vrij bedrag", 2026-12-08
+
+Per Rik via the orchestrator. Logic mirrors the booking portal (SherlockedTeam/sherlocked-booking-portal: `src/lib/modify.ts`, `src/lib/room-policy.ts`, `.claude/skills/quinbook/SKILL.md`).
+
+| Question | What was built / tried | Result | Conclusion |
+|---|---|---|---|
+| Players price | Server-side only (`POST /api/players/quote`, also used by the cart re-check and the sale). Live: `GET /v2/order/{id}` -> pick the room line (MULTI_ITEM on a multi-room booking without a named room) -> room policy bounds (ROOM_FULL) -> `POST /v2/order/{id}/to-cart` -> `PATCH .../items/{iCartItem} {quantity}` (cart line matched on iSku + slot, never index 0) -> `GET .../calculate` -> delta = new total - `totalPayed`, floored at 0 -> `DELETE` cart (preview). Demo: the room price table with the same bounds and floor | Unit tests for room pick, cart-line match, bounds, floor; Playwright: Architect 3 -> 4 = EUR 10, stepper stops at 6 | The live path is code only: to-cart/PATCH/DELETE are writes, so they are refused while ORDERS_ENABLED is off (the tablet then shows "Prijs niet beschikbaar"). Not run against live Quinbook. Checkout-adopt after payment is not built; players lines stay refused by the live booker until Rik OKs the TEST run |
+| Room bounds | `ROOM_BOUNDS` in `src/lib/players.ts`: Architect 2-6, Vault 4-7, Alchemist 4-6; Brain Fog falls back to Quinbook's bounds | Tests | Same as the portal |
+| Booking search | Players stays limited to today's bookings (mocked `/api/bookings`; live 501) | - | Unchanged |
+| "Vrij bedrag" | Button top right in Players -> keypad in cents (00 key), VAT 9% (default) or 21%, mandatory note (3+ chars), min EUR 1.00 -> cart line "Vrij bedrag · 9% btw" with the note | Playwright: EUR 25,00 at 21% with note, in cart next to players, paid; "In winkelwagen" disabled until the note is filled; server rejects < EUR 1.00, other VAT rates and short notes | Quinbook booking: items "Vrij bedrag 9%" / "Vrij bedrag 21%" found by exact name (warning when missing live; Rik creates them), line price via `manualAdjustment` (absolute, proven on a cart) with the note as `manualAdjustmentNotice`, note + host in the order's `internalInfo`. No commission |
+| iPad fit | 1024 × 768 viewport | Modal fits and scrolls inside the screen | All modals capped at the screen height |
+
+For the OS stream (After Sales export): every sale line carries `kind` (`voucher`, `merch`, `players`, `free`); free-amount lines also carry `note` and `taxRate`. Commission only on `voucher`. Show `free` lines with their note so they can be checked.
+
+Update (orchestrator, 2026-12-08):
+- **Delta EUR 0** (same price tier, or floored): no card reader. The Players screen shows "Geen bijbetaling" with "Bevestig wijziging" -> `POST /api/players/commit`. Demo: simulated (Playwright: Architect 2 -> 3 at EUR 149 both, toast "Boeking aangepast: 2 → 3 spelers", cart stays empty). Live: behind ORDERS_ENABLED and then still refused (`commitPlayersNoPayment`) until the TEST run proves checkout-adopt; host and reason ("no extra payment (delta EUR 0)") go in internalInfo. A EUR 0 players line can never enter the cart (`players_no_payment`).
+- **Delta EUR 0.01-0.99:** not rounded up to EUR 1.00. The tablet says "Bedrag te laag voor de pin, gebruik Vrij bedrag of reken bij de balie af"; the server refuses such a line (`players_below_card_minimum`). **Flag:** rare, and with card-only at the Beurs the "reken bij de balie af" route has no cash option: the host must use Vrij bedrag (EUR 1.00 minimum) or leave it.
+- **Quinbook host:** the app defaults to `https://api.quinbook.com` (production, 3 servers); `api3.quinbook.com` is Quinbook's dev host on the same database (booking portal quinbook skill). api.quinbook.com is now allowed in the After-Sales-Shop cloud environment (orchestrator, 2026-12-08); checked from this session: token 200 (x-request-id `d8a4ead164884959b502c8a93e4c51ca`), `GET /v1/stock/en` 200 with 119 items (`660e5cd893564688bfa6ac359aa8ae88`), and the app's live `/api/catalogue` reads it without an override. No api3 override needed any more.
+
+## Room order, 2026-12-08
+
+Rik's fixed room order, used everywhere (guest and booking room pickers, Players, room prices modal, voucher terms and FAQ, demo data): The Architect, The Vault, The Alchemist, Brain Fog. It is the `ROOMS` list in `src/config/app.ts`; Quinbook's order is not used.
+
+## Category rename, 2026-12-08
+
+Rik renamed "Home" to "Shop". App category id `shop`, label Shop, mapped to Quinbook categories "Shop" / "Beurs app - Shop". Rail: Vouchers, Players, Clothing, Shop (Specials and Test only for the test account, Specials also at the Alchemist). Earlier rows below that say "Home" describe the state at the time.
+
+## Code entry (primary) and QR scanning (extra), 2026-12-08
+
+Reprioritised by Rik via the orchestrator: typing the code from the care card comes first; QR scanning is an extra after launch.
+
+| Question | What was tried | Result | Conclusion |
+|---|---|---|---|
+| "Code invoeren" in Clothing | Playwright: button top right in Clothing -> keypad modal (digit display, 1-9, ⌫, 0, OK, Annuleren); typed 950032 | Premium Sweater M in the cart (1 × € 65,00), modal closed | Works as in the prototype's skuModal |
+| Unknown code | Typed 123, OK | "Onbekende code. Controleer de kaart.", display cleared, modal stays open | As specified |
+| Sold-out code | Typed 950049 (Hat Black) with a hardware keyboard + Enter | Existing report modal "Hat · Black is op" | Keyboard works too (laptop testing) |
+| iSku visible | Size picker | Each size shows its iSku under the stock count | Hosts can compare with the card |
+| Rail | Default build | Vouchers / Players / Clothing / Shop only | Scan moved out of the rail |
+| Scan as extra | `QR_SCAN_ENABLED=true` | "Scan" button next to "Code invoeren"; same lookup and messages as typing | Off by default |
+| Care card | Print view -> PDF | Bare iSku in large digits under the QR; QR payload `sherlocked:sku:<iSku>`. Printed card still scans back to Premium Sweater M | Matches the orchestrator's spec |
+
+A typed or scanned code only sells items in categories the host can see (a TEST item code typed by a normal host reads as unknown).
+
+## Research and spike 2026-12-08: QR scanning on iPad, care card print view
+
+Context (orchestrator): the tablets are iPads (Safari or the home-screen PWA). Shop items are packed in cellophane with a care card: size large, the Quinbook item name (`Sweater Red with gold | M`) and a QR code with the Quinbook iSku.
+
+### Library choice: `barcode-detector` (ponyfill on ZXing C++ WebAssembly)
+
+| Option | Finding | Evidence | Verdict |
+|---|---|---|---|
+| Native `BarcodeDetector` | iOS Safari: not supported / "disabled by default" (behind the Shape Detection flag since 17); a WebKit bug says the flag stopped working after 17.6 | [caniuse BarcodeDetector](https://caniuse.com/mdn-api_barcodedetector), [WebKit bug 281848](https://bugs.webkit.org/show_bug.cgi?id=281848) | Cannot rely on it on iPads |
+| `barcode-detector` 3.2.5 (MIT, published 2026-11-24) + `zxing-wasm` 3.1.8 | Same API as the web standard, ZXing C++ as WebAssembly; `prepareZXingModule({ overrides: { locateFile } })` lets us serve the `.wasm` ourselves (CSP, offline) | Context7 `/sec-ant/barcode-detector` README; npm metadata | **Chosen.** One code path on every device, small JS, decoder ~0.95 MB wasm loaded only when Scan is tapped, served from `/zxing/` and precached by the service worker |
+| `html5-qrcode` 2.3.9 (Apache-2.0) | Full scanner UI, README lists iOS Safari as supported; but its own UI and DOM handling fit React less well, and the bundle is larger | Context7 `/mebjas/html5-qrcode` README "Supported platforms" | Fallback option if ZXing-WASM disappoints on a real iPad |
+
+The decoder `.wasm` is copied from `node_modules` into `public/zxing/` by `scripts/copy-zxing-wasm.mjs` before `dev` and `build` (gitignored, so it always matches the installed version). QR codes for the print view are generated with `qrcode` 1.5.4 (MIT; Context7 `/soldair/node-qrcode`).
+
+### Camera on iPad: what is known, what is not
+
+- `getUserMedia` needs a secure context: HTTPS (a Vercel preview qualifies) or localhost. Over plain http on the LAN it is unavailable; the scanner says so.
+- Home-screen (standalone) web apps: `getUserMedia` was broken in standalone mode and fixed in iOS 13.4 per [WebKit bug 185448](https://bugs.webkit.org/show_bug.cgi?id=185448) (community confirmation in the bug thread, not Apple release notes). A later report ([WebKit bug 215884](https://bugs.webkit.org/show_bug.cgi?id=215884)) says standalone apps lost the camera permission on every URL hash change; the app uses no hash routing.
+- iOS needs `playsinline` and `muted` on the video element for inline camera video: both are set.
+- **Not verified here:** WebKit itself. This environment only has Chromium; installing WebKit for Playwright is not allowed. So iPad support rests on the documentation above. **Rik's real-device test is the proof**, steps below.
+
+### What was tested (Chromium, production build, fake camera)
+
+| Test | Result |
+|---|---|
+| Scan the QR of Premium Sweater M (fake camera from a generated QR video) | Exact item added: cart "1 × · € 65,00", Clothing shown; `/zxing/zxing_reader.wasm` served by the app (200, `application/wasm`); no console errors |
+| Scan a sold-out item (Hat Black) | Existing report modal "Hat · Black is op" |
+| Scan an unknown iSku (123) | "Onbekend artikel (code 123) … vernieuw de catalogus, of tik het artikel aan" with Opnieuw scannen |
+| Scan a foreign QR (a URL) | "Dit is geen Sherlocked-kaartje. Tik het artikel aan." |
+| Print view -> PDF -> crop one card -> fake camera -> scan | Cart: "Premium Sweater · M". The printed card round-trips |
+| Print view | 6 cards on one A4 page (85 × 55 mm, 10 per sheet), size large, name, QR, SHERLOCKED |
+| Service worker | Shell cache now holds the decoder (offline scanning) |
+| Unit tests | 36 passing (QR payload parse, iSku lookup, earlier suites) |
+
+### What is built
+
+- **Scan** button next to "Code invoeren" in Clothing, only when `QR_SCAN_ENABLED` is on (moved out of the rail; see the section above). Scan -> iSku lookup in the cached catalogue -> exact size into the cart; sold out -> report modal; unknown -> clear message. Tapping stays the fallback.
+- **QR payload:** `sherlocked:sku:<iSku>`. The scanner also accepts a bare iSku or `sku:<n>`, so cards printed elsewhere still work. Tell the orchestrator if a bare iSku should be the printed form.
+- **`/print`**: choose items and quantities ("= voorraad" fills the stock count), preview, Printen (A4, browser print). Each card shows size, name, QR and the bare iSku in large digits. Later an OS feature.
+
+### Real-device test for Rik (on a Vercel preview, needs HTTPS)
+
+1. Set `QR_SCAN_ENABLED=true` on the preview. Open it in Safari on the iPad, log in as Test Account, open Clothing, tap "Scan", allow the camera. Scan a card printed from `/print` through cellophane, in shop lighting.
+2. Add the app to the home screen, open it from there, repeat. Close and reopen the app: is the camera permission asked again?
+3. Note the iPadOS version and how long a scan takes. If it is slow or unreliable, try `html5-qrcode` next.
+
+## What is built
+
+- **Server routes** (the only code that talks to Quinbook; `server-only` guards the build):
+  - `GET /api/catalogue`: demo data or Quinbook `GET /v1/stock/en`, grouped by app category; sizes grouped from names like `Name | M`; vouchers keep credit (`digitalValue`) and price as separate numbers; free-amount (`VARIABLE`) items are left out. 5-minute server cache.
+  - `POST /api/checkout/quote`: fresh Quinbook read, then price, stock, test-item and EUR 1 minimum checks. Read-only.
+  - `GET /api/guests`: masked guest buttons (demo only; live answers 501). Full emails stay on the server, the tablet sends a guest ref.
+  - `GET /api/config`: hosts, default location, data mode, flag state.
+  - `POST /api/sales`, `GET /api/sales/{id}`, `POST /api/sales/{id}/cancel`: the order route. Answer 503 while `ORDERS_ENABLED` is off.
+- **Sale service** (`src/lib/order/service.ts`): re-check, log the sale with the host, payment on the reader with auto-retry up to 3 declines, only then the Quinbook order (cart, checkout, payment `"sumup"` with the SumUp transaction code), then read the voucher codes. Idempotent per checkout. Paid but booking failed becomes `needs_repair`, never charged twice.
+- **Quinbook client** (`src/lib/quinbook/client.ts`): OAuth client_credentials as in `scripts/phase0/lib.mjs`; `quinbookWrite` refuses every write while the flag is off.
+- **SumUp stub** (`src/lib/payment/sumup.ts`) implementing `PaymentProvider` (`startCheckout`, `getResult`, `cancel`), with the proven endpoints noted for the sumup stream.
+- **Screens** (`src/components/HostApp.tsx`): login by surname letter then name; left rail with Vouchers, Players, Clothing, Shop (+ Specials, Test); "Code invoeren" keypad in Clothing (QR scan behind a flag); sizes and colours as a second layer with the iSku shown, sold-out report; cart; voucher terms once per cart; stepped recipient picker; pay screen with retry banner; fail, repair and paid screens; NL/EN toggle on guest screens; FAQ chat; room prices modal; Sherlocked yellow, never green.
+- **PWA**: `app/manifest.ts`, icons, `public/sw.js` (shell and static cache, product images cache-first, catalogue network-first, sales never cached). The tablet keeps the catalogue in localStorage and refreshes it daily or on tap ("vernieuwen" on the login screen).
+- **Config** (`src/config/app.ts`): host list (placeholder names), locations Beurs / Alchemist, category mapping. A tablet sets its location once with `?location=alchemist`.
+
+## Not done, handed over
+
+| What | Who |
+|---|---|
+| Fill `src/lib/payment/sumup.ts` (checkout on the Solo, result by webhook or polling, terminate) and a webhook route | sumup stream |
+| Guest email -> Quinbook customer (`iCustomer`): lookup or create without mailing | quinbook stream |
+| Second cart line: is `{ iCart, iSku, quantity }` the right body? | quinbook stream |
+| Field names of `issuedCoupons` (code, value, valid until) | quinbook stream |
+| Live guest list (who just played / plays next), masked | quinbook stream, needs Rik's OK for real guest data |
+| A real sales log instead of the in-memory one (lost on Vercel between instances) | os stream decides where |
+| Host list from OS instead of code | os stream |
+
+## How to run
+
+```bash
+npm install
+npm test            # unit tests
+npm run dev         # http://localhost:3000, demo data
+```
+
+Live catalogue (read-only) in a cloud session: `DATA_MODE=live NODE_USE_ENV_PROXY=1 npm run dev` with `QUINBOOK_CLIENT_ID`/`QUINBOOK_CLIENT_SECRET` set. See `.env.example`.
+
+## Created or changed in Quinbook / SumUp
+
+Nothing. Only `GET /v1/stock/en` and the auth token call.

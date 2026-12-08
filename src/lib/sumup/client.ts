@@ -216,6 +216,7 @@ export class SumUpClient {
       status: String(t.status ?? ""),
       // Transactions API returns major units as a JSON number (e.g. 12.5).
       amountMinor: Math.round(Number(t.amount) * 100),
+      tipMinor: Math.round(Number(t.tip_amount ?? 0) * 100),
       currency: String(t.currency ?? ""),
       foreignTransactionId: t.foreign_transaction_id ?? undefined,
       clientTransactionId: t.client_transaction_id ?? undefined,

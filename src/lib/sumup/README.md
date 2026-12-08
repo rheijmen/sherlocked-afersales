@@ -1,4 +1,4 @@
-# lib/sumup: SumUp Solo payments for the host app
+# src/lib/sumup: SumUp Solo payments for the host app
 
 Server-side TypeScript, no dependencies, framework-agnostic (Web `fetch` and Web Crypto only, so it runs on Node and Edge runtimes). Built for the Next.js app on Vercel. Design and evidence: `docs/streams/sumup.md`, section "Phase 1: checkout lifecycle".
 
@@ -63,10 +63,14 @@ Notes:
 - Fulfilment (Quinbook order with `paymentHandler: "sumup"` and the transaction code) runs only after `claimFulfilment()` returns a claim. If booking Quinbook fails after a claim, the session stays claimed but not fulfilled: show it in an admin list, do not charge again.
 - `SessionView.messageCode` drives the host screen: `SENDING`, `TAP_CARD`, `DECLINED_RETRYING` ("declined, try again, attempt 2 of 3"), `PAID`, `DECLINED_FINAL`, `CANCELLED`, `CHECK_READER` (result unknown: check the Solo/SumUp before anything else), `READER_OFFLINE`, `SETUP_ERROR`.
 
+## How the app uses it
+
+The app's own sale service (`src/lib/order/service.ts`) drives the sale (log, pay, auto re-send, book Quinbook). It talks to SumUp through `src/lib/payment/sumup.ts`, a `PaymentProvider` built on `SumUpClient` from this folder. `PaymentService` here is a complete alternative orchestrator with webhook support; the app does not use it yet (polling only).
+
 ## Tests
 
 ```
-npm run test:sumup
+npm test   # tests/sumup.test.ts, tests/sumup-provider.test.ts, tests/sale-service.test.ts
 ```
 
 Fake SumUp API, no network, no money. Covers: success, decline-retry-success, 3 declines, double tap, paid twice, host cancel, reader busy, reader offline, bad affiliate key, timeout to unknown, amount mismatch, concurrent polls, webhook token/merchant/API verification, no secrets in logs, menu lock and unpair order.

@@ -115,6 +115,8 @@ export interface VerifiedTransaction {
   transactionCode: string;
   status: "SUCCESSFUL" | "FAILED" | "CANCELLED" | "PENDING" | string;
   amountMinor: MinorUnits;
+  /** Tip included in amountMinor (0 when no tip prompt). */
+  tipMinor: MinorUnits;
   currency: string;
   foreignTransactionId?: string;
   clientTransactionId?: string;

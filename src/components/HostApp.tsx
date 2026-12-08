@@ -1,0 +1,1875 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  HOSTS,
+  LOCATIONS,
+  MAX_PAYMENT_ATTEMPTS,
+  ROOMS,
+  VOUCHER_VALIDITY_MONTHS,
+  surname,
+  visibleCategories,
+  type AppCategoryId,
+  type Host,
+  type LocationId,
+} from "@/config/app";
+import type { Catalogue, Product, Variant } from "@/lib/catalogue/types";
+import { availableStock, findVariantBySku, productInStock } from "@/lib/catalogue/types";
+import { parseScanCode } from "@/lib/scan";
+import dynamic from "next/dynamic";
+import { isSize } from "@/lib/catalogue/build";
+import { eur, eurShort, maskEmail } from "@/lib/format";
+import { TEXT, type Lang } from "@/lib/i18n";
+import type { Quote, QuoteProblem } from "@/lib/order/quote";
+import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
+import { useCatalogue } from "./useCatalogue";
+import { CartIcon, CategoryIcon, CheckIcon, KeysIcon, ScanIcon } from "./icons";
+
+// Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
+const Scanner = dynamic(() => import("./Scanner"), { ssr: false });
+
+// The host till. One screen at a time, big tap targets, Sherlocked yellow, never green.
+// Flow and look follow docs/prototype/host-app.html.
+
+type CartLine = {
+  /** "item:<id>" or "players:<bookingRef>", same as lineKey() on the server. */
+  key: string;
+  /** Quinbook iStockItem; 0 for players lines. */
+  itemId: number;
+  /** Players lines only. */
+  players?: { bookingRef: string; add: number };
+  /** Free-amount lines only. */
+  free?: { vat: 9 | 21; note: string };
+  qty: number;
+  priceCents: number;
+  creditCents: number | null;
+  kind: "voucher" | "merch" | "players" | "free";
+  label: string;
+  detail: string;
+};
+
+type GuestButton = { ref: string; shortName: string; maskedEmail: string; room: string; start: string; when: "done" | "next" };
+type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email: string };
+type PaidVoucher = { code: string; creditCents: number; validUntil: string | null };
+type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null };
+
+type Step = null | "guest" | "pay" | "fail" | "done" | "repair";
+type GuestStage = "mode" | "room" | "pick" | "other" | "confirm";
+type Terms = { itemId: number; creditCents: number; priceCents: number; label: string; step: number };
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const toInput = (l: CartLine) =>
+  l.players
+    ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
+    : l.free
+      ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
+      : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents };
+const hm = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+const validUntilLabel = () => {
+  const d = new Date();
+  d.setMonth(d.getMonth() + VOUCHER_VALIDITY_MONTHS);
+  return d.toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" });
+};
+const demoCode = () => "DEMO-" + Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[(Math.random() * 32) | 0]).join("");
+
+type Config = { hosts: Host[]; defaultLocation: LocationId; dataMode: "demo" | "live"; ordersEnabled: boolean; scanEnabled?: boolean };
+
+function useLocation(defaultLocation: LocationId | undefined): LocationId {
+  const [loc, setLoc] = useState<LocationId>("beurs");
+  useEffect(() => {
+    // A tablet knows where it stands: ?location=alchemist once, remembered on the device.
+    const fromUrl = new URLSearchParams(window.location.search).get("location");
+    try {
+      if (fromUrl === "beurs" || fromUrl === "alchemist") localStorage.setItem("aftersales:location", fromUrl);
+      const stored = localStorage.getItem("aftersales:location");
+      if (stored === "beurs" || stored === "alchemist") return setLoc(stored);
+    } catch {
+      /* ignore */
+    }
+    if (defaultLocation) setLoc(defaultLocation);
+  }, [defaultLocation]);
+  return loc;
+}
+
+export default function HostApp() {
+  const { catalogue, fetchedAt, error: catError, loading, refresh } = useCatalogue();
+  const [config, setConfig] = useState<Config | null>(null);
+  const location = useLocation(config?.defaultLocation);
+
+  const [host, setHost] = useState<Host | null>(null);
+  const [letter, setLetter] = useState<string | null>(null);
+  const [view, setView] = useState<AppCategoryId | "cart">("vouchers");
+  const [prod, setProd] = useState<string | null>(null);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [terms, setTerms] = useState<Terms | null>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [step, setStep] = useState<Step>(null);
+  const [lang, setLang] = useState<Lang>("nl");
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatLog, setChatLog] = useState<number[]>([]);
+  const [showPrices, setShowPrices] = useState(false);
+  const [confirmOut, setConfirmOut] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [quoteProblems, setQuoteProblems] = useState<{ quote: Quote } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [codeEntry, setCodeEntry] = useState(false);
+  const [freeOpen, setFreeOpen] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
+
+  // guest picker
+  const [gs, setGs] = useState<GuestStage>("mode");
+  const [gmode, setGmode] = useState<"done" | "next" | "other" | null>(null);
+  const [groom, setGroom] = useState<string | null>(null);
+  const [guests, setGuests] = useState<GuestButton[] | null>(null);
+  const [recipient, setRecipient] = useState<Recipient | null>(null);
+  const [custom, setCustom] = useState("");
+
+  // payment
+  const [attempt, setAttempt] = useState(1);
+  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean } | null>(null);
+  const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then(setConfig)
+      .catch(() => setConfig({ hosts: HOSTS, defaultLocation: "beurs", dataMode: "demo", ordersEnabled: false }));
+  }, []);
+
+  const T = TEXT[lang];
+  const hosts = config?.hosts ?? HOSTS;
+  const cats = useMemo(() => visibleCategories(host, location), [host, location]);
+  const cartCount = cart.reduce((a, l) => a + l.qty, 0);
+  const cartTotal = cart.reduce((a, l) => a + l.qty * l.priceCents, 0);
+  const hasVoucher = cart.some((l) => l.kind === "voucher");
+
+  const flash = useCallback((t: string) => {
+    setToast(t);
+    window.setTimeout(() => setToast((cur) => (cur === t ? null : cur)), 1600);
+  }, []);
+
+  function reset() {
+    setHost(null);
+    setLetter(null);
+    setView("vouchers");
+    setProd(null);
+    setCart([]);
+    setTerms(null);
+    setAgreed(false);
+    setStep(null);
+    setLang("nl");
+    setChatOpen(false);
+    setChatLog([]);
+    setShowPrices(false);
+    setConfirmOut(false);
+    setQuoteProblems(null);
+    setRecipient(null);
+    setCustom("");
+    setPaid(null);
+    setAttempt(1);
+    saleRef.current = null;
+  }
+
+  function add(line: Omit<CartLine, "qty" | "key"> & { key?: string }) {
+    const key = line.key ?? `item:${line.itemId}`;
+    setCart((c) => {
+      const f = c.find((l) => l.key === key);
+      // Players: one line per booking; a new choice replaces the old one.
+      if (f && line.kind === "players") return c.map((l) => (l === f ? { ...f, ...line, key, qty: 1 } : l));
+      return f ? c.map((l) => (l === f ? { ...l, qty: l.qty + 1 } : l)) : [...c, { ...line, key, qty: 1 }];
+    });
+    setQuoteProblems(null);
+    flash(`${line.label} toegevoegd`);
+  }
+
+  function chooseVoucher(p: Product) {
+    const v = p.variants[0];
+    const credit = v.creditCents ?? 0;
+    const label = p.category === "test" ? `${p.name} ${eurShort(credit)}` : `Voucher ${eurShort(credit)}`;
+    const line = { itemId: v.itemId, priceCents: v.priceCents, creditCents: credit, kind: "voucher" as const, label, detail: `Tegoed ${eurShort(credit)}, voorwaarden akkoord` };
+    // Terms once per cart: after the guest agreed, further vouchers go straight in.
+    if (agreed && hasVoucher) return add(line);
+    setTerms({ itemId: v.itemId, creditCents: credit, priceCents: v.priceCents, label, step: 0 });
+  }
+
+  function chooseMerch(p: Product, v?: Variant) {
+    if (!v) {
+      if (p.sized) return setProd(p.id);
+      v = p.variants[0];
+    }
+    add({
+      itemId: v.itemId,
+      priceCents: v.priceCents,
+      creditCents: null,
+      kind: "merch",
+      label: v.size ? `${p.name} · ${v.size}` : p.name,
+      detail: p.subtitle ?? "",
+    });
+    setProd(null);
+  }
+
+  // Care card code (typed or scanned): look up the exact item (size) by Quinbook iSku in the
+  // cached catalogue. Found + in stock -> into the cart; sold out -> report modal. Returns false
+  // when the code is unknown (or not in a category this host may sell from).
+  function sellByCode(sku: number): boolean {
+    const found = catalogue ? findVariantBySku(catalogue, sku) : null;
+    if (!found || !cats.some((c) => c.id === found.product.category)) return false;
+    const { product, variant } = found;
+    if (product.kind === "voucher") chooseVoucher(product);
+    else if (availableStock(variant) <= 0) setSoldOut({ product, variant });
+    else {
+      setView(product.category);
+      setProd(null);
+      chooseMerch(product, variant);
+    }
+    return true;
+  }
+
+  // QR scan (extra, behind QR_SCAN_ENABLED): same lookup as typing the code.
+  const onScan = useCallback(
+    (text: string) => {
+      setScanning(false);
+      const sku = parseScanCode(text);
+      if (sku === null) return setScanError("Dit is geen Sherlocked-kaartje. Typ de code of tik het artikel aan.");
+      if (!sellByCode(sku)) setScanError(`Onbekende code (${sku}). Controleer de kaart, of vernieuw de catalogus.`);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [catalogue, cats, cart, agreed],
+  );
+
+  // Re-check price and stock on the server right before payment.
+  async function checkout() {
+    setChecking(true);
+    try {
+      const res = await fetch("/api/checkout/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hostId: host?.id, lines: cart.map(toInput) }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const quote = (await res.json()) as Quote;
+      if (!quote.ok) return setQuoteProblems({ quote });
+      setQuoteProblems(null);
+      if (hasVoucher) {
+        setGs("mode");
+        setGmode(null);
+        setGroom(null);
+        setRecipient(null);
+        setStep("guest");
+        fetch("/api/guests")
+          .then((r) => r.json())
+          .then((d) => setGuests(d.guests ?? []))
+          .catch(() => setGuests([]));
+      } else startPayment();
+    } catch {
+      flash("Geen verbinding. Probeer het opnieuw.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function applyQuote(quote: Quote) {
+    // Take the server's prices; drop or cap lines that are not available.
+    setCart((c) =>
+      c.flatMap((l) => {
+        const probs = quote.problems.filter((p) => p.key === l.key);
+        const drop = ["not_found", "out_of_stock", "not_allowed", "booking_not_found", "players_over_max", "players_no_price", "players_unavailable", "free_invalid", "invalid_qty"];
+        if (probs.some((p) => drop.includes(p.reason))) return [];
+        let next = { ...l };
+        for (const p of probs) {
+          if (p.reason === "price_changed") next = { ...next, priceCents: p.priceCents };
+          if (p.reason === "insufficient_stock") next = { ...next, qty: p.available };
+        }
+        return [next];
+      }),
+    );
+    setQuoteProblems(null);
+  }
+
+  // ---- payment ----
+  function startPayment() {
+    setAttempt(1);
+    setStep("pay");
+    saleRef.current = null;
+    if (config?.ordersEnabled) void startLiveSale();
+  }
+
+  async function startLiveSale() {
+    const clientSaleId = saleRef.current?.clientSaleId ?? crypto.randomUUID();
+    const body = {
+      clientSaleId,
+      hostId: host!.id,
+      location,
+      lines: cart.map(toInput),
+      recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email }) : undefined,
+    };
+    try {
+      const res = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        flash("Afrekenen lukt niet. Probeer opnieuw.");
+        setStep(null);
+        setView("cart");
+        return;
+      }
+      saleRef.current = { id: data.sale.id, clientSaleId };
+      pollSale(data.sale.id);
+    } catch {
+      flash("Geen verbinding met de server.");
+      setStep(null);
+      setView("cart");
+    }
+  }
+
+  function pollSale(id: string) {
+    const tick = async () => {
+      if (saleRef.current?.id !== id) return;
+      try {
+        const res = await fetch(`/api/sales/${id}`, { cache: "no-store" });
+        const { sale } = (await res.json()) as { sale: PublicSale };
+        setAttempt(sale.attempt);
+        if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient);
+        if (sale.status === "failed") return setStep("fail");
+        if (sale.status === "needs_repair") return setStep("repair");
+      } catch {
+        /* keep polling */
+      }
+      window.setTimeout(tick, 2000);
+    };
+    window.setTimeout(tick, 1500);
+  }
+
+  function finishPaid(vouchers: PaidVoucher[], to: string | null) {
+    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free") });
+    setStep("done");
+  }
+
+  function simulatePaid() {
+    const vouchers = cart
+      .filter((l) => l.kind === "voucher")
+      .flatMap((l) => Array.from({ length: l.qty }, () => ({ code: demoCode(), creditCents: l.creditCents ?? 0, validUntil: null })));
+    const to = recipient ? (recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)) : null;
+    finishPaid(vouchers, to);
+  }
+
+  function simulateDeclined() {
+    // Auto-retry: the amount goes back on the reader, up to MAX_PAYMENT_ATTEMPTS.
+    if (attempt >= MAX_PAYMENT_ATTEMPTS) return setStep("fail");
+    setAttempt((a) => a + 1);
+  }
+
+  async function cancelPayment() {
+    const s = saleRef.current;
+    if (s && config?.ordersEnabled) {
+      try {
+        await fetch(`/api/sales/${s.id}/cancel`, { method: "POST" });
+      } catch {
+        /* the poll shows the final state */
+      }
+    }
+    saleRef.current = null;
+    setStep(null);
+    setView("cart");
+    setAttempt(1);
+  }
+
+  // ---- render ----
+  if (!host) {
+    return (
+      <Login
+        hosts={hosts}
+        letter={letter}
+        setLetter={setLetter}
+        onHost={(h) => setHost(h)}
+        catalogueInfo={{ fetchedAt, loading, error: catError, source: catalogue?.source ?? null, refresh }}
+        location={location}
+        dataMode={config?.dataMode ?? null}
+      />
+    );
+  }
+
+  let body: React.ReactNode;
+  if (!catalogue) body = <div className="center"><div><h1>Catalogus laden…</h1>{catError && <p className="note">Kon de catalogus niet laden ({catError}).</p>}<button className="ghost" onClick={refresh}>Opnieuw</button></div></div>;
+  else if (step === "guest")
+    body = (
+      <GuestStep
+        stage={gs}
+        setStage={setGs}
+        mode={gmode}
+        setMode={setGmode}
+        room={groom}
+        setRoom={setGroom}
+        guests={guests}
+        recipient={recipient}
+        setRecipient={setRecipient}
+        custom={custom}
+        setCustom={setCustom}
+        cart={cart}
+        total={cartTotal}
+        onBack={() => {
+          setStep(null);
+          setView("cart");
+        }}
+        onPay={startPayment}
+      />
+    );
+  else if (step === "pay") body = <PayStep total={cartTotal} attempt={attempt} simulate={!config?.ordersEnabled} onPaid={simulatePaid} onDeclined={simulateDeclined} onCancel={cancelPayment} />;
+  else if (step === "fail") body = <FailStep onRetry={startPayment} onBack={cancelPayment} />;
+  else if (step === "repair") body = <RepairStep onDone={reset} />;
+  else if (step === "done") body = <DoneStep paid={paid} host={host} onDone={reset} />;
+  else if (terms)
+    body = (
+      <TermsStep
+        terms={terms}
+        T={T}
+        lang={lang}
+        setLang={setLang}
+        onNext={() => setTerms({ ...terms, step: terms.step + 1 })}
+        onBack={() => setTerms(null)}
+        onAgree={() => {
+          setTerms(null);
+          setAgreed(true);
+          setChatOpen(false);
+          add({ itemId: terms.itemId, priceCents: terms.priceCents, creditCents: terms.creditCents, kind: "voucher", label: terms.label, detail: `Tegoed ${eurShort(terms.creditCents)}, voorwaarden akkoord` });
+        }}
+      />
+    );
+  else if (view === "cart")
+    body = (
+      <CartView
+        cart={cart}
+        setCart={(c) => {
+          setCart(c);
+          setQuoteProblems(null);
+          if (!c.some((l) => l.kind === "voucher")) setAgreed(false);
+        }}
+        total={cartTotal}
+        hasVoucher={hasVoucher}
+        problems={quoteProblems?.quote ?? null}
+        onApply={applyQuote}
+        onCheckout={checkout}
+        checking={checking}
+        goVouchers={() => setView("vouchers")}
+      />
+    );
+  else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
+  else if (view === "test") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={(p) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p))} category="test" />;
+  else if (view === "players")
+    body = <PlayersView hostId={host.id} location={location} onAdd={(line) => add(line)} onFree={() => setFreeOpen(true)} onDone={flash} />;
+  else
+    body = (
+      <ProductsView
+        catalogue={catalogue}
+        category={view}
+        prod={prod}
+        setProd={setProd}
+        onChoose={(p, v) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p, v))}
+        onSoldOut={(p, v) => setSoldOut({ product: p, variant: v })}
+        onCodeEntry={() => setCodeEntry(true)}
+        onScan={
+          config?.scanEnabled
+            ? () => {
+                setScanError(null);
+                setScanning(true);
+              }
+            : undefined
+        }
+      />
+    );
+
+  const showChat = !step && (terms || view === "vouchers");
+
+  return (
+    <>
+      <div className="app">
+        <nav className="rail">
+          <div className="who">
+            <small>Ingelogd · {LOCATIONS[location].name}</small>
+            <b>{host.name}</b>
+          </div>
+          {cats.map((c) => (
+            <button
+              key={c.id}
+              className={`nav ${view === c.id && !step && !terms ? "on" : ""}`}
+              onClick={() => {
+                setView(c.id);
+                setProd(null);
+                setStep(null);
+                setTerms(null);
+                setChatOpen(false);
+              }}
+            >
+              <CategoryIcon id={c.id} />
+              {c.name}
+            </button>
+          ))}
+          <button
+            className={`cartbtn ${cartCount ? "has" : ""}`}
+            onClick={() => {
+              setView("cart");
+              setProd(null);
+              setStep(null);
+              setTerms(null);
+            }}
+          >
+            <small>
+              <CartIcon /> Winkelwagen
+            </small>
+            <b>{cartCount ? `${cartCount} × · ${eur(cartTotal)}` : "Leeg"}</b>
+          </button>
+          <button className="out" onClick={() => (cart.length && !step ? setConfirmOut(true) : reset())}>
+            Uitloggen
+          </button>
+        </nav>
+        <main className="main">{body}</main>
+      </div>
+      {showChat && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
+      {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
+      {freeOpen && (
+        <FreeAmountModal
+          onClose={() => setFreeOpen(false)}
+          onAdd={(amountCents, vat, note) => {
+            setFreeOpen(false);
+            add({
+              key: `free:${crypto.randomUUID()}`,
+              itemId: 0,
+              free: { vat, note },
+              priceCents: amountCents,
+              creditCents: null,
+              kind: "free",
+              label: `Vrij bedrag · ${vat}% btw`,
+              detail: note,
+            });
+          }}
+        />
+      )}
+      {codeEntry && <CodeEntryModal onClose={() => setCodeEntry(false)} onSubmit={(sku) => sellByCode(sku)} />}
+      {scanning && <Scanner onCode={onScan} onClose={() => setScanning(false)} />}
+      {scanError && (
+        <div className="modal">
+          <div className="panel">
+            <h2>Niet gevonden</h2>
+            <p>{scanError}</p>
+            <div className="row">
+              <button className="ghost" onClick={() => setScanError(null)}>
+                Sluiten
+              </button>
+              <button
+                className="go"
+                onClick={() => {
+                  setScanError(null);
+                  setScanning(true);
+                }}
+              >
+                Opnieuw scannen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {soldOut && (
+        <SoldOutModal
+          name={soldOut.product.name}
+          variant={soldOut.product.sized ? soldOut.variant.size : null}
+          onCancel={() => setSoldOut(null)}
+          onReport={() => {
+            const { product, variant } = soldOut;
+            const v = product.sized ? variant.size : null;
+            setSoldOut(null);
+            flash(`Gemeld: ${product.name}${v ? ` ${v}` : ""} is op`);
+            fetch("/api/stock-reports", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ hostId: host.id, location, itemId: variant.itemId, name: product.name, variant: v }),
+            }).catch(() => {
+              /* best effort */
+            });
+          }}
+        />
+      )}
+      {confirmOut && (
+        <div className="modal">
+          <div className="panel">
+            <h2>Weet je zeker dat je wilt uitloggen?</h2>
+            <p>
+              De bestaande bestelling ({cartCount} × · {eur(cartTotal)}) gaat verlopen.
+            </p>
+            <div className="row">
+              <button className="ghost" onClick={() => setConfirmOut(false)}>
+                Nee, blijven
+              </button>
+              <button className="go" onClick={reset}>
+                Ja, uitloggen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className={`toast ${toast ? "show" : ""}`} role="status">
+        {toast}
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function Login(props: {
+  hosts: Host[];
+  letter: string | null;
+  setLetter: (l: string | null) => void;
+  onHost: (h: Host) => void;
+  catalogueInfo: { fetchedAt: number | null; loading: boolean; error: string | null; source: string | null; refresh: () => void };
+  location: LocationId;
+  dataMode: string | null;
+}) {
+  const { hosts, letter, setLetter, onHost, catalogueInfo: ci } = props;
+  const have = new Set(hosts.map((h) => surname(h.name)[0].toUpperCase()));
+  const footer = (
+    <p className="note" style={{ marginTop: 28 }}>
+      {LOCATIONS[props.location].name} · catalogus {(ci.source ?? props.dataMode) === "demo" ? "DEMO" : (ci.source ?? props.dataMode) === "live" ? "Quinbook" : "…"}
+      {ci.fetchedAt ? `, bijgewerkt ${new Date(ci.fetchedAt).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+      {ci.error ? ` · fout: ${ci.error}` : ""}{" "}
+      <button className="linkbtn" onClick={ci.refresh} disabled={ci.loading}>
+        {ci.loading ? "laden…" : "vernieuwen"}
+      </button>
+    </p>
+  );
+  if (!letter) {
+    return (
+      <div className="login">
+        <KeysIcon />
+        <h1>Wie verkoopt?</h1>
+        <p className="note">Tik de eerste letter van je achternaam</p>
+        <div className="letters">
+          {"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => (
+            <button key={l} disabled={!have.has(l)} onClick={() => setLetter(l)}>
+              {l}
+            </button>
+          ))}
+        </div>
+        {footer}
+      </div>
+    );
+  }
+  const list = hosts.filter((h) => surname(h.name)[0].toUpperCase() === letter);
+  return (
+    <div className="login">
+      <KeysIcon />
+      <h1>{letter}</h1>
+      <div className="names">
+        {list.map((h) => (
+          <button key={h.id} onClick={() => onHost(h)}>
+            {h.name}
+          </button>
+        ))}
+      </div>
+      <p style={{ marginTop: 24 }}>
+        <button className="back" onClick={() => setLetter(null)}>
+          Andere letter
+        </button>
+      </p>
+    </div>
+  );
+}
+
+function LangSwitch({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void }) {
+  return (
+    <div className="lang">
+      {(["nl", "en"] as Lang[]).map((l) => (
+        <button key={l} className={lang === l ? "on" : ""} onClick={() => setLang(l)}>
+          {l.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type TT = (typeof TEXT)["nl"];
+
+function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang: (l: Lang) => void; onPrices: () => void; onChoose: (p: Product) => void; category: "vouchers" | "test" }) {
+  const { catalogue, T, lang } = props;
+  const items = catalogue.products.filter((p) => p.category === props.category);
+  const test = props.category === "test";
+  return (
+    <>
+      <div className="top">
+        <div>
+          <h1>{test ? "Test" : T.vouchers}</h1>
+          <p className="note">{test ? "Alleen voor het testaccount. Echte betaling, daarna terugbetalen." : T.vouchersSub}</p>
+        </div>
+        {!test && (
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <button className="ghost" style={{ minHeight: 48 }} onClick={props.onPrices}>
+              {T.roomPrices}
+            </button>
+            <LangSwitch lang={lang} setLang={props.setLang} />
+          </div>
+        )}
+      </div>
+      {!items.length && <Empty category={props.category} warnings={catalogue.warnings} />}
+      <div className="grid vgrid">
+        {items.map((p) => {
+          const v = p.variants[0];
+          const credit = v.creditCents ?? 0;
+          const pct = credit > 0 ? Math.round((1 - v.priceCents / credit) * 100) : 0;
+          return (
+            <button key={p.id} className="tile vt" onClick={() => props.onChoose(p)}>
+              {test ? <span className="badge">TEST</span> : pct > 0 && <span className="badge">−{pct}%</span>}
+              <span className="sub">{test ? `${p.name} · ${T.credit.toLowerCase()}` : T.credit}</span>
+              <span className="amt">{eurShort(credit, lang)}</span>
+              <span className="price">
+                {T.pay} {eur(v.priceCents, lang)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function Empty({ category, warnings }: { category: string; warnings: string[] }) {
+  const w = warnings.find((x) => x.toLowerCase().includes(`"${category}"`) || x.toLowerCase().includes(category));
+  return (
+    <div className="panel" style={{ maxWidth: 620, marginBottom: 16 }}>
+      <p style={{ margin: 0 }}>Nog geen items in deze categorie.</p>
+      {w && <p className="note" style={{ margin: "8px 0 0" }}>{w}</p>}
+    </div>
+  );
+}
+
+function TermsStep(props: { terms: Terms; T: TT; lang: Lang; setLang: (l: Lang) => void; onNext: () => void; onBack: () => void; onAgree: () => void }) {
+  const { terms, T, lang } = props;
+  const n = Math.min(terms.step + 1, 3);
+  const credit = eurShort(terms.creditCents, lang);
+  const pct = terms.creditCents > 0 ? Math.round((1 - terms.priceCents / terms.creditCents) * 100) : 0;
+  return (
+    <div className="terms">
+      <div className="top">
+        <button className="back" onClick={props.onBack}>
+          {T.back}
+        </button>
+        <LangSwitch lang={lang} setLang={props.setLang} />
+      </div>
+      <h1>{T.termsTitle(credit)}</h1>
+      <div className="offer">
+        <span className="amt">{eur(terms.priceCents, lang)}</span>
+        <s>{credit}</s>
+        {pct > 0 && <span className="badge static">−{pct}%</span>}
+      </div>
+      <ol className="steps">
+        {T.terms.slice(0, n).map((f, i) => (
+          <li key={i} className={`${i < terms.step ? "done" : ""} ${i === terms.step ? "new" : ""}`}>
+            <span className="n">{i < terms.step ? <CheckIcon size={22} /> : i + 1}</span>
+            <div dangerouslySetInnerHTML={{ __html: f(credit, VOUCHER_VALIDITY_MONTHS / 12) }} />
+            {i === terms.step ? (
+              <button className="go" style={{ minHeight: 52, fontSize: 17 }} onClick={props.onNext}>
+                {T.clear}
+              </button>
+            ) : (
+              <span />
+            )}
+          </li>
+        ))}
+      </ol>
+      {terms.step >= 3 && (
+        <div className="deal">
+          <p>{T.deal}</p>
+          <button className="go" style={{ minHeight: 68, fontSize: 21 }} onClick={props.onAgree}>
+            {T.agree}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Swatch({ p }: { p: Product }) {
+  if (p.imageUrl) {
+    // Plain <img>: product photos come straight from cdn.quinbook.com and are cached by the service worker.
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img className="pimg" src={p.imageUrl} alt="" loading="lazy" />;
+  }
+  return <div className="sw">SHERLOCKED</div>;
+}
+
+const allSizes = (p: Product) => p.variants.every((v) => isSize(v.size));
+
+function ProductsView(props: {
+  catalogue: Catalogue;
+  category: AppCategoryId;
+  prod: string | null;
+  setProd: (id: string | null) => void;
+  onChoose: (p: Product, v?: Variant) => void;
+  onSoldOut: (p: Product, v: Variant) => void;
+  onCodeEntry: () => void;
+  onScan?: () => void;
+}) {
+  const { catalogue, category, prod } = props;
+  const catName = { vouchers: "Vouchers", players: "Players", clothing: "Clothing", shop: "Shop", specials: "Specials", test: "Test" }[category];
+  const product = prod ? catalogue.products.find((p) => p.id === prod) : null;
+  if (product) {
+    return (
+      <>
+        <div className="top">
+          <div>
+            <button className="back" onClick={() => props.setProd(null)}>
+              ‹ Terug naar {catName}
+            </button>
+            <h1 style={{ marginTop: 16 }}>{product.name}</h1>
+            <p className="note">
+              {product.subtitle ? `${product.subtitle} · ` : ""}
+              {eur(Math.min(...product.variants.map((v) => v.priceCents)))}
+            </p>
+          </div>
+        </div>
+        <p className="note">Kies een {allSizes(product) ? "maat" : "variant"}. Grijs is op: tik erop om dat te melden.</p>
+        <div className="sizes">
+          {product.variants.map((v) => {
+            const n = availableStock(v);
+            return (
+              <button key={v.itemId} className={`size ${n <= 0 ? "off" : ""}`} onClick={() => (n <= 0 ? props.onSoldOut(product, v) : props.onChoose(product, v))}>
+                {v.size}
+                <small>{n <= 0 ? "op" : Number.isFinite(n) ? `${n} op voorraad` : "beschikbaar"}</small>
+                <small className="sku">{v.sku}</small>
+              </button>
+            );
+          })}
+        </div>
+      </>
+    );
+  }
+  const items = catalogue.products.filter((p) => p.category === category);
+  return (
+    <>
+      <div className="top">
+        <div>
+          <h1>{catName}</h1>
+          <p className="note">{category === "specials" ? "Alleen in de Alchemist-shop." : "Vaste prijzen, geen korting."}</p>
+        </div>
+        {category === "clothing" && (
+          <div className="topbtns">
+            {props.onScan && (
+              <button className="ghost" style={{ minHeight: 52 }} onClick={props.onScan}>
+                <ScanIcon /> Scan
+              </button>
+            )}
+            <button className="ghost codebtn" onClick={props.onCodeEntry}>
+              Code invoeren
+            </button>
+          </div>
+        )}
+      </div>
+      {!items.length && <Empty category={category} warnings={catalogue.warnings} />}
+      <div className="grid">
+        {items.map((p) => {
+          const inStock = productInStock(p);
+          const total = p.variants.reduce((a, v) => a + availableStock(v), 0);
+          const min = Math.min(...p.variants.map((v) => v.priceCents));
+          const have = p.variants.filter((v) => availableStock(v) > 0).length;
+          const stockLabel = !inStock
+            ? "· op"
+            : p.sized
+              ? `· ${have} van ${p.variants.length} ${allSizes(p) ? "maten" : "kleuren"}`
+              : Number.isFinite(total)
+                ? `· ${total} op voorraad`
+                : "";
+          return (
+            <button
+              key={p.id}
+              className={`tile ${inStock ? "" : "off"}`}
+              // A sold-out single item stays tappable: it opens the "report sold out" question.
+              onClick={() => (!inStock && !p.sized ? props.onSoldOut(p, p.variants[0]) : props.onChoose(p))}
+            >
+              <Swatch p={p} />
+              <span>
+                <b>{p.name}</b>
+                {p.subtitle && (
+                  <>
+                    <br />
+                    <span className="sub">{p.subtitle}</span>
+                  </>
+                )}
+              </span>
+              <span className="price">
+                {eur(min)} <span className="sub">{stockLabel}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function problemText(p: QuoteProblem): string {
+  switch (p.reason) {
+    case "price_changed":
+      return `prijs is nu ${eur(p.priceCents)}`;
+    case "out_of_stock":
+      return "is op";
+    case "insufficient_stock":
+      return `nog maar ${p.available} op voorraad`;
+    case "not_found":
+      return "bestaat niet meer in Quinbook";
+    case "not_allowed":
+      return "alleen voor het testaccount";
+    case "invalid_qty":
+      return "ongeldig aantal";
+    case "booking_not_found":
+      return "boeking niet meer gevonden";
+    case "players_over_max":
+      return `meer dan het maximum${p.max ? ` (${p.max})` : ""} spelers`;
+    case "players_no_payment":
+      return "geen bijbetaling: bevestig de wijziging in Players, niet via de winkelwagen";
+    case "players_below_card_minimum":
+      return `${eur(p.priceCents)} is te laag voor de pin: gebruik Vrij bedrag of reken bij de balie af`;
+    case "players_unavailable":
+      return p.message ? `prijs niet beschikbaar (${p.message})` : "prijs niet beschikbaar";
+    case "free_invalid":
+      return p.field === "note" ? "notitie ontbreekt" : p.field === "vat" ? "ongeldig btw-tarief" : "ongeldig bedrag";
+    case "players_no_price":
+      return "geen prijs voor dit aantal spelers in Quinbook";
+  }
+}
+
+function CartView(props: {
+  cart: CartLine[];
+  setCart: (c: CartLine[]) => void;
+  total: number;
+  hasVoucher: boolean;
+  problems: Quote | null;
+  onApply: (q: Quote) => void;
+  onCheckout: () => void;
+  checking: boolean;
+  goVouchers: () => void;
+}) {
+  const { cart, setCart, problems } = props;
+  if (!cart.length)
+    return (
+      <>
+        <div className="top">
+          <h1>Winkelwagen</h1>
+        </div>
+        <div className="panel">
+          <p>Nog niets gekozen.</p>
+          <button className="ghost" onClick={props.goVouchers}>
+            Naar vouchers
+          </button>
+        </div>
+      </>
+    );
+  const label = (key: string) => cart.find((l) => l.key === key)?.label ?? key;
+  return (
+    <>
+      <div className="top">
+        <h1>Winkelwagen</h1>
+        <button className="rm" onClick={() => setCart([])}>
+          Alles leegmaken
+        </button>
+      </div>
+      {problems && (
+        <div className="panel warn" role="alert" style={{ marginBottom: 16 }}>
+          <b>Even checken: Quinbook zegt iets anders</b>
+          <ul>
+            {problems.problems.map((p, i) => (
+              <li key={i}>
+                {label(p.key)}: {problemText(p)}
+              </li>
+            ))}
+            {problems.errors.includes("below_card_minimum") && <li>Totaal is onder € 1,00: SumUp weigert dat.</li>}
+          </ul>
+          <button className="go" onClick={() => props.onApply(problems)}>
+            Winkelwagen bijwerken
+          </button>
+        </div>
+      )}
+      <div className="panel">
+        {cart.map((l, i) => (
+          <div className="line" key={l.key}>
+            <div>
+              <b>{l.label}</b>
+              <br />
+              <span className="note">{l.detail}</span>
+            </div>
+            {l.kind === "players" || l.kind === "free" ? (
+              <span />
+            ) : (
+            <div className="qty">
+              <button className="qb" aria-label="Minder" onClick={() => setCart(l.qty <= 1 ? cart.filter((_, j) => j !== i) : cart.map((x, j) => (j === i ? { ...x, qty: x.qty - 1 } : x)))}>
+                −
+              </button>
+              <b>{l.qty}</b>
+              <button className="qb" aria-label="Meer" onClick={() => setCart(cart.map((x, j) => (j === i ? { ...x, qty: x.qty + 1 } : x)))}>
+                +
+              </button>
+            </div>
+            )}
+            <b className="lp">{eur(l.qty * l.priceCents)}</b>
+            <button className="rm" onClick={() => setCart(cart.filter((_, j) => j !== i))}>
+              Verwijder
+            </button>
+          </div>
+        ))}
+        <div className="tot">
+          <div>
+            <span className="note">Totaal</span>
+            <div className="amt">{eur(props.total)}</div>
+          </div>
+          <button className="go" onClick={props.onCheckout} disabled={props.checking}>
+            {props.checking ? "Controleren…" : props.hasVoucher ? "Gast kiezen" : "Afrekenen"}
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function GuestStep(props: {
+  stage: GuestStage;
+  setStage: (s: GuestStage) => void;
+  mode: "done" | "next" | "other" | null;
+  setMode: (m: "done" | "next" | "other" | null) => void;
+  room: string | null;
+  setRoom: (r: string | null) => void;
+  guests: GuestButton[] | null;
+  recipient: Recipient | null;
+  setRecipient: (r: Recipient | null) => void;
+  custom: string;
+  setCustom: (s: string) => void;
+  cart: CartLine[];
+  total: number;
+  onBack: () => void;
+  onPay: () => void;
+}) {
+  const { stage, mode, room, guests, recipient } = props;
+  const MODES = { done: ["Net klaar", "Speler die net uit een kamer komt"], next: ["Begint straks", "Speler die zo gaat spelen"], other: ["Ander e-mailadres", "Nieuw adres invoeren"] } as const;
+  const crumbs = [stage !== "mode" && mode ? MODES[mode][0] : "", room && (stage === "pick" || (stage === "confirm" && recipient?.type === "guest")) ? room : ""].filter(Boolean).join(" › ");
+
+  const pickMode = (m: "done" | "next" | "other") => {
+    props.setMode(m);
+    props.setRecipient(null);
+    props.setStage(m === "other" ? "other" : "room");
+  };
+  const back = () => {
+    const prev: Record<GuestStage, GuestStage | null> = { mode: null, room: "mode", other: "mode", pick: "room", confirm: recipient?.type === "guest" ? "pick" : "other" };
+    const b = prev[stage];
+    if (!b) props.onBack();
+    else props.setStage(b);
+  };
+
+  let body: React.ReactNode = null;
+  if (stage === "mode")
+    body = (
+      <div className="choices">
+        {(Object.keys(MODES) as (keyof typeof MODES)[]).map((k) => (
+          <button key={k} className="tile choice" onClick={() => pickMode(k)}>
+            <b>{MODES[k][0]}</b>
+            <span className="sub">{MODES[k][1]}</span>
+          </button>
+        ))}
+      </div>
+    );
+  if (stage === "room")
+    body = (
+      <>
+        <p className="note">Uit welke kamer?</p>
+        {guests === null && <p className="note">Gasten laden…</p>}
+        <div className="choices four">
+          {ROOMS.map((r) => {
+            const x = guests?.find((g) => g.room === r && g.when === mode);
+            return (
+              <button
+                key={r}
+                className="tile choice"
+                disabled={!x}
+                onClick={() => {
+                  props.setRoom(r);
+                  props.setStage("pick");
+                }}
+              >
+                <b>{r}</b>
+                <span className="sub">{x ? `${mode === "done" ? "Gestart" : "Begint"} ${hm(x.start)}` : "Geen boeking"}</span>
+              </button>
+            );
+          })}
+        </div>
+        {guests !== null && !guests.length && (
+          <p className="note">
+            Geen gastenlijst beschikbaar. Kies{" "}
+            <button className="linkbtn" onClick={() => pickMode("other")}>
+              ander e-mailadres
+            </button>
+            .
+          </p>
+        )}
+      </>
+    );
+  if (stage === "pick") {
+    const list = (guests ?? []).filter((g) => g.room === room && g.when === mode);
+    body = (
+      <>
+        <p className="note">Is dit de gast?</p>
+        {list.map((g) => (
+          <button
+            key={g.ref}
+            className="guest"
+            onClick={() => {
+              props.setRecipient({ type: "guest", guest: g });
+              props.setCustom("");
+              props.setStage("confirm");
+            }}
+          >
+            <span className="t">{hm(g.start)}</span>
+            <span>
+              <b>{g.shortName}</b>
+              <br />
+              <span className="e">{g.maskedEmail}</span>
+            </span>
+            <span className="tag">Kies</span>
+          </button>
+        ))}
+        <p className="note">
+          Niet de goede persoon? Kies{" "}
+          <button className="linkbtn" onClick={() => pickMode("other")}>
+            ander e-mailadres
+          </button>
+          .
+        </p>
+      </>
+    );
+  }
+  if (stage === "other") {
+    const valid = EMAIL_RE.test(props.custom);
+    body = (
+      <div className="panel" style={{ maxWidth: 560 }}>
+        <label htmlFor="custom" className="note">
+          E-mailadres van de gast
+        </label>
+        <input
+          type="email"
+          id="custom"
+          autoComplete="off"
+          inputMode="email"
+          value={props.custom}
+          placeholder="naam@voorbeeld.nl"
+          onChange={(e) => props.setCustom(e.target.value.trim())}
+        />
+        <div className="tot">
+          <span className="note">Laat de gast het zelf typen of controleren</span>
+          <button
+            className="go"
+            disabled={!valid}
+            onClick={() => {
+              props.setRecipient({ type: "email", email: props.custom });
+              props.setStage("confirm");
+            }}
+          >
+            Verder
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (stage === "confirm" && recipient) {
+    body = (
+      <div className="panel" style={{ maxWidth: 620 }}>
+        <span className="note">Voucher gaat naar</span>
+        <h2 style={{ margin: "6px 0" }}>{recipient.type === "guest" ? recipient.guest.shortName : "Nieuw adres"}</h2>
+        <p className="e" style={{ margin: "0 0 14px" }}>
+          {recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)}
+        </p>
+        {props.cart.map((l) => (
+          <div key={l.key} className="line two-col">
+            <span>
+              {l.qty} × {l.label}
+            </span>
+            <b>{eur(l.qty * l.priceCents)}</b>
+          </div>
+        ))}
+        <div className="tot">
+          <div>
+            <span className="note">Te betalen</span>
+            <div className="amt">{eur(props.total)}</div>
+          </div>
+          <button className="go" onClick={props.onPay}>
+            Afrekenen
+          </button>
+        </div>
+        <p className="note">Quinbook mailt de voucher naar dit adres.</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <div className="top">
+        <div>
+          <button className="back" onClick={back}>
+            ‹ Terug
+          </button>
+          <h1 style={{ marginTop: 16 }}>{stage === "confirm" ? "Klopt dit?" : "Wie krijgt de voucher?"}</h1>
+          {crumbs && <p className="note">{crumbs}</p>}
+        </div>
+      </div>
+      {body}
+    </>
+  );
+}
+
+function PayStep(props: { total: number; attempt: number; simulate: boolean; onPaid: () => void; onDeclined: () => void; onCancel: () => void }) {
+  const retry = props.attempt > 1;
+  return (
+    <div className="center">
+      <div>
+        <div className="solo">
+          <i>{eur(props.total)}</i>
+        </div>
+        {retry && (
+          <div className="retry">
+            Geweigerd. Poging {props.attempt} van {MAX_PAYMENT_ATTEMPTS}: het bedrag staat weer op de Solo.
+          </div>
+        )}
+        <h1>{retry ? "Probeer het nog een keer" : "Laat de gast pinnen"}</h1>
+        <p className="note">
+          {retry
+            ? "Tip: steek de pas in de chipsleuf en toets de pincode, of gebruik een andere pas of telefoon."
+            : "Bedrag staat op de SumUp Solo. Dit scherm springt vanzelf door."}
+        </p>
+        <p className="actions">
+          {props.simulate && (
+            <>
+              <button className="go" onClick={props.onPaid}>
+                Simuleer: betaald
+              </button>
+              <button className="ghost" onClick={props.onDeclined}>
+                Simuleer: geweigerd
+              </button>
+            </>
+          )}
+          <button className="ghost" onClick={props.onCancel}>
+            Annuleer
+          </button>
+        </p>
+        {props.simulate && <p className="note">Simulatie: betalen staat uit (ORDERS_ENABLED). Er gaat geen bedrag naar de Solo.</p>}
+      </div>
+    </div>
+  );
+}
+
+function FailStep({ onRetry, onBack }: { onRetry: () => void; onBack: () => void }) {
+  return (
+    <div className="center">
+      <div>
+        <h1 className="bad">{MAX_PAYMENT_ATTEMPTS} keer geweigerd</h1>
+        <p className="note">Er is niets afgeschreven, niets geboekt en geen voucher gemaakt. De winkelwagen staat er nog.</p>
+        <p className="note">Vraag om een andere pas of telefoon, of laat de gast later terugkomen.</p>
+        <p className="actions">
+          <button className="go" onClick={onRetry}>
+            Nieuwe ronde starten
+          </button>
+          <button className="ghost" onClick={onBack}>
+            Terug naar winkelwagen
+          </button>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function RepairStep({ onDone }: { onDone: () => void }) {
+  return (
+    <div className="center">
+      <div>
+        <h1 className="bad">Betaald, maar niet geboekt</h1>
+        <p className="note">De gast heeft betaald, maar Quinbook nam de bestelling niet aan. Niet opnieuw laten betalen.</p>
+        <p className="note">De verkoop staat gemarkeerd voor de manager, die hem handmatig afmaakt.</p>
+        <p className="actions">
+          <button className="go" onClick={onDone}>
+            Begrepen, uitloggen
+          </button>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean } | null; host: Host; onDone: () => void }) {
+  const vouchers = paid?.vouchers ?? [];
+  return (
+    <div className="center">
+      <div>
+        <div className="okmark">
+          <CheckIcon size={52} />
+        </div>
+        <h1>Betaald</h1>
+        {vouchers.length ? (
+          <>
+            <p className="note">Vouchercode{vouchers.length > 1 ? "s" : ""}, voor als de gast hem op een kaartje wil:</p>
+            <div className="codes">
+              {vouchers.map((v) => (
+                <div className="vcard" key={v.code}>
+                  <span className="code">{v.code}</span>
+                  <div className="vmeta">
+                    <span>
+                      <small>Waarde</small>
+                      <b>{eurShort(v.creditCents)}</b>
+                    </span>
+                    <span>
+                      <small>Geldig t/m</small>
+                      <b>{v.validUntil ? new Date(v.validUntil).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : validUntilLabel()}</b>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {paid?.recipient && <p className="note">Quinbook mailt de voucher naar {paid.recipient}</p>}
+          </>
+        ) : null}
+        {paid?.merch && <p className="note">Order geboekt in Quinbook, voorraad bijgewerkt.</p>}
+        {paid?.players && <p className="note">Aantal spelers in de boeking bijgewerkt.</p>}
+        {paid?.free && <p className="note">Vrij bedrag geboekt met je notitie.</p>}
+        <p className="note">Verkoop op naam van {host.name}.</p>
+        <p className="actions">
+          <button className="go" onClick={onDone}>
+            Klaar, uitloggen
+          </button>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Chat(props: { T: TT; open: boolean; setOpen: (o: boolean) => void; log: number[]; setLog: (l: number[]) => void }) {
+  const { T } = props;
+  const logRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [props.log]);
+  if (!props.open)
+    return (
+      <button className="chatfab" onClick={() => props.setOpen(true)}>
+        {T.questions}
+      </button>
+    );
+  return (
+    <>
+      <div className="chat">
+        <div className="log" ref={logRef}>
+          <div className="bub a">{T.chatHi}</div>
+          {props.log.map((i, k) => (
+            <div key={k} style={{ display: "contents" }}>
+              <div className="bub q">{T.faq[i][0]}</div>
+              <div className="bub a">{T.faq[i][1]}</div>
+            </div>
+          ))}
+        </div>
+        <div className="chips">
+          {T.faq.map((f, i) => (
+            <button key={i} onClick={() => props.setLog([...props.log, i])}>
+              {f[0]}
+            </button>
+          ))}
+        </div>
+        <div className="foot">{T.chatOther}</div>
+      </div>
+      <button className="chatfab" aria-label={T.close} onClick={() => props.setOpen(false)}>
+        ✕
+      </button>
+    </>
+  );
+}
+
+function PricesModal({ catalogue, T, onClose }: { catalogue: Catalogue; T: TT; onClose: () => void }) {
+  const rooms = ROOMS.map((r) => ({ room: r, rows: catalogue.roomPrices.filter((x) => x.room === r) }));
+  return (
+    <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="panel ptab">
+        <div className="phead">
+          <div>
+            <h2>{T.roomPricesTitle}</h2>
+            <p className="note" style={{ margin: "6px 0 0" }}>
+              {T.roomPricesSub}
+            </p>
+          </div>
+          <button className="ghost" style={{ minHeight: 44 }} onClick={onClose}>
+            {T.close}
+          </button>
+        </div>
+        <div className="tscroll">
+          <table>
+            <thead>
+              <tr>
+                <th>{T.room}</th>
+                <th>{T.players}</th>
+                <th>{T.weekdays}</th>
+                <th>{T.allDays}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rooms.flatMap(({ room, rows }) =>
+                (rows.length ? rows : [{ room, players: "–", weekdaysCents: null, allDaysCents: null }]).map((x, i) => (
+                  <tr key={`${room}-${x.players}`} className={i === 0 ? "first" : ""}>
+                    <td>{i === 0 ? room : ""}</td>
+                    <td>{x.players}</td>
+                    <td>{x.weekdaysCents !== null ? eurShort(x.weekdaysCents) : T.tba}</td>
+                    <td>{x.allDaysCents !== null ? eurShort(x.allDaysCents) : T.tba}</td>
+                  </tr>
+                )),
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SoldOutModal({ name, variant, onCancel, onReport }: { name: string; variant: string | null; onCancel: () => void; onReport: () => void }) {
+  const what = `${name}${variant ? ` ${variant}` : ""}`;
+  return (
+    <div className="modal">
+      <div className="panel">
+        <h2>
+          {name}
+          {variant ? ` · ${variant}` : ""} is op
+        </h2>
+        <p>
+          Wil je melden dat de voorraad van <b>{what}</b> op is? Dan wordt dat doorgegeven zodat er bijbesteld of aangevuld kan worden.
+        </p>
+        <div className="row">
+          <button className="ghost" onClick={onCancel}>
+            Annuleren
+          </button>
+          <button className="go" onClick={onReport}>
+            Ja, melden
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type PlayersStage = "mode" | "room" | "pick" | "other" | "add";
+
+// Players: add players to an existing booking. The price difference comes from the room price
+// table (Quinbook room voucher items). Bookings come from a MOCKED route for now (/api/bookings);
+// updating the booking in Quinbook is being researched by the quinbook stream.
+function PlayersView({
+  hostId,
+  location,
+  onAdd,
+  onFree,
+  onDone,
+}: {
+  hostId: string;
+  location: LocationId;
+  onAdd: (line: Omit<CartLine, "qty">) => void;
+  onFree: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [committing, setCommitting] = useState(false);
+  const [commitError, setCommitError] = useState<string | null>(null);
+  const [stage, setStage] = useState<PlayersStage>("mode");
+  const [mode, setMode] = useState<"done" | "next" | "other" | null>(null);
+  const [room, setRoom] = useState<string | null>(null);
+  const [list, setList] = useState<BookingInfo[] | null>(null);
+  const [booking, setBooking] = useState<BookingInfo | null>(null);
+  const [k, setK] = useState(1);
+  const [email, setEmail] = useState("");
+  const [miss, setMiss] = useState(false);
+  const [searching, setSearching] = useState(false);
+  // Price comes from the server (live: Quinbook cart calculate; demo: room price table).
+  const [pq, setPq] = useState<{ key: string; q: PlayersQuote } | null>(null);
+  const quoteKey = booking ? `${booking.ref}:${k}` : null;
+  useEffect(() => {
+    if (!booking || !quoteKey) return;
+    let live = true;
+    fetch("/api/players/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookingRef: booking.ref, add: k }) })
+      .then((r) => r.json())
+      .then((q: PlayersQuote) => live && setPq({ key: quoteKey, q }))
+      .catch(() => live && setPq({ key: quoteKey, q: { ok: false, reason: "unavailable", max: null, message: "geen verbinding" } }));
+    return () => {
+      live = false;
+    };
+  }, [booking, k, quoteKey]);
+
+  useEffect(() => {
+    fetch("/api/bookings", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setList(d.bookings ?? []))
+      .catch(() => setList([]));
+  }, []);
+
+  const MODES = { done: ["Net gespeeld", "Groep die net uit een kamer komt"], next: ["Moet nog beginnen", "Groep die zo gaat spelen"], other: ["Ander e-mailadres", "Zoek de boeking op e-mail"] } as const;
+  const choose = (b: BookingInfo) => {
+    setBooking(b);
+    setK(1);
+    setStage("add");
+  };
+  const back = () => {
+    const prev: Record<PlayersStage, PlayersStage> = { mode: "mode", room: "mode", other: "mode", pick: "room", add: mode === "other" ? "other" : "pick" };
+    const b = prev[stage];
+    if (b === "mode") setMode(null);
+    setStage(b);
+  };
+  async function find() {
+    setSearching(true);
+    try {
+      const r = await fetch(`/api/bookings?email=${encodeURIComponent(email)}`, { cache: "no-store" });
+      const b = r.ok ? ((await r.json()).booking as BookingInfo | null) : null;
+      if (!b) return setMiss(true);
+      choose(b);
+    } catch {
+      setMiss(true);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  let title = "Spelers toevoegen";
+  let body: React.ReactNode = null;
+  if (stage === "mode")
+    body = (
+      <>
+        <p className="note">Voeg spelers toe aan een bestaande boeking. De prijs komt uit Quinbook.</p>
+        <div className="choices">
+          {(Object.keys(MODES) as (keyof typeof MODES)[]).map((m) => (
+            <button
+              key={m}
+              className="tile choice"
+              onClick={() => {
+                setMode(m);
+                setMiss(false);
+                setStage(m === "other" ? "other" : "room");
+              }}
+            >
+              <b>{MODES[m][0]}</b>
+              <span className="sub">{MODES[m][1]}</span>
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  if (stage === "room") {
+    title = "Welke kamer?";
+    body = (
+      <>
+        {list === null && <p className="note">Boekingen laden…</p>}
+        <div className="choices four">
+          {ROOMS.map((r) => {
+            const x = list?.find((b) => b.room === r && b.when === mode);
+            return (
+              <button
+                key={r}
+                className="tile choice"
+                disabled={!x}
+                onClick={() => {
+                  setRoom(r);
+                  setStage("pick");
+                }}
+              >
+                <b>{r}</b>
+                <span className="sub">{x ? `${mode === "done" ? "Gestart" : "Begint"} ${hm(x.start)}` : "Geen boeking"}</span>
+              </button>
+            );
+          })}
+        </div>
+        {list !== null && !list.length && <p className="note">Geen boekingen beschikbaar. Zoek op e-mailadres.</p>}
+      </>
+    );
+  }
+  if (stage === "pick") {
+    title = "Welke boeking?";
+    body = (list ?? [])
+      .filter((b) => b.room === room && b.when === mode)
+      .map((b) => (
+        <button key={b.ref} className="guest" onClick={() => choose(b)}>
+          <span className="t">{hm(b.start)}</span>
+          <span>
+            <b>{b.shortName}</b> · {b.players} spelers
+            <br />
+            <span className="e">{b.maskedEmail}</span>
+          </span>
+          <span className="tag">Kies</span>
+        </button>
+      ));
+  }
+  if (stage === "other") {
+    title = "Boeking zoeken";
+    body = (
+      <div className="panel" style={{ maxWidth: 560 }}>
+        <label htmlFor="plmail" className="note">
+          E-mailadres van de boeker
+        </label>
+        <input
+          type="email"
+          id="plmail"
+          autoComplete="off"
+          inputMode="email"
+          value={email}
+          placeholder="naam@voorbeeld.nl"
+          onChange={(e) => {
+            setEmail(e.target.value.trim());
+            setMiss(false);
+          }}
+        />
+        <div className="tot">
+          <span className="note">{miss ? "Geen boeking van vandaag op dit adres." : "Zoekt in de boekingen van vandaag"}</span>
+          <button className="go" disabled={!EMAIL_RE.test(email) || searching} onClick={find}>
+            Zoek
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (stage === "add" && booking) {
+    title = "+ speler";
+    const q = pq?.key === quoteKey ? pq.q : null;
+    // Stepper capped by the room policy (Architect 2-6, Vault 4-7, Alchemist 4-6).
+    const max = resolveRoomBounds(booking.room)?.max ?? (q && q.max) ?? booking.players + k;
+    body = (
+      <div className="panel" style={{ maxWidth: 620 }}>
+        <span className="note">
+          {booking.room} · {hm(booking.start)} · {booking.shortName} ({booking.maskedEmail})
+        </span>
+        <div className="line two-col" style={{ marginTop: 14 }}>
+          <span>Nu: {booking.players} spelers</span>
+          <b>{q?.ok ? eur(q.currentCents) : "–"}</b>
+        </div>
+        <div className="line" style={{ gridTemplateColumns: "minmax(0,1fr) auto auto auto" }}>
+          <span>Erbij</span>
+          <button className="qb" aria-label="Minder" disabled={k <= 1} onClick={() => setK(k - 1)}>
+            −
+          </button>
+          <b style={{ fontSize: 24, minWidth: 28, textAlign: "center" }}>{k}</b>
+          <button className="qb" aria-label="Meer" disabled={booking.players + k >= max} onClick={() => setK(k + 1)}>
+            +
+          </button>
+        </div>
+        <div className="line two-col">
+          <span>Wordt: {booking.players + k} spelers</span>
+          <b>{q?.ok ? eur(q.newCents) : "–"}</b>
+        </div>
+        {!q ? (
+          <p className="note">Prijs ophalen…</p>
+        ) : q.ok && q.diffCents === 0 ? (
+          // EUR 0 (e.g. same price tier, or floored): no card payment, confirm the change directly.
+          <>
+            <div className="tot">
+              <div>
+                <span className="note">Bijbetalen</span>
+                <div className="amt">Geen bijbetaling</div>
+              </div>
+              <button
+                className="go"
+                disabled={committing}
+                onClick={async () => {
+                  setCommitting(true);
+                  setCommitError(null);
+                  try {
+                    const r = await fetch("/api/players/commit", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ hostId, location, bookingRef: booking.ref, add: k }),
+                    });
+                    const d = await r.json().catch(() => ({}));
+                    if (!r.ok || !d.ok) {
+                      setCommitError(d.error === "orders_disabled" || d.error === "DISABLED" ? "Wijzigen staat live nog uit." : "Wijzigen lukte niet. Probeer het opnieuw of meld het bij de balie.");
+                      return;
+                    }
+                    onDone(`Boeking aangepast: ${booking.players} → ${booking.players + k} spelers`);
+                    setStage("mode");
+                    setMode(null);
+                    setRoom(null);
+                    setBooking(null);
+                  } finally {
+                    setCommitting(false);
+                  }
+                }}
+              >
+                {committing ? "Bezig…" : "Bevestig wijziging"}
+              </button>
+            </div>
+            {commitError && <p className="note bad">{commitError}</p>}
+          </>
+        ) : q.ok && q.diffCents < 100 ? (
+          <p className="note bad">Bedrag te laag voor de pin ({eur(q.diffCents)}). Gebruik Vrij bedrag of reken bij de balie af.</p>
+        ) : q.ok ? (
+          <div className="tot">
+            <div>
+              <span className="note">Bijbetalen</span>
+              <div className="amt">{eur(q.diffCents)}</div>
+            </div>
+            <button
+              className="go"
+              onClick={() => {
+                onAdd({
+                  key: `players:${booking.ref}`,
+                  itemId: 0,
+                  players: { bookingRef: booking.ref, add: k },
+                  priceCents: q.diffCents,
+                  creditCents: null,
+                  kind: "players",
+                  label: `+${k} speler${k > 1 ? "s" : ""} · ${booking.room}`,
+                  detail: `${hm(booking.start)} · ${booking.shortName} (${booking.players} → ${booking.players + k})`,
+                });
+                setStage("mode");
+                setMode(null);
+                setRoom(null);
+                setBooking(null);
+              }}
+            >
+              In winkelwagen
+            </button>
+          </div>
+        ) : (
+          <p className="note">
+            {q.reason === "over_max"
+              ? "Maximaal aantal spelers voor deze kamer bereikt."
+              : q.reason === "multi_item"
+                ? "Deze boeking heeft meerdere kamers. Laat dit via de balie of Vrij bedrag lopen."
+                : q.reason === "unavailable"
+                  ? `Prijs niet beschikbaar${q.message ? `: ${q.message}` : ""}.`
+                  : `${booking.room} heeft geen prijs per speler in Quinbook.`}
+          </p>
+        )}
+        <p className="note">{q?.ok && q.diffCents === 0 ? "Quinbook past het aantal spelers in de boeking aan." : "Na betaling past Quinbook het aantal spelers in de boeking aan."}</p>
+      </div>
+    );
+  }
+  const crumbs = mode && stage !== "mode" ? `${MODES[mode][0]}${room && stage !== "room" && mode !== "other" ? ` › ${room}` : ""}` : "";
+  return (
+    <>
+      <div className="top">
+        <div>
+          {stage !== "mode" && (
+            <button className="back" onClick={back}>
+              ‹ Terug
+            </button>
+          )}
+          <h1 style={stage !== "mode" ? { marginTop: 16 } : undefined}>{title}</h1>
+          {crumbs && <p className="note">{crumbs}</p>}
+        </div>
+        {stage === "mode" && (
+          <button className="ghost codebtn" onClick={onFree}>
+            Vrij bedrag
+          </button>
+        )}
+      </div>
+      {body}
+    </>
+  );
+}
+
+// Typing the number printed on the care card (primary entry; scanning is an extra).
+function CodeEntryModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (sku: number) => boolean }) {
+  const [code, setCode] = useState("");
+  const [miss, setMiss] = useState(false);
+  const press = (k: string) => {
+    setMiss(false);
+    if (k === "del") return setCode((c) => c.slice(0, -1));
+    if (k === "ok") {
+      const n = Number(code);
+      if (n > 0 && onSubmit(n)) return onClose();
+      setMiss(true);
+      setCode("");
+      return;
+    }
+    setCode((c) => (c.length < 9 ? c + k : c));
+  };
+  useEffect(() => {
+    // A hardware keyboard works too (handy when testing on a laptop).
+    const onKey = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === "Backspace") press("del");
+      else if (e.key === "Enter") press("ok");
+      else if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  return (
+    <div className="modal" role="dialog" aria-label="Code van de care card">
+      <div className="panel codepanel">
+        <h2>Code van de care card</h2>
+        <p className={miss ? "bad" : ""}>{miss ? "Onbekende code. Controleer de kaart." : "Typ het nummer onder de QR-code."}</p>
+        <div className="codedisplay" aria-live="polite">
+          {code || <span className="ph">______</span>}
+        </div>
+        <div className="keypad">
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"].map((k) =>
+            k === "del" ? (
+              <button key={k} className="ghost" aria-label="Wissen" onClick={() => press(k)}>
+                ⌫
+              </button>
+            ) : k === "ok" ? (
+              <button key={k} className="go" disabled={!code} onClick={() => press(k)}>
+                OK
+              </button>
+            ) : (
+              <button key={k} className="ghost digit" onClick={() => press(k)}>
+                {k}
+              </button>
+            ),
+          )}
+        </div>
+        <button className="ghost" style={{ width: "100%" }} onClick={onClose}>
+          Annuleren
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Escape hatch for exceptions (e.g. a booking on another day): amount in cents on a keypad,
+// VAT 9% or 21%, mandatory note. Booked on Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%"
+// with the line price via manualAdjustment; the note goes in internalInfo with the host. No commission.
+function FreeAmountModal({ onClose, onAdd }: { onClose: () => void; onAdd: (amountCents: number, vat: 9 | 21, note: string) => void }) {
+  const [digits, setDigits] = useState("");
+  const [vat, setVat] = useState<9 | 21>(9);
+  const [note, setNote] = useState("");
+  const cents = Number(digits || "0");
+  const ok = cents >= 100 && note.trim().length >= 3;
+  const press = (k: string) => {
+    if (k === "del") return setDigits((d) => d.slice(0, -1));
+    setDigits((d) => (d + k).replace(/^0+/, "").slice(0, 6));
+  };
+  return (
+    <div className="modal" role="dialog" aria-label="Vrij bedrag">
+      <div className="panel codepanel" style={{ maxWidth: 520 }}>
+        <h2>Vrij bedrag</h2>
+        <p>Voor uitzonderingen, bijvoorbeeld een boeking op een andere dag. Altijd met notitie.</p>
+        <div className="codedisplay">{eur(cents)}</div>
+        <div className="keypad">
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "00"].map((k) => (
+            <button key={k} className="ghost digit" aria-label={k === "del" ? "Wissen" : undefined} onClick={() => press(k)}>
+              {k === "del" ? "⌫" : k}
+            </button>
+          ))}
+        </div>
+        <div className="row" style={{ marginBottom: 12 }}>
+          {([9, 21] as const).map((r) => (
+            <button key={r} className={vat === r ? "go" : "ghost"} style={{ minHeight: 52 }} onClick={() => setVat(r)}>
+              {r}% btw
+            </button>
+          ))}
+        </div>
+        <input type="text" id="fnote" autoComplete="off" placeholder="Notitie (verplicht): waarvoor en voor wie" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+        <p className="note" style={{ margin: "8px 0 0" }}>
+          {vat === 9 ? "9%: kamers, spelers, boeken." : "21%: kleding, games, mok."} Minimaal € 1,00. Geen commissie.
+        </p>
+        <div className="row" style={{ marginTop: 14 }}>
+          <button className="ghost" onClick={onClose}>
+            Annuleren
+          </button>
+          <button className="go" disabled={!ok} onClick={() => onAdd(cents, vat, note.trim())}>
+            In winkelwagen
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

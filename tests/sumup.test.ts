@@ -1,24 +1,20 @@
-// Unit tests for lib/sumup against a fake SumUp API (no network, no money).
-// Run: npm run test:sumup   (compiles to .build/sumup, then node --test)
+// Unit tests for src/lib/sumup against a fake SumUp API (no network, no money). Run: npm test
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-
-const require = createRequire(import.meta.url);
-const m = require("../../../.build/sumup/index.js");
-const { SumUpClient, PaymentService, InMemoryPaymentStore, ReaderAdmin, toMinorUnits, assertChargeable, buildReturnUrl } = m;
+import { SumUpClient, PaymentService, InMemoryPaymentStore, ReaderAdmin, toMinorUnits, assertChargeable, buildReturnUrl } from "@/lib/sumup";
 
 const MERCHANT = "MTEST123";
 const READER = "rdr_TEST";
 const SECRET = "x".repeat(40);
 
 /** Fake SumUp: scripted outcome per created checkout. */
-function fakeSumUp(script) {
-  const st = { script: [...script], checkouts: [], tx: new Map(), calls: [], terminated: 0, settings: { enabled: false } };
+function fakeSumUp(script: string[]) {
+  const st: any = { script: [...script], checkouts: [] as any[], tx: new Map<string, any>(), calls: [] as any[], terminated: 0, settings: { enabled: false } };
   let n = 0;
-  const json = (status, body) => new Response(body === undefined ? "" : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  const fetch = async (url, init = {}) => {
+  const json = (status: number, body?: unknown) => new Response(body === undefined ? "" : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const fetch = (async (url: string, init: any = {}) => {
     const u = new URL(url);
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(init.body) : undefined;
@@ -30,7 +26,7 @@ function fakeSumUp(script) {
       if (next === "offline") return json(422, { errors: { type: "READER_OFFLINE", detail: "The device is offline." } });
       if (next === "badkey") return json(400, { errors: { type: "INVALID_AFFILIATE_KEY", detail: "Invalid affiliate key." } });
       n++;
-      const co = { checkout_id: `co-${n}`, client_transaction_id: `ctid-${n}`, body, status: "pending" };
+      const co: any = { checkout_id: `co-${n}`, client_transaction_id: `ctid-${n}`, body, status: "pending" };
       st.checkouts.push(co);
       const amount = (next === "mismatch" ? body.total_amount.value + 1 : body.total_amount.value) / 100;
       const base = { id: `tx-${n}`, transaction_code: `TCODE${n}`, amount, currency: "EUR", client_transaction_id: co.client_transaction_id, foreign_transaction_id: body.affiliate?.foreign_transaction_id };
@@ -41,7 +37,7 @@ function fakeSumUp(script) {
       return json(201, { data: { checkout_id: co.checkout_id, client_transaction_id: co.client_transaction_id } });
     }
     if (method === "GET" && p.includes(`/readers/${READER}/checkout/`)) {
-      const co = st.checkouts.find((c) => p.endsWith(c.checkout_id));
+      const co = st.checkouts.find((c: any) => p.endsWith(c.checkout_id));
       return co ? json(200, { data: { checkout_id: co.checkout_id, client_transaction_id: co.client_transaction_id, status: co.status } }) : json(404, { errors: { detail: "Not Found" } });
     }
     if (method === "POST" && p.endsWith(`/readers/${READER}/terminate`)) {
@@ -62,24 +58,24 @@ function fakeSumUp(script) {
     }
     if (method === "DELETE" && p.endsWith(`/readers/${READER}`)) { st.deleted = true; return json(200, {}); }
     return json(404, { errors: { detail: `fake: no route ${method} ${p}` } });
-  };
-  st.createCalls = () => st.calls.filter((c) => c.method === "POST" && c.path.endsWith("/checkout"));
+  }) as unknown as typeof globalThis.fetch;
+  st.createCalls = () => st.calls.filter((c: any) => c.method === "POST" && c.path.endsWith("/checkout"));
   return { fetch, st };
 }
 
-function setup(script, cfg = {}) {
+function setup(script: string[], cfg: any = {}) {
   const { fetch, st } = fakeSumUp(script);
   let now = Date.parse("2026-12-08T12:00:00Z");
-  const clock = { tick: (ms) => (now += ms) };
+  const clock = { tick: (ms: number) => (now += ms) };
   const client = new SumUpClient({ merchantCode: MERCHANT, fetch });
   const store = new InMemoryPaymentStore();
-  const logs = [];
+  const logs: any[] = [];
   const svc = new PaymentService({
     client, store,
     affiliate: { appId: "nl.sherlocked.test", key: "AFFILIATE-SECRET" },
     maxAmountMinor: 100,
     now: () => new Date(now),
-    log: (e, d) => logs.push({ e, d }),
+    log: (e: string, d: any) => logs.push({ e, d }),
     ...cfg,
   });
   return { svc, st, store, clock, logs, client };
@@ -93,8 +89,8 @@ test("amount helpers: decimal parsing and guards", () => {
   assert.equal(toMinorUnits("1,5"), 150);
   assert.equal(toMinorUnits(212.5), 21250);
   assert.throws(() => toMinorUnits("1.234"), /Invalid amount/);
-  assert.throws(() => assertChargeable(85, 100000), (e) => e.code === "BELOW_MINIMUM");
-  assert.throws(() => assertChargeable(101, 100), (e) => e.code === "ABOVE_MAXIMUM");
+  assert.throws(() => assertChargeable(85, 100000), (e: any) => e.code === "BELOW_MINIMUM");
+  assert.throws(() => assertChargeable(101, 100), (e: any) => e.code === "ABOVE_MAXIMUM");
   assert.doesNotThrow(() => assertChargeable(100, 100));
 });
 
@@ -113,12 +109,12 @@ test("success on first attempt; checkout body carries host/sale tags; fulfilment
   const v2 = await svc.advance(v1.id);
   assert.equal(v2.status, "paid");
   assert.equal(v2.transactionCode, "TCODE1");
-  const c1 = await svc.claimFulfilment(v1.id);
+  const c1 = (await svc.claimFulfilment(v1.id))!;
   assert.equal(c1.transactionCode, "TCODE1");
   assert.equal(c1.hostId, "host-7");
   assert.equal(await svc.claimFulfilment(v1.id), null, "second claim must fail");
   await svc.markFulfilled(v1.id, c1.claimToken, "QB-11895121");
-  await assert.rejects(svc.markFulfilled(v1.id, "wrong", "x"), (e) => e.code === "BAD_CLAIM");
+  await assert.rejects(svc.markFulfilled(v1.id, "wrong", "x"), (e: any) => e.code === "BAD_CLAIM");
 });
 
 test("decline, decline, success -> paid on attempt 3 with unique foreign ids", async () => {
@@ -131,7 +127,7 @@ test("decline, decline, success -> paid on attempt 3 with unique foreign ids", a
   assert.equal(r2.attempt, 3);
   const r3 = await svc.advance(v.id);
   assert.equal(r3.status, "paid");
-  const ids = st.createCalls().map((c) => c.body.affiliate.foreign_transaction_id);
+  const ids = st.createCalls().map((c: any) => c.body.affiliate.foreign_transaction_id);
   assert.equal(new Set(ids).size, 3);
 });
 
@@ -158,7 +154,7 @@ test("paid sale cannot be charged again", async () => {
   const { svc } = setup(["success"]);
   const v = await svc.startPayment(sale());
   await svc.advance(v.id);
-  await assert.rejects(svc.startPayment(sale()), (e) => e.code === "ALREADY_PAID");
+  await assert.rejects(svc.startPayment(sale()), (e: any) => e.code === "ALREADY_PAID");
 });
 
 test("host cancel terminates the reader and does not retry", async () => {
@@ -211,7 +207,7 @@ test("no result: terminate after timeout, then unknown; next payment for the sal
   const end = await svc.advance(v.id);
   assert.equal(end.status, "unknown");
   assert.equal(end.messageCode, "CHECK_READER");
-  await assert.rejects(svc.startPayment(sale()), (e) => e.code === "UNRESOLVED_PREVIOUS_PAYMENT");
+  await assert.rejects(svc.startPayment(sale()), (e: any) => e.code === "UNRESOLVED_PREVIOUS_PAYMENT");
   const again = await svc.startPayment({ ...sale(), overrideUnknown: true });
   assert.notEqual(again.id, v.id);
 });
@@ -239,7 +235,7 @@ test("webhook: token, merchant check, and API verification over the body", async
   const v = await svc.startPayment(sale());
   const rurl = st.createCalls()[0].body.return_url;
   assert.ok(rurl.startsWith(base + "?"));
-  const ev = (status, ctid = "ctid-1", merchant = MERCHANT) =>
+  const ev = (status: string, ctid = "ctid-1", merchant = MERCHANT) =>
     JSON.stringify({ id: "e1", event_type: "solo.transaction.updated", timestamp: "2026-12-08T12:00:05Z", payload: { client_transaction_id: ctid, merchant_code: merchant, status } });
 
   assert.equal((await svc.handleWebhook(base + "?s=x&a=1&t=deadbeef", ev("successful"))).httpStatus, 401);
@@ -266,7 +262,7 @@ test("secrets: affiliate key only in the checkout body, never in logs; no Author
   const { svc, st, logs } = setup(["success"]);
   await svc.startPayment(sale());
   assert.ok(!JSON.stringify(logs).includes("AFFILIATE-SECRET"));
-  assert.ok(st.calls.every((c) => c.auth === undefined));
+  assert.ok(st.calls.every((c: any) => c.auth === undefined));
 });
 
 test("buildReturnUrl refuses http and short secrets", async () => {
@@ -282,7 +278,7 @@ test("ReaderAdmin: passcode validation, menu lock, unpair unlocks before delete"
   assert.equal(await admin.isMenuLocked(READER), true);
   const r = await admin.unpairReader(READER);
   assert.equal(r.menuUnlocked, true);
-  const order = st.calls.filter((c) => c.method === "PATCH" || c.method === "DELETE").map((c) => c.method + (c.body?.menu_lock?.enabled === false ? ":unlock" : ""));
+  const order = st.calls.filter((c: any) => c.method === "PATCH" || c.method === "DELETE").map((c: any) => c.method + (c.body?.menu_lock?.enabled === false ? ":unlock" : ""));
   assert.deepEqual(order, ["PATCH", "PATCH:unlock", "DELETE"]);
   await assert.rejects(admin.pairReader("abc", "x"), /8-9/);
 });

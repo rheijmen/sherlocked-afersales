@@ -1,0 +1,40 @@
+import "server-only";
+import type { LocationId } from "@/config/app";
+
+// Server-only environment. Nothing here may be imported by a client component:
+// `server-only` makes the build fail if that happens.
+
+export type DataMode = "demo" | "live";
+
+function flag(name: string): boolean {
+  return /^(1|true|on|yes)$/i.test(process.env[name] ?? "");
+}
+
+export function serverEnv() {
+  const hasQuinbook = !!(process.env.QUINBOOK_CLIENT_ID && process.env.QUINBOOK_CLIENT_SECRET);
+  const requested = (process.env.DATA_MODE ?? "").toLowerCase();
+  // Demo unless live is asked for explicitly AND credentials exist.
+  const dataMode: DataMode = requested === "live" && hasQuinbook ? "live" : "demo";
+  return {
+    dataMode,
+    hasQuinbook,
+    // Production host (3 servers). api3.quinbook.com is Quinbook's dev host on the same database;
+    // use it only to test against their dev on purpose (booking portal quinbook skill, 2026-08-29).
+    quinbookBaseUrl: (process.env.QUINBOOK_BASE_URL || "https://api.quinbook.com").replace(/\/$/, ""),
+    /**
+     * Feature flag for the order route (Quinbook cart -> checkout -> payment "sumup").
+     * OFF by default. Turning it on creates live orders: needs Rik's OK.
+     */
+    ordersEnabled: flag("ORDERS_ENABLED"),
+    /** QR scanning of care cards: an extra after launch (Rik, 2026-12-08). Off by default; code entry is primary. */
+    scanEnabled: flag("QR_SCAN_ENABLED"),
+    defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
+  };
+}
+
+export function quinbookCredentials() {
+  const id = process.env.QUINBOOK_CLIENT_ID;
+  const secret = process.env.QUINBOOK_CLIENT_SECRET;
+  if (!id || !secret) throw new Error("Quinbook credentials missing (QUINBOOK_CLIENT_ID / QUINBOOK_CLIENT_SECRET)");
+  return { id, secret };
+}

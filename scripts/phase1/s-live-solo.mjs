@@ -1,4 +1,4 @@
-// Live test of lib/sumup against the real Solo. Only with Rik present and his OK.
+// Live test of src/lib/sumup against the real Solo. Only with Rik present and his OK.
 // Amount is fixed at EUR 1.00 (the module's cap). Polling only (no webhook).
 // The API key is injected by the proxy; affiliate app id/key come from env.
 //
@@ -8,7 +8,7 @@
 //        pay: EUR 1.00 on the Solo, polls advance() every 2 s and prints every state change.
 //        --cancel-after N: host cancel N s after the card prompt (tests terminate; no charge).
 //   node scripts/phase1/s-live-solo.mjs unpair --reader <id> --execute
-// Build first: npm run test:sumup (compiles lib/sumup to .build/sumup).
+// Build first: npx tsc -p scripts/phase1/tsconfig.sumup.json (compiles src/lib/sumup to .build/sumup).
 
 import { createRequire } from "node:module";
 import { appendFileSync, mkdirSync } from "node:fs";
