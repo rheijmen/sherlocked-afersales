@@ -31,6 +31,10 @@ Price column for players (orchestrator, 2026-12-08, after the quinbook stream's 
 
 Open: host commission on players (none in the app today).
 
+## Room order, 2026-12-08
+
+Rik's fixed room order, used everywhere (guest and booking room pickers, Players, room prices modal, voucher terms and FAQ, demo data): The Architect, The Vault, The Alchemist, Brain Fog. It is the `ROOMS` list in `src/config/app.ts`; Quinbook's order is not used.
+
 ## Category rename, 2026-12-08
 
 Rik renamed "Home" to "Shop". App category id `shop`, label Shop, mapped to Quinbook categories "Shop" / "Beurs app - Shop". Rail: Vouchers, Players, Clothing, Shop (Specials and Test only for the test account, Specials also at the Alchemist). Earlier rows below that say "Home" describe the state at the time.

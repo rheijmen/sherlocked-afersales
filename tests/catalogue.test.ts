@@ -103,9 +103,10 @@ describe("buildRoomPrices", () => {
       v("15% The Vault | 5 players | Weekdays", 177, 13),
       v("The Architect | 2 players | All Days", 159, 14),
     ]);
+    // Fixed room order (Rik, 2026-12-08): The Architect before The Vault.
     expect(rows).toEqual([
-      { room: "The Vault", players: "5", weekdaysCents: 21000, allDaysCents: 21900 },
       { room: "The Architect", players: "2", weekdaysCents: null, allDaysCents: 15900 },
+      { room: "The Vault", players: "5", weekdaysCents: 21000, allDaysCents: 21900 },
     ]);
   });
 });

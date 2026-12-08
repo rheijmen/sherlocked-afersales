@@ -72,15 +72,15 @@ export function demoStock(): QuinbookStockResponse {
     item({ name: "Mug<BR>Sherlocked mug", price: 15, cat: [CAT.shop], totalStock: 0 }),
     item({ name: "Alchemist Candle<BR>Demo special", price: 24.5, cat: [CAT.specials], totalStock: 6 }),
     voucher(1, 1, "TEST-VOUCHER", [CAT.test]),
-    ...roomPrice("The Vault", 4, 199, 209),
-    ...roomPrice("The Vault", 5, 209, 219),
-    ...roomPrice("The Vault", 6, 219, 229),
-    ...roomPrice("The Vault", 7, 239, 249),
     ...roomPrice("The Architect", 2, 149, 159),
     ...roomPrice("The Architect", 3, 149, 159),
     ...roomPrice("The Architect", 4, 159, 169),
     ...roomPrice("The Architect", 5, 169, 179),
     ...roomPrice("The Architect", 6, 179, 189),
+    ...roomPrice("The Vault", 4, 199, 209),
+    ...roomPrice("The Vault", 5, 209, 219),
+    ...roomPrice("The Vault", 6, 219, 229),
+    ...roomPrice("The Vault", 7, 239, 249),
     ...roomPrice("The Alchemist", 3, 229, 239),
     ...roomPrice("The Alchemist", 4, 229, 239),
     ...roomPrice("The Alchemist", 5, 239, 249),
@@ -103,11 +103,11 @@ export type DemoGuest = { name: string; email: string; room: string; startOffset
 
 // Fake guests (bookers) for the recipient and Players pickers in demo mode. No real guest data in the UI.
 export const DEMO_GUESTS: DemoGuest[] = [
-  { name: "Sanne Vermeulen", email: "sanne.vermeulen@example.com", room: "The Vault", startOffsetMin: -75, when: "done", players: 4, skuName: "Weekdays" },
   { name: "Tom Willems", email: "t.willems@example.com", room: "The Architect", startOffsetMin: -60, when: "done", players: 3, skuName: "Weekdays" },
+  { name: "Sanne Vermeulen", email: "sanne.vermeulen@example.com", room: "The Vault", startOffsetMin: -75, when: "done", players: 4, skuName: "Weekdays" },
   { name: "Julia Schneider", email: "julia.schneider@example.com", room: "The Alchemist", startOffsetMin: -90, when: "done", players: 5, skuName: "Weekends" },
   { name: "Mark de Boer", email: "markdeboer@example.com", room: "Brain Fog", startOffsetMin: -45, when: "done", players: 4, skuName: "Weekdays" },
-  { name: "Priya Nair", email: "priya.nair@example.com", room: "The Vault", startOffsetMin: 30, when: "next", players: 6, skuName: "Weekdays" },
   { name: "Lucas Martin", email: "lucas.martin@example.com", room: "The Architect", startOffsetMin: 45, when: "next", players: 2, skuName: "Weekdays" },
+  { name: "Priya Nair", email: "priya.nair@example.com", room: "The Vault", startOffsetMin: 30, when: "next", players: 6, skuName: "Weekdays" },
   { name: "Emma Laurent", email: "emma.laurent@example.com", room: "The Alchemist", startOffsetMin: 15, when: "next", players: 4, skuName: "Weekdays" },
 ];

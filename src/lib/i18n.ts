@@ -21,7 +21,7 @@ const nl = {
   termsTitle: (credit: string) => `Jouw voucher: ${credit} tegoed`,
   terms: [
     (credit: string, years: number) => `Deze voucher is <b>${credit}</b> waard en is <b>${years} jaar</b> geldig.`,
-    () => `Te gebruiken als je online boekt voor <b>The Vault, The Architect, The Alchemist of Brain Fog</b>. Het bedrag gaat van je boeking af.`,
+    () => `Te gebruiken als je online boekt voor <b>The Architect, The Vault, The Alchemist of Brain Fog</b>. Het bedrag gaat van je boeking af.`,
     () => `Geen restitutie, niet in te wisselen voor geld, en <b>één keer</b> te gebruiken: een restant vervalt.`,
   ],
   clear: "Duidelijk",
@@ -31,7 +31,7 @@ const nl = {
   chatHi: "Hoi! Tik op een vraag:",
   chatOther: "Andere vraag? Vraag het gerust aan de host.",
   faq: [
-    ["Waar kan ik hem gebruiken?", "Voor The Vault, The Architect, The Alchemist en Brain Fog. Niet voor games of merch."],
+    ["Waar kan ik hem gebruiken?", "Voor The Architect, The Vault, The Alchemist en Brain Fog. Niet voor games of merch."],
     ["Hoe gebruik ik hem?", "Je krijgt de voucher per e-mail. Vul de code in als je online boekt; het tegoed gaat van het totaal af."],
     ["Wat als mijn boeking minder kost?", "Dan vervalt het restant, want de voucher is één keer te gebruiken. Kies dus een bedrag dat past bij je groep."],
     ["Wat als mijn boeking meer kost?", "Dan betaal je het verschil gewoon bij het boeken."],
@@ -58,7 +58,7 @@ const en: typeof nl = {
   termsTitle: (credit) => `Your voucher: ${credit} credit`,
   terms: [
     (credit, years) => `This voucher is worth <b>${credit}</b> and is valid for <b>${years} years</b>.`,
-    () => `Use it when you book online for <b>The Vault, The Architect, The Alchemist or Brain Fog</b>. The amount comes off your booking.`,
+    () => `Use it when you book online for <b>The Architect, The Vault, The Alchemist or Brain Fog</b>. The amount comes off your booking.`,
     () => `Non-refundable, not exchangeable for cash, and valid for <b>one use</b>: any remaining credit expires.`,
   ],
   clear: "Got it",
@@ -68,7 +68,7 @@ const en: typeof nl = {
   chatHi: "Hi! Tap a question:",
   chatOther: "Something else? Just ask the host.",
   faq: [
-    ["Where can I use it?", "For The Vault, The Architect, The Alchemist and Brain Fog. Not for games or merch."],
+    ["Where can I use it?", "For The Architect, The Vault, The Alchemist and Brain Fog. Not for games or merch."],
     ["How do I use it?", "You get the voucher by email. Enter the code when you book online; the credit comes off the total."],
     ["What if my booking costs less?", "The rest expires, as the voucher is single use. So pick an amount that fits your group."],
     ["What if my booking costs more?", "You simply pay the difference when you book."],

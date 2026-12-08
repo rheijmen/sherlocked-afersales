@@ -74,7 +74,8 @@ export function visibleCategories(host: Host | null, location: LocationId): AppC
 }
 
 /** Rooms the voucher is valid for; also the rooms in the guest picker. */
-export const ROOMS = ["The Vault", "The Architect", "The Alchemist", "Brain Fog"] as const;
+// Fixed display order (Rik, 2026-12-08), used in every room picker and the room prices modal. Not Quinbook's order.
+export const ROOMS = ["The Architect", "The Vault", "The Alchemist", "Brain Fog"] as const;
 
 /** Payment retries on the reader after a decline, before the sale is dropped. */
 export const MAX_PAYMENT_ATTEMPTS = 3;
