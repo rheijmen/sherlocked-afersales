@@ -1,10 +1,10 @@
 // Service worker for the Beurs Shop host app.
 // - App shell and Next.js static assets: cached, so the till starts even on a bad connection.
 // - /api/catalogue: network first, cached copy as fallback (the tablet also keeps it in localStorage).
-// - Product images (cdn.quinbook.com) and fonts: cache first, they rarely change.
+// - Product images (cdn.quinbook.com), fonts and the QR decoder (/zxing/*.wasm): cache first.
 // - Every other /api/* call (quote, sales): network only. A sale never runs on cached data.
 
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `shell-${VERSION}`;
 const STATIC = `static-${VERSION}`;
 const IMAGES = `images-${VERSION}`;
@@ -16,7 +16,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"]))
+      .then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/zxing/zxing_reader.wasm"]))
       .then(() => self.skipWaiting()),
   );
 });
@@ -73,6 +73,8 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.origin === self.location.origin) {
     if (url.pathname.startsWith("/_next/static/")) return event.respondWith(cacheFirst(request, STATIC));
+    // QR decoder (ZXing wasm): precached at install, so scanning works without a connection.
+    if (url.pathname.startsWith("/zxing/")) return event.respondWith(cacheFirst(request, SHELL));
     if (url.pathname === "/api/catalogue") return event.respondWith(networkFirst(request, DATA));
     return; // other API calls and files: straight to the network
   }

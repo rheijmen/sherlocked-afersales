@@ -14,14 +14,19 @@ import {
   type LocationId,
 } from "@/config/app";
 import type { Catalogue, Product, Variant } from "@/lib/catalogue/types";
-import { availableStock, productInStock } from "@/lib/catalogue/types";
+import { availableStock, findVariantBySku, productInStock } from "@/lib/catalogue/types";
+import { parseScanCode } from "@/lib/scan";
+import dynamic from "next/dynamic";
 import { isSize } from "@/lib/catalogue/build";
 import { eur, eurShort, maskEmail } from "@/lib/format";
 import { TEXT, type Lang } from "@/lib/i18n";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { quotePlayers, type BookingInfo } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
-import { CartIcon, CategoryIcon, CheckIcon, KeysIcon } from "./icons";
+import { CartIcon, CategoryIcon, CheckIcon, KeysIcon, ScanIcon } from "./icons";
+
+// Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
+const Scanner = dynamic(() => import("./Scanner"), { ssr: false });
 
 // The host till. One screen at a time, big tap targets, Sherlocked yellow, never green.
 // Flow and look follow docs/prototype/host-app.html.
@@ -104,6 +109,8 @@ export default function HostApp() {
   const [quoteProblems, setQuoteProblems] = useState<{ quote: Quote } | null>(null);
   const [checking, setChecking] = useState(false);
   const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
 
   // guest picker
   const [gs, setGs] = useState<GuestStage>("mode");
@@ -196,6 +203,32 @@ export default function HostApp() {
     });
     setProd(null);
   }
+
+  // A scanned care card: look up the exact item (size) by Quinbook iSku in the cached catalogue.
+  const onScan = useCallback(
+    (text: string) => {
+      setScanning(false);
+      const sku = parseScanCode(text);
+      const found = sku !== null && catalogue ? findVariantBySku(catalogue, sku) : null;
+      const allowed = found && cats.some((c) => c.id === found.product.category);
+      if (!found || !allowed) {
+        setScanError(
+          sku === null
+            ? "Dit is geen Sherlocked-kaartje. Tik het artikel aan."
+            : `Onbekend artikel (code ${sku}). Staat het in Quinbook in een app-categorie? Vernieuw anders de catalogus, of tik het artikel aan.`,
+        );
+        return;
+      }
+      const { product, variant } = found;
+      if (product.kind === "voucher") return chooseVoucher(product);
+      if (availableStock(variant) <= 0) return setSoldOut({ product, variant });
+      setView(product.category);
+      setProd(null);
+      chooseMerch(product, variant);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [catalogue, cats, cart, agreed],
+  );
 
   // Re-check price and stock on the server right before payment.
   async function checkout() {
@@ -455,6 +488,16 @@ export default function HostApp() {
             </button>
           ))}
           <button
+            className="scanbtn"
+            onClick={() => {
+              setScanError(null);
+              setScanning(true);
+            }}
+          >
+            <ScanIcon />
+            Scan kaartje
+          </button>
+          <button
             className={`cartbtn ${cartCount ? "has" : ""}`}
             onClick={() => {
               setView("cart");
@@ -476,6 +519,29 @@ export default function HostApp() {
       </div>
       {showChat && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
+      {scanning && <Scanner onCode={onScan} onClose={() => setScanning(false)} />}
+      {scanError && (
+        <div className="modal">
+          <div className="panel">
+            <h2>Niet gevonden</h2>
+            <p>{scanError}</p>
+            <div className="row">
+              <button className="ghost" onClick={() => setScanError(null)}>
+                Sluiten
+              </button>
+              <button
+                className="go"
+                onClick={() => {
+                  setScanError(null);
+                  setScanning(true);
+                }}
+              >
+                Opnieuw scannen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {soldOut && (
         <SoldOutModal
           name={soldOut.product.name}
@@ -739,6 +805,7 @@ function ProductsView(props: {
               <button key={v.itemId} className={`size ${n <= 0 ? "off" : ""}`} onClick={() => (n <= 0 ? props.onSoldOut(product, v) : props.onChoose(product, v))}>
                 {v.size}
                 <small>{n <= 0 ? "op" : Number.isFinite(n) ? `${n} op voorraad` : "beschikbaar"}</small>
+                <small className="sku">code {v.sku}</small>
               </button>
             );
           })}

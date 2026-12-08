@@ -134,3 +134,36 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
 .lp{white-space:nowrap}
 .toast{z-index:6}
 @media(max-width:700px){.vgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* scanner */
+.scanpanel{max-width:640px!important;width:100%}
+.scanview{position:relative;margin-top:14px;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:4/3}
+.scanview video{width:100%;height:100%;object-fit:cover;display:block}
+.scanframe{position:absolute;inset:18% 26%;border:3px solid var(--gold);border-radius:16px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
+.scanmsg{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--ink)}
+.scanbtn{display:flex;align-items:center;gap:10px;min-height:56px;padding:0 14px;border-radius:12px;background:var(--panel);border:1px solid var(--gold);color:var(--gold2);font-weight:800;text-align:left}
+.scanbtn svg{width:22px;height:22px;flex:none}
+.sku{display:block;font-size:11px;font-weight:600;color:var(--mut);margin-top:2px;font-variant-numeric:tabular-nums}
+/* print view (care cards) */
+.printpage{height:100%;overflow:auto;padding:24px clamp(16px,3vw,36px)}
+.printui{max-width:900px}
+.printlist .line{grid-template-columns:minmax(0,1fr) auto auto auto}
+.qtyin{width:64px;min-height:44px;text-align:center;font:inherit;font-weight:800;background:#111215;color:var(--ink);border:1px solid var(--line);border-radius:10px}
+.sheets{display:flex;flex-direction:column;gap:24px;margin-top:16px}
+.sheet{width:210mm;height:297mm;background:#fff;padding:10mm 20mm;display:grid;grid-template-columns:repeat(2,85mm);grid-auto-rows:55mm;align-content:start;justify-content:center;gap:0;box-sizing:border-box}
+.card{border:0.3mm dashed #bbb;display:grid;grid-template-columns:minmax(0,1fr) 34mm;gap:3mm;padding:4mm;color:#111;font-family:Manrope,system-ui,sans-serif;box-sizing:border-box;overflow:hidden}
+.card-l{display:flex;flex-direction:column;min-width:0}
+.card-size{font-family:Cinzel,Georgia,serif;font-size:22mm;line-height:1;font-weight:700;white-space:nowrap}
+.card-size.long{font-size:10mm;line-height:1.1;white-space:normal}
+.card-name{font-size:3.2mm;line-height:1.25;margin-top:auto;overflow-wrap:anywhere}
+.card-brand{font-family:Cinzel,Georgia,serif;font-size:2.6mm;letter-spacing:.12em;color:#8a6a1f;margin-top:1.5mm}
+.card-qr{align-self:center}
+.card-qr svg{width:34mm;height:34mm;display:block}
+@media print{
+  @page{size:A4;margin:0}
+  html,body{background:#fff!important;height:auto;overflow:visible}
+  .noprint{display:none!important}
+  .printpage{padding:0;overflow:visible;height:auto}
+  .sheets{gap:0;margin:0}
+  .sheet{break-after:page}
+  .sheet:last-child{break-after:auto}
+}

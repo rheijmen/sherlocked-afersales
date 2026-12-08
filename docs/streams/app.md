@@ -31,6 +31,52 @@ Price column for players (orchestrator, 2026-12-08, after the quinbook stream's 
 
 Open: host commission on players (none in the app today).
 
+## Spike 2026-12-08: QR scanning on iPad, scan button, care card print view
+
+Context (orchestrator): the tablets are iPads (Safari or the home-screen PWA). Shop items are packed in cellophane with a care card: size large, the Quinbook item name (`Sweater Red with gold | M`) and a QR code with the Quinbook iSku.
+
+### Library choice: `barcode-detector` (ponyfill on ZXing C++ WebAssembly)
+
+| Option | Finding | Evidence | Verdict |
+|---|---|---|---|
+| Native `BarcodeDetector` | iOS Safari: not supported / "disabled by default" (behind the Shape Detection flag since 17); a WebKit bug says the flag stopped working after 17.6 | [caniuse BarcodeDetector](https://caniuse.com/mdn-api_barcodedetector), [WebKit bug 281848](https://bugs.webkit.org/show_bug.cgi?id=281848) | Cannot rely on it on iPads |
+| `barcode-detector` 3.2.5 (MIT, published 2026-11-24) + `zxing-wasm` 3.1.8 | Same API as the web standard, ZXing C++ as WebAssembly; `prepareZXingModule({ overrides: { locateFile } })` lets us serve the `.wasm` ourselves (CSP, offline) | Context7 `/sec-ant/barcode-detector` README; npm metadata | **Chosen.** One code path on every device, small JS, decoder ~0.95 MB wasm loaded only when Scan is tapped, served from `/zxing/` and precached by the service worker |
+| `html5-qrcode` 2.3.9 (Apache-2.0) | Full scanner UI, README lists iOS Safari as supported; but its own UI and DOM handling fit React less well, and the bundle is larger | Context7 `/mebjas/html5-qrcode` README "Supported platforms" | Fallback option if ZXing-WASM disappoints on a real iPad |
+
+The decoder `.wasm` is copied from `node_modules` into `public/zxing/` by `scripts/copy-zxing-wasm.mjs` before `dev` and `build` (gitignored, so it always matches the installed version). QR codes for the print view are generated with `qrcode` 1.5.4 (MIT; Context7 `/soldair/node-qrcode`).
+
+### Camera on iPad: what is known, what is not
+
+- `getUserMedia` needs a secure context: HTTPS (a Vercel preview qualifies) or localhost. Over plain http on the LAN it is unavailable; the scanner says so.
+- Home-screen (standalone) web apps: `getUserMedia` was broken in standalone mode and fixed in iOS 13.4 per [WebKit bug 185448](https://bugs.webkit.org/show_bug.cgi?id=185448) (community confirmation in the bug thread, not Apple release notes). A later report ([WebKit bug 215884](https://bugs.webkit.org/show_bug.cgi?id=215884)) says standalone apps lost the camera permission on every URL hash change; the app uses no hash routing.
+- iOS needs `playsinline` and `muted` on the video element for inline camera video: both are set.
+- **Not verified here:** WebKit itself. This environment only has Chromium; installing WebKit for Playwright is not allowed. So iPad support rests on the documentation above. **Rik's real-device test is the proof**, steps below.
+
+### What was tested (Chromium, production build, fake camera)
+
+| Test | Result |
+|---|---|
+| Scan the QR of Premium Sweater M (fake camera from a generated QR video) | Exact item added: cart "1 × · € 65,00", Clothing shown; `/zxing/zxing_reader.wasm` served by the app (200, `application/wasm`); no console errors |
+| Scan a sold-out item (Hat Black) | Existing report modal "Hat · Black is op" |
+| Scan an unknown iSku (123) | "Onbekend artikel (code 123) … vernieuw de catalogus, of tik het artikel aan" with Opnieuw scannen |
+| Scan a foreign QR (a URL) | "Dit is geen Sherlocked-kaartje. Tik het artikel aan." |
+| Print view -> PDF -> crop one card -> fake camera -> scan | Cart: "Premium Sweater · M". The printed card round-trips |
+| Print view | 6 cards on one A4 page (85 × 55 mm, 10 per sheet), size large, name, QR, SHERLOCKED |
+| Service worker | Shell cache now holds the decoder (offline scanning) |
+| Unit tests | 36 passing (QR payload parse, iSku lookup, earlier suites) |
+
+### What is built
+
+- **Scan kaartje** button in the rail (always visible). Scan -> iSku lookup in the cached catalogue -> exact size into the cart; sold out -> report modal; unknown or not in a visible category -> clear message. Tapping stays the fallback; the size picker shows "code <iSku>" so hosts can compare with the card.
+- **QR payload:** `sherlocked:sku:<iSku>`. The scanner also accepts a bare iSku or `sku:<n>`, so cards printed elsewhere still work. Tell the orchestrator if a bare iSku should be the printed form.
+- **`/print`**: choose items and quantities ("= voorraad" fills the stock count), preview, Printen (A4, browser print). Later an OS feature.
+
+### Real-device test for Rik (on a Vercel preview, needs HTTPS)
+
+1. Open the preview URL in Safari on the iPad, log in as Test Account, tap "Scan kaartje", allow the camera. Scan a card printed from `/print` through cellophane, in shop lighting.
+2. Add the app to the home screen, open it from there, repeat. Close and reopen the app: is the camera permission asked again?
+3. Note the iPadOS version and how long a scan takes. If it is slow or unreliable, try `html5-qrcode` next.
+
 ## What is built
 
 - **Server routes** (the only code that talks to Quinbook; `server-only` guards the build):
@@ -42,7 +88,7 @@ Open: host commission on players (none in the app today).
 - **Sale service** (`src/lib/order/service.ts`): re-check, log the sale with the host, payment on the reader with auto-retry up to 3 declines, only then the Quinbook order (cart, checkout, payment `"sumup"` with the SumUp transaction code), then read the voucher codes. Idempotent per checkout. Paid but booking failed becomes `needs_repair`, never charged twice.
 - **Quinbook client** (`src/lib/quinbook/client.ts`): OAuth client_credentials as in `scripts/phase0/lib.mjs`; `quinbookWrite` refuses every write while the flag is off.
 - **SumUp stub** (`src/lib/payment/sumup.ts`) implementing `PaymentProvider` (`startCheckout`, `getResult`, `cancel`), with the proven endpoints noted for the sumup stream.
-- **Screens** (`src/components/HostApp.tsx`): login by surname letter then name; left rail with Vouchers, Players, Clothing, Home (+ Specials, Test); sizes and colours as a second layer, sold-out report; cart; voucher terms once per cart; stepped recipient picker; pay screen with retry banner; fail, repair and paid screens; NL/EN toggle on guest screens; FAQ chat; room prices modal; Sherlocked yellow, never green.
+- **Screens** (`src/components/HostApp.tsx`): login by surname letter then name; left rail with Vouchers, Players, Clothing, Home (+ Specials, Test) and Scan kaartje; sizes and colours as a second layer with the iSku shown, sold-out report; cart; voucher terms once per cart; stepped recipient picker; pay screen with retry banner; fail, repair and paid screens; NL/EN toggle on guest screens; FAQ chat; room prices modal; Sherlocked yellow, never green.
 - **PWA**: `app/manifest.ts`, icons, `public/sw.js` (shell and static cache, product images cache-first, catalogue network-first, sales never cached). The tablet keeps the catalogue in localStorage and refreshes it daily or on tap ("vernieuwen" on the login screen).
 - **Config** (`src/config/app.ts`): host list (placeholder names), locations Beurs / Alchemist, category mapping. A tablet sets its location once with `?location=alchemist`.
 

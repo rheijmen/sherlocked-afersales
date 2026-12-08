@@ -61,3 +61,11 @@ export function findVariant(c: Catalogue, itemId: number): { product: Product; v
   }
   return null;
 }
+
+export function findVariantBySku(c: Catalogue, sku: number): { product: Product; variant: Variant } | null {
+  for (const product of c.products) {
+    const variant = product.variants.find((v) => v.sku === sku);
+    if (variant) return { product, variant };
+  }
+  return null;
+}
