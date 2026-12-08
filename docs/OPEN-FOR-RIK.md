@@ -6,15 +6,15 @@ Updated 2026-12-06 after both phase 0 streams. Detail: docs/PHASE0-SUMMARY.md an
 
 Items, categories and stock can only be made in the Quinbook backend (no API). The app reads them daily via `GET /v1/stock/en`.
 
-1. Categories: Vouchers, Players, Clothing, Home (Specials and Test exist for the test account only).
+1. Categories: Vouchers, Players, Clothing, Shop (Specials and Test exist for the test account only).
 2. Six voucher items, type Digital / Voucher, no image, tax "In Person Players" (9%), validity 36 months, category Vouchers. Value / price: 100/85.00, 125/106.25, 150/127.50, 200/170.00, 225/191.25, 250/212.50. Name e.g. `Beurs voucher 100`.
 3. Clothing, one item per size, name `<main article> | <size>`, tax "Products" (21%), category Clothing, stock per item. The app groups on the text before ` | `.
    - Sweater Red with gold, Sweater Red with black, Sweater Green with white, Sweater Blue with gold: EUR 55, XS S M L XL XXL (24 items).
    - Premium Sweater: EUR 65, XS to XXL (6 items).
    - T-shirt White, T-shirt Blue: EUR 29.95, XS to XXL (12 items). SumUp has White and Blue, Quinbook has Black and White: which is current?
    - Hat: EUR 25, `Hat | Blue`, `Hat | Black`.
-   - Tote bag: EUR 10, one item (Clothing or Home?).
-4. Home, tax "Products" (21%) unless noted: The Emerald Flame 89, The Medusa Report 54, The Vandermist Dossier 54, Mug 15, Mary's Dream Journal 12.50 at 9% (fix item 40290 or retire it).
+   - Tote bag: EUR 10, one item (Clothing or Shop?).
+4. Shop, tax "Products" (21%) unless noted: The Emerald Flame 89, The Medusa Report 54, The Vandermist Dossier 54, Mug 15, Mary's Dream Journal 12.50 at 9% (fix item 40290 or retire it).
 5. Hide the old size-less clothing items (visible offline and online off) once the per-size items exist.
 6. Players: SumUp sells "1 extra player" EUR 10 and "7th player Vault" EUR 20 as loose items. In the app the host picks the booking and the app charges the room price difference (same numbers). Whether the API can raise the player count on a booking is open (quinbook stream).
 
@@ -106,5 +106,5 @@ Status 2026-12-07: closed. Quinbook cannot restrict vouchers; Rik accepts the ta
 - Voucher PDF design (Rik, 2026-12-06: the Quinbook example template is not good enough). Quinbook's coupon template is plain HTML/CSS with placeholders: `[PUBLIC_DESCRIPTION]`, `[DISCOUNT]`, `[CODE]`, `[QRIMAGE]`, `[REC_COMPANYNAME]`, `[REC_FIRSTNAME]`, `[REC_LASTNAME]`, `[REC_ADDRESS]`, `[REC_ZIP]`, `[REC_CITY]`, `[VALIDTHRU]`, `[CREATED_AT]`, `[DATE]`, `[ORDER_ID]`, `[ORDER_AT]` (per item: tab "Coupon template"). Build a Sherlocked-branded template in English (and Dutch?), test how Quinbook's PDF renderer handles fonts, images and layout before polishing. Check first which template the current voucher items use. Must show the credit (value), not only the price: the Q4 test mail and PDF showed price 0.85 but not the value 1.00. Also review the confirmation mail text ("Thanks for your booking!") for voucher sales.
 - Clickable host-app prototype (flow only, fake data): `docs/prototype/host-app.html`, also published as a private artifact. To review with hosts: login by letter + name, voucher guest picker with masked emails, sizes as a second layer.
 - Create the six voucher items in Quinbook (decided 2026-12-08): values 100/125/150/200/225/250, gross prices 85.00/106.25/127.50/170.00/191.25/212.50, Digital / Voucher, 36 months, "In Person Players". Put them in one category (e.g. "Beurs app - Vouchers") so the app can read them by category; TEST-VOUCHER in a separate "Beurs app - Test" category.
-- Create the Quinbook categories Vouchers, Clothing, Home, Specials and Test, and assign the items (category assignment is not possible by API).
+- Create the Quinbook categories Vouchers, Players, Clothing, Shop, Specials and Test, and assign the items (category assignment is not possible by API).
 - Define the commission export and the link to host payments (Rik: "later we will define this better").

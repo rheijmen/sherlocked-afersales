@@ -140,7 +140,7 @@ const CATS=[
  {id:"vouchers",name:"Vouchers",icon:"M4 7h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"},
  {id:"spelers",name:"Players",icon:"M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M18 8v6M15 11h6"},
  {id:"kleding",name:"Clothing",icon:"M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8z"},
- {id:"games",name:"Home",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"},
+ {id:"games",name:"Shop",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"},
  {id:"specials",name:"Specials",icon:"M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",testOnly:1},
  {id:"test",name:"Test",icon:"M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",testOnly:1}];
 const VOUCHERS=[100,125,150,200,225,250].map(v=>({id:"v"+v,cat:"vouchers",credit:v,price:+(v*.85).toFixed(2)}));
@@ -261,7 +261,7 @@ function skuModal(){const v=S.sku,keys=["1","2","3","4","5","6","7","8","9","del
  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0">${keys.map(k=>k==="del"?`<button class="ghost" data-skukey="del">⌫</button>`:k==="ok"?`<button class="go" data-skukey="ok" ${v.length?"":"disabled"}>OK</button>`:`<button class="ghost" data-skukey="${k}" style="font-size:24px;font-weight:800">${k}</button>`).join("")}</div>
  <button class="ghost" data-skuclose style="width:100%">Annuleren</button></div></div>`}
 function specialsView(){return `<div class="top"><div><h1>Specials</h1><p class="note">Nog niet live. Straks alleen zichtbaar op de tablet in de Alchemist-shop (de tablet weet op welke locatie hij staat). Items komen uit de Quinbook-categorie "Specials".</p></div></div>
- <div class="panel" style="max-width:620px"><p style="margin:0">Hier komen de Alchemist-specials zodra ze in Quinbook staan. Zelfde werking als Clothing en Home: tegel, eventueel maat, winkelwagen.</p></div>`}
+ <div class="panel" style="max-width:620px"><p style="margin:0">Hier komen de Alchemist-specials zodra ze in Quinbook staan. Zelfde werking als Clothing en Shop: tegel, eventueel maat, winkelwagen.</p></div>`}
 function testView(){return `<div class="top"><div><h1>Test</h1><p class="note">Alleen zichtbaar voor het testaccount. Item uit de Quinbook-categorie "Beurs app - Test". Echte betaling van €1,00, daarna terugbetalen.</p></div></div>
  <div class="grid"><button class="tile vt" data-tv><span class="badge">TEST</span><span class="sub">TEST-VOUCHER · tegoed</span><span class="amt">€1,18</span><span class="price">Jij betaalt € 1,00</span></button></div>`}
 function swatch(p){return `<div class="sw" style="background:${p.col};color:${p.col==="#ece8df"?"#16171a":p.gold?"#d6a43a":"#f3efe6"}">SHERLOCKED</div>`}
