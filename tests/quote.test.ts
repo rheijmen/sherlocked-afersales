@@ -103,14 +103,18 @@ describe("quoteCart: vrij bedrag", () => {
 
 describe("quoteCart: live players quote", () => {
   const b = { ref: "qb-1-2", room: "The Vault", start: "", when: "done" as const, shortName: "x", maskedEmail: "x", players: 4, weekend: false };
-  it("uses Quinbook's calculate when given, instead of the price table", () => {
+  it("uses Quinbook's calculate when given; a EUR 0 delta goes to the no-payment path", () => {
     const q = quoteCart(cat, [{ type: "players", bookingRef: "qb-1-2", add: 1, priceCents: 0 }], host, { "qb-1-2": b }, {
       "qb-1-2:1": { ok: true, currentCents: 20000, newCents: 19000, diffCents: 0, max: 7 },
     });
-    // A zero delta (floored) prices the line at 0; on its own that is below the card minimum.
-    expect(q.problems).toEqual([]);
-    expect(q.lines[0].priceCents).toBe(0);
-    expect(q.errors).toEqual(["below_card_minimum"]);
+    // A zero delta (floored) never goes through the cart: it is committed via "Geen bijbetaling".
+    expect(q.problems).toEqual([{ key: "players:qb-1-2", reason: "players_no_payment" }]);
+  });
+  it("refuses EUR 0.01-0.99 (below the card minimum, no rounding up)", () => {
+    const q = quoteCart(cat, [{ type: "players", bookingRef: "qb-1-2", add: 1, priceCents: 50 }], host, { "qb-1-2": b }, {
+      "qb-1-2:1": { ok: true, currentCents: 20000, newCents: 20050, diffCents: 50, max: 7 },
+    });
+    expect(q.problems).toEqual([{ key: "players:qb-1-2", reason: "players_below_card_minimum", priceCents: 50 }]);
   });
   it("reports an unavailable live price", () => {
     const q = quoteCart(cat, [{ type: "players", bookingRef: "qb-1-2", add: 1, priceCents: 1000 }], host, { "qb-1-2": b }, {

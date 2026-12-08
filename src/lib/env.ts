@@ -18,7 +18,9 @@ export function serverEnv() {
   return {
     dataMode,
     hasQuinbook,
-    quinbookBaseUrl: (process.env.QUINBOOK_BASE_URL || "https://api3.quinbook.com").replace(/\/$/, ""),
+    // Production host (3 servers). api3.quinbook.com is Quinbook's dev host on the same database;
+    // use it only to test against their dev on purpose (booking portal quinbook skill, 2026-08-29).
+    quinbookBaseUrl: (process.env.QUINBOOK_BASE_URL || "https://api.quinbook.com").replace(/\/$/, ""),
     /**
      * Feature flag for the order route (Quinbook cart -> checkout -> payment "sumup").
      * OFF by default. Turning it on creates live orders: needs Rik's OK.

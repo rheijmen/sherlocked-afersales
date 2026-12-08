@@ -84,3 +84,22 @@ export async function calculateAddPlayers(input: { iOrder: number; iOrderItem?: 
     throw new PlayersError(`Quinbook price calculation failed: ${e instanceof Error ? e.message : String(e)}`, "QUINBOOK");
   }
 }
+
+/**
+ * Commit a players change that costs nothing (delta EUR 0 after the floor): no card payment,
+ * checkout-adopt of the parallel cart with host and reason in internalInfo.
+ *
+ * Intended call (booking portal reschedule.ts / modify flow, not run by this app yet):
+ *   POST /v2/order/cart/{iCart}/checkout { iOrder, silent: true, internalInfo }
+ *   -> Quinbook adopts the order (a successor order id may come back).
+ * REFUSED for now: adopting changes a live booking, and the quinbook stream's TEST run
+ * (Rik's OK pending) has to prove it first. The cart opened for the re-check is deleted.
+ */
+export async function commitPlayersNoPayment(input: { iOrder: number; iOrderItem?: number | null; add: number; hostId: string; location: string }): Promise<never> {
+  const d = await calculateAddPlayers({ iOrder: input.iOrder, iOrderItem: input.iOrderItem, add: input.add, keepCart: true });
+  if (d.iCart) await tryDeleteCart(d.iCart);
+  if (d.deltaCents !== 0) throw new PlayersError(`Not free: EUR ${(d.deltaCents / 100).toFixed(2)} to pay`, "INVALID_INPUT");
+  // internalInfo that the adopt will carry once enabled:
+  //   `host-app players +${input.add} (${d.currentQty} -> ${d.newQty}) host=${input.hostId} location=${input.location} reason=no extra payment (delta EUR 0)`
+  throw new PlayersError("Adding players without payment is not enabled until Rik OKs the TEST run (quinbook stream)", "DISABLED");
+}

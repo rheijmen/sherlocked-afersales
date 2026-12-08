@@ -457,7 +457,7 @@ export default function HostApp() {
   else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
   else if (view === "test") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={(p) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p))} category="test" />;
   else if (view === "players")
-    body = <PlayersView onAdd={(line) => add(line)} onFree={() => setFreeOpen(true)} />;
+    body = <PlayersView hostId={host.id} location={location} onAdd={(line) => add(line)} onFree={() => setFreeOpen(true)} onDone={flash} />;
   else
     body = (
       <ProductsView
@@ -923,6 +923,10 @@ function problemText(p: QuoteProblem): string {
       return "boeking niet meer gevonden";
     case "players_over_max":
       return `meer dan het maximum${p.max ? ` (${p.max})` : ""} spelers`;
+    case "players_no_payment":
+      return "geen bijbetaling: bevestig de wijziging in Players, niet via de winkelwagen";
+    case "players_below_card_minimum":
+      return `${eur(p.priceCents)} is te laag voor de pin: gebruik Vrij bedrag of reken bij de balie af`;
     case "players_unavailable":
       return p.message ? `prijs niet beschikbaar (${p.message})` : "prijs niet beschikbaar";
     case "free_invalid":
@@ -1453,7 +1457,21 @@ type PlayersStage = "mode" | "room" | "pick" | "other" | "add";
 // Players: add players to an existing booking. The price difference comes from the room price
 // table (Quinbook room voucher items). Bookings come from a MOCKED route for now (/api/bookings);
 // updating the booking in Quinbook is being researched by the quinbook stream.
-function PlayersView({ onAdd, onFree }: { onAdd: (line: Omit<CartLine, "qty">) => void; onFree: () => void }) {
+function PlayersView({
+  hostId,
+  location,
+  onAdd,
+  onFree,
+  onDone,
+}: {
+  hostId: string;
+  location: LocationId;
+  onAdd: (line: Omit<CartLine, "qty">) => void;
+  onFree: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [committing, setCommitting] = useState(false);
+  const [commitError, setCommitError] = useState<string | null>(null);
   const [stage, setStage] = useState<PlayersStage>("mode");
   const [mode, setMode] = useState<"done" | "next" | "other" | null>(null);
   const [room, setRoom] = useState<string | null>(null);
@@ -1637,6 +1655,48 @@ function PlayersView({ onAdd, onFree }: { onAdd: (line: Omit<CartLine, "qty">) =
         </div>
         {!q ? (
           <p className="note">Prijs ophalen…</p>
+        ) : q.ok && q.diffCents === 0 ? (
+          // EUR 0 (e.g. same price tier, or floored): no card payment, confirm the change directly.
+          <>
+            <div className="tot">
+              <div>
+                <span className="note">Bijbetalen</span>
+                <div className="amt">Geen bijbetaling</div>
+              </div>
+              <button
+                className="go"
+                disabled={committing}
+                onClick={async () => {
+                  setCommitting(true);
+                  setCommitError(null);
+                  try {
+                    const r = await fetch("/api/players/commit", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ hostId, location, bookingRef: booking.ref, add: k }),
+                    });
+                    const d = await r.json().catch(() => ({}));
+                    if (!r.ok || !d.ok) {
+                      setCommitError(d.error === "orders_disabled" || d.error === "DISABLED" ? "Wijzigen staat live nog uit." : "Wijzigen lukte niet. Probeer het opnieuw of meld het bij de balie.");
+                      return;
+                    }
+                    onDone(`Boeking aangepast: ${booking.players} → ${booking.players + k} spelers`);
+                    setStage("mode");
+                    setMode(null);
+                    setRoom(null);
+                    setBooking(null);
+                  } finally {
+                    setCommitting(false);
+                  }
+                }}
+              >
+                {committing ? "Bezig…" : "Bevestig wijziging"}
+              </button>
+            </div>
+            {commitError && <p className="note bad">{commitError}</p>}
+          </>
+        ) : q.ok && q.diffCents < 100 ? (
+          <p className="note bad">Bedrag te laag voor de pin ({eur(q.diffCents)}). Gebruik Vrij bedrag of reken bij de balie af.</p>
         ) : q.ok ? (
           <div className="tot">
             <div>
@@ -1676,7 +1736,7 @@ function PlayersView({ onAdd, onFree }: { onAdd: (line: Omit<CartLine, "qty">) =
                   : `${booking.room} heeft geen prijs per speler in Quinbook.`}
           </p>
         )}
-        <p className="note">Na betaling past Quinbook het aantal spelers in de boeking aan.</p>
+        <p className="note">{q?.ok && q.diffCents === 0 ? "Quinbook past het aantal spelers in de boeking aan." : "Na betaling past Quinbook het aantal spelers in de boeking aan."}</p>
       </div>
     );
   }

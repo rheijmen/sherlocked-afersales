@@ -45,7 +45,10 @@ Per Rik via the orchestrator. Logic mirrors the booking portal (SherlockedTeam/s
 
 For the OS stream (After Sales export): every sale line carries `kind` (`voucher`, `merch`, `players`, `free`); free-amount lines also carry `note` and `taxRate`. Commission only on `voucher`. Show `free` lines with their note so they can be checked.
 
-Open: a players change that costs EUR 0 (floored delta) cannot be paid on the card reader (SumUp minimum EUR 1.00) and is shown as below the minimum; how to commit such a change without payment is for the quinbook stream / Rik.
+Update (orchestrator, 2026-12-08):
+- **Delta EUR 0** (same price tier, or floored): no card reader. The Players screen shows "Geen bijbetaling" with "Bevestig wijziging" -> `POST /api/players/commit`. Demo: simulated (Playwright: Architect 2 -> 3 at EUR 149 both, toast "Boeking aangepast: 2 → 3 spelers", cart stays empty). Live: behind ORDERS_ENABLED and then still refused (`commitPlayersNoPayment`) until the TEST run proves checkout-adopt; host and reason ("no extra payment (delta EUR 0)") go in internalInfo. A EUR 0 players line can never enter the cart (`players_no_payment`).
+- **Delta EUR 0.01-0.99:** not rounded up to EUR 1.00. The tablet says "Bedrag te laag voor de pin, gebruik Vrij bedrag of reken bij de balie af"; the server refuses such a line (`players_below_card_minimum`). **Flag:** rare, and with card-only at the Beurs the "reken bij de balie af" route has no cash option: the host must use Vrij bedrag (EUR 1.00 minimum) or leave it.
+- **Quinbook host:** the app now defaults to `https://api.quinbook.com` (production, 3 servers); `api3.quinbook.com` is Quinbook's dev host on the same database (booking portal quinbook skill). This cloud environment's network still only allows api3 (api.quinbook.com: proxy 403), so live reads from here need `QUINBOOK_BASE_URL=https://api3.quinbook.com`, or Rik adds api.quinbook.com to the environment's allowed hosts. Vercel needs no change.
 
 ## Room order, 2026-12-08
 

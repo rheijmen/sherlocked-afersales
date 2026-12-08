@@ -39,6 +39,10 @@ export type QuoteProblem = { key: string } & (
   | { reason: "players_over_max"; max: number | null }
   | { reason: "players_no_price" }
   | { reason: "players_unavailable"; message?: string }
+  /** Delta EUR 0: no payment; commit through the "Geen bijbetaling" confirm instead of the cart. */
+  | { reason: "players_no_payment" }
+  /** Delta EUR 0.01-0.99: below SumUp's card minimum; rounding up is not allowed (Rik, 2026-12-08). */
+  | { reason: "players_below_card_minimum"; priceCents: number }
   | { reason: "free_invalid"; field: "amount" | "vat" | "note" }
 );
 
@@ -127,6 +131,14 @@ export function quoteCart(
         else if (q.reason === "invalid_add") problems.push({ key, reason: "invalid_qty" });
         else if (q.reason === "unavailable" || q.reason === "multi_item") problems.push({ key, reason: "players_unavailable", message: q.message });
         else problems.push({ key, reason: "players_no_price" });
+        continue;
+      }
+      if (q.diffCents === 0) {
+        problems.push({ key, reason: "players_no_payment" });
+        continue;
+      }
+      if (q.diffCents < MIN_CARD_AMOUNT_CENTS) {
+        problems.push({ key, reason: "players_below_card_minimum", priceCents: q.diffCents });
         continue;
       }
       if (q.diffCents !== l.priceCents) problems.push({ key, reason: "price_changed", priceCents: q.diffCents });
