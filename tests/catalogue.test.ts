@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCatalogue, buildRoomPrices, cleanName, splitVariant } from "@/lib/catalogue/build";
+import { buildCatalogue, buildRoomPrices, cleanName, splitVariant, stripAftersale } from "@/lib/catalogue/build";
 import { demoStock } from "@/lib/catalogue/demo";
 import type { QuinbookStockItem, QuinbookStockResponse } from "@/lib/quinbook/types";
 
@@ -118,5 +118,31 @@ describe("demo catalogue", () => {
     expect(v).toEqual([[100, 85], [125, 106.25], [150, 127.5], [200, 170], [225, 191.25], [250, 212.5]]);
     expect(c.warnings).toEqual([]);
     expect(c.roomPrices.length).toBeGreaterThan(10);
+  });
+});
+
+describe("Quinbook 'Aftersale' category prefix", () => {
+  it("is dropped when matching, other names stay intact", () => {
+    expect(stripAftersale("Aftersale Clothing")).toBe("clothing");
+    expect(stripAftersale("After Sales Vouchers")).toBe("vouchers");
+    expect(stripAftersale("Aftersale | Giftcards | Shop")).toBe("aftersale | giftcards | shop");
+  });
+  it("maps the live category names onto the app categories", () => {
+    const stock = {
+      categories: [
+        { iStockCategory: 5542, name: "Aftersale Clothing", sort: 0, visibleOffline: true },
+        { iStockCategory: 5545, name: "Aftersale Shop", sort: 0, visibleOffline: true },
+        { iStockCategory: 5539, name: "Aftersale Vouchers", sort: 0, visibleOffline: true },
+        { iStockCategory: 5548, name: "Aftersale Specials", sort: 0, visibleOffline: true },
+        { iStockCategory: 4599, name: "Aftersale | Giftcards | Shop", sort: 0, visibleOffline: true },
+      ],
+      items: [
+        { ...base, iStockItem: 1, iSku: 11, name: "Hat | Blue", price: 25, categoryIds: "5542", categorySorts: "5542:0" },
+        { ...base, iStockItem: 2, iSku: 12, name: "Old sweater", price: 55, categoryIds: "4599", categorySorts: "4599:0" },
+      ],
+    };
+    const c = buildCatalogue(stock, { source: "live" });
+    expect(c.products.map((p) => [p.category, p.name])).toEqual([["clothing", "Hat"]]);
+    expect(c.warnings.filter((w) => w.startsWith("App category"))).toEqual(['App category "Test": none of the Quinbook categories "Test", "Beurs app - Test" exist']);
   });
 });

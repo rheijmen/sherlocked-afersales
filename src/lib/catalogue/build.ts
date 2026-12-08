@@ -10,6 +10,11 @@ export const SIZE_ORDER = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL
 export const toCents = (eur: number | null | undefined): number => Math.round((eur ?? 0) * 100);
 
 /** Quinbook names carry markup ("Mary's Dream Journal<BR>special price"). */
+/** "Aftersale Clothing" / "After Sales Clothing" -> "clothing". Other names only lower-cased. */
+export function stripAftersale(name: string): string {
+  return name.trim().toLowerCase().replace(/^after\s*-?\s*sales?\s+(?=[a-z])/, "");
+}
+
 export function cleanName(raw: string): { name: string; subtitle: string | null } {
   const parts = raw
     .split(/<br\s*\/?>/i)
@@ -111,13 +116,19 @@ export function buildCatalogue(
 ): Catalogue {
   const categories = opts.categories ?? CATEGORIES;
   const warnings: string[] = [];
-  const byName = new Map(stock.categories.map((c) => [c.name.trim().toLowerCase(), c]));
+  // Quinbook names carry an "Aftersale" prefix ("Aftersale Clothing"; Rik, 2026-12-08) that the app
+  // drops: a category matches on its name with or without that prefix.
+  const byName = new Map<string, QuinbookStockResponse["categories"][number]>();
+  for (const c of stock.categories) {
+    byName.set(c.name.trim().toLowerCase(), c);
+    byName.set(stripAftersale(c.name), c);
+  }
   const products: Product[] = [];
   const seenItems = new Set<number>();
 
   for (const cat of categories) {
     if (cat.flow) continue; // flows (Players) have no items of their own
-    const qbCats = cat.quinbook.map((n) => byName.get(n.toLowerCase())).filter((c) => !!c);
+    const qbCats = [...new Set(cat.quinbook.map((n) => byName.get(n.toLowerCase())).filter((c) => !!c))];
     if (!qbCats.length) {
       warnings.push(`App category "${cat.name}": none of the Quinbook categories ${cat.quinbook.map((n) => `"${n}"`).join(", ")} exist`);
       continue;

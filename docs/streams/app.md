@@ -31,6 +31,12 @@ Price column for players (orchestrator, 2026-12-08, after the quinbook stream's 
 
 Open: host commission on players (none in the app today).
 
+## Quinbook category names, 2026-12-08
+
+Rik named the categories in Quinbook with an "Aftersale" prefix. Live read (`GET /v1/stock/en`, x-request-id `e4f8ce27e1f146ce9972f18ed46b89d9`): **Aftersale Vouchers** (5539, 0 items), **Aftersale Clothing** (5542, 2 items: Hat | Blue, Hat | Black), **Aftersale Shop** (5545, 0 items), **Aftersale Specials** (5548, 0 items). No Test category; no "Vrij bedrag 9%/21%" items yet. The old mixed category "Aftersale | Giftcards | Shop" (4599) still holds the size-less merch and room vouchers; the app ignores it.
+
+The app now drops the prefix when matching (`stripAftersale` in `src/lib/catalogue/build.ts`): "Clothing" matches "Aftersale Clothing". The app's live `/api/catalogue` shows Clothing > Hat with Blue/Black at EUR 25; remaining warnings: no Test category, no free-amount items. The Hat items have stock tracking off in Quinbook, so the app shows them as always available.
+
 ## Players price from Quinbook, and "Vrij bedrag", 2026-12-08
 
 Per Rik via the orchestrator. Logic mirrors the booking portal (SherlockedTeam/sherlocked-booking-portal: `src/lib/modify.ts`, `src/lib/room-policy.ts`, `.claude/skills/quinbook/SKILL.md`).

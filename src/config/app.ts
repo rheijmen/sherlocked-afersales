@@ -41,10 +41,9 @@ export type AppCategory = {
   id: AppCategoryId;
   name: string;
   /**
-   * Quinbook category names (case-insensitive) whose items show in this app category.
-   * The categories Vouchers/Clothing/Shop/Specials/Test do not exist in Quinbook yet
-   * (live read 2026-12-08: only "Aftersale | Giftcards | Shop", "General Gift Card", room
-   * categories, ...). Until Rik creates them, live mode shows these app categories empty.
+   * Quinbook category names (case-insensitive) whose items show in this app category. The
+   * "Aftersale " prefix used in Quinbook is ignored, so "Clothing" matches "Aftersale Clothing"
+   * (live read 2026-12-08: Aftersale Vouchers / Clothing / Shop / Specials exist; no Test category).
    */
   quinbook: string[];
   /** Only for test hosts, or (specials) at the Alchemist location. */
