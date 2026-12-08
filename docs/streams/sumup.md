@@ -98,3 +98,16 @@ Documented, not tested. Only what is new compared with the rows above:
 | Connectivity | Wi-Fi or mobile data; mobile data must be enabled by SumUp; Wi-Fi wins when both are on. Keep the Solo plugged in | Use the Beurs Wi-Fi; ask SumUp about mobile data only as a fallback |
 | Payment methods | Card only (`payment_type` omitted, `null` or `card`); anything else 422 | No cash or other methods through the reader. Fine: Rik decided card only (no cash), see DECISIONS.md |
 | Sales API access | OAuth scope `sales.read` plus `merchant.read`; `POST /v1.0/merchants/{code}/sales/search` (max 25 per page), 2 years of history; `User-Agent` required | Settles the open point in the OAuth section: a read-only OAuth token for reconciliation needs `sales.read`, not only `transactions.history`. Whether Cloud API payments appear as sales is not stated; check in the first test |
+
+## Physical Solo test, 2026-12-08 (Beurs, Rik present)
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Is the device at the desk a Solo? | Photos | First device was a SumUp Air (keypad, Bluetooth only, no Cloud API). Second device is a Solo in a cradle, paired to the POS tablet. | Rik's photos | Only the Solo works with option C. The Air has login credentials taped to its back: advised Rik to remove and change the password. |
+| Firmware | Solo: Settings > About | 3.3.44.1 | reader status `firmware_version` | Cloud API checkouts and menu lock (3.3.44.0+) both supported. |
+| API menu visible? | Connections menu while logged in | No API entry until logged out | SumUp docs: pairing only for logged-out readers | Must log out of the POS first (Settings > About > Log out). |
+| Pair via Cloud API | `POST /v0.1/merchants/M2VRHPQ5/readers` with the on-screen code (9 characters, not 8 as the docs say) | 201, reader `rdr_46DHGJ4V1V8YKTM7SE8W3C5P41`, status paired, ONLINE, Wi-Fi | s1a-pair-reader output | Pairing works. |
+| Checkout EUR 0.85 (e2e spike) | `e2e-voucher-spike.mjs sell`, attempt 1, Maestro contactless | 201 accepted; tx FAILED after ~15 s | tx code TAAA7XGERLQ, id f17f8aa0-1f40-4dd2-b7f1-0360fd658c37, entry_mode contactless, verification none | Chain works end to end (amount on reader, card read, status back by polling, Quinbook NOT booked on failure). Payment declined. Nothing charged. |
+| Checkout EUR 0.85, attempt 2 | Same, Mastercard contactless | FAILED within ~5 s | tx code TAAA7XGE349, id 33f32d6e-6ce6-4ece-aa03-82b1538fc330 | Two different cards declined at once, Solo shows "transaction declined". Most likely cause: SumUp minimum card amount EUR 1.00 (not yet proven). Next: retry with TEST-VOUCHER price EUR 1.00. |
+
+Product finding: a declined payment must be retried without the host re-entering anything. Rik (with Marcelo): put the amount back on the Solo automatically, up to 3 attempts, then a clear failure screen. Added to the prototype.
