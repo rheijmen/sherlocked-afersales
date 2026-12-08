@@ -25,3 +25,4 @@
 - 2026-12-08: The category "Home" is renamed "Shop" (home games, Dream Journal, mug). Clothing stays a separate category. Rail: Vouchers, Players, Clothing, Shop.
 - 2026-12-08: Room order everywhere in the app (pickers, room prices modal): The Architect, The Vault, The Alchemist, Brain Fog.
 - 2026-12-08: Escape hatch "Vrij bedrag": the host can charge a free amount (min EUR 1.00) with a mandatory note and a VAT choice (9% or 21%), for exceptions such as a booking on another day. No commission. Players booking search stays limited to today.
+- 2026-12-08: Price for extra players is set by Quinbook, as in the booking portal (SherlockedTeam/sherlocked-booking-portal, src/lib/modify.ts): to-cart, PATCH quantity, cart calculate; the guest pays new total minus paid. Not the "Extra Player fee" item (EUR 45). Room bounds from the portal policy (src/lib/room-policy.ts, Rik 2026-05-10): Architect 2-6, Vault 4-7, Alchemist 4-6.
