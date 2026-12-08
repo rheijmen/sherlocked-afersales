@@ -52,8 +52,9 @@ h2{font-size:clamp(22px,2.4vw,30px)}
 .sizes{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;margin-top:18px}
 .size{background:var(--tile);border:1px solid var(--line);border-radius:14px;min-height:96px;font-size:28px;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .size small{font-size:13px;font-weight:600;color:var(--mut)}
-.size[disabled]{opacity:.35;cursor:not-allowed}
-.size:not([disabled]):hover{border-color:var(--gold)}
+.size[disabled],.size.off{opacity:.35}
+.tile.off{opacity:.45}
+.size:not([disabled]):not(.off):hover{border-color:var(--gold)}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
 .line{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 .line:last-child{border-bottom:0}
@@ -137,37 +138,43 @@ const HOSTS=["Test Account","Anouk Bakker","Jesse Bos","Mila Brouwer","Daan de G
 const surname=n=>n.split(" ").filter(w=>!/^(de|van|der|den|het|ter)$/i.test(w)).slice(1).join(" ")||n;
 const CATS=[
  {id:"vouchers",name:"Vouchers",icon:"M4 7h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"},
+ {id:"spelers",name:"Players",icon:"M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M18 8v6M15 11h6"},
  {id:"kleding",name:"Clothing",icon:"M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8z"},
  {id:"games",name:"Home",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"},
  {id:"specials",name:"Specials",icon:"M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",testOnly:1},
  {id:"test",name:"Test",icon:"M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",testOnly:1}];
 const VOUCHERS=[100,125,150,200,225,250].map(v=>({id:"v"+v,cat:"vouchers",credit:v,price:+(v*.85).toFixed(2)}));
-const SZ=["S","M","L","XL"];
+const SZ=["XS","S","M","L","XL","XXL"];
+// Mirrors the SumUp POS catalogue (items export 2026-12-08). In Quinbook every size is its own item ("<main article> | <size>"); the app groups them back into one main article.
 const P=[
- {id:"swb",cat:"kleding",name:"Sweater Black",sub:"Gold embroidery, front",price:65,col:"#1d1d1f",gold:1,stock:[8,22,20,10]},
- {id:"swg",cat:"kleding",name:"Sweater Green",sub:"White print, front & back",price:55,col:"#2f5d46",stock:[1,3,2,1]},
- {id:"swr",cat:"kleding",name:"Sweater Red",sub:"Black print, front & back",price:55,col:"#9c2b2b",stock:[2,2,3,0]},
- {id:"swl",cat:"kleding",name:"Sweater Blue",sub:"Gold print, front & back",price:55,col:"#27406b",stock:[0,0,0,0]},
- {id:"tsb",cat:"kleding",name:"T-shirt Black",sub:"Gold embroidery",price:29.95,col:"#1d1d1f",gold:1,stock:[6,10,9,6]},
- {id:"tsw",cat:"kleding",name:"T-shirt White",sub:"Gold embroidery",price:29.95,col:"#ece8df",stock:[3,5,5,2]},
+ {id:"swrg",cat:"kleding",name:"Sweater Red with gold",sub:"Gold print",price:55,col:"#9c2b2b",gold:1,stock:[0,2,3,3,1,0]},
+ {id:"swrb",cat:"kleding",name:"Sweater Red with black",sub:"Black print",price:55,col:"#9c2b2b",stock:[1,2,2,3,0,0]},
+ {id:"swgw",cat:"kleding",name:"Sweater Green with white",sub:"White print",price:55,col:"#2f5d46",stock:[0,1,3,2,1,1]},
+ {id:"swbg",cat:"kleding",name:"Sweater Blue with gold",sub:"Gold print",price:55,col:"#27406b",gold:1,stock:[0,0,0,0,0,0]},
+ {id:"psw",cat:"kleding",name:"Premium Sweater",sub:"Gold embroidery",price:65,col:"#1d1d1f",gold:1,stock:[2,8,22,20,10,3]},
+ {id:"tsw",cat:"kleding",name:"T-shirt White",sub:"Gold print",price:29.95,col:"#ece8df",stock:[1,3,5,5,2,0]},
+ {id:"tsl",cat:"kleding",name:"T-shirt Blue",sub:"Gold print",price:29.95,col:"#27406b",gold:1,stock:[0,4,6,6,3,1]},
+ {id:"hat",cat:"kleding",name:"Hat",sub:"Embroidered cap",price:25,col:"#1d1d1f",gold:1,opts:["Blue","Black"],stock:[4,0]},
  {id:"tote",cat:"kleding",name:"Tote bag",sub:"Black with gold",price:10,col:"#1d1d1f",gold:1,stock:[50]},
  {id:"emf",cat:"games",name:"The Emerald Flame",sub:"Home mystery",price:89,col:"#1f5e4a",stock:[30]},
  {id:"med",cat:"games",name:"The Medusa Report",sub:"Home mystery",price:54,col:"#4b3a62",stock:[32]},
  {id:"van",cat:"games",name:"The Vandermist Dossier",sub:"Home mystery",price:54,col:"#5a4632",stock:[27]},
- {id:"drm",cat:"games",name:"Mary's Dream Journal",sub:"Boek",price:12.5,col:"#6b5a8a",stock:[14]}];
+ {id:"drm",cat:"games",name:"Mary's Dream Journal",sub:"Book",price:12.5,col:"#6b5a8a",stock:[14]},
+ {id:"mug",cat:"games",name:"Mug",sub:"Sherlocked mug",price:15,col:"#1d1d1f",gold:1,stock:[18]}];
+const opts=p=>p.opts||SZ;
 const pad2=n=>String(n).padStart(2,"0");
 const hm=d=>pad2(d.getHours())+":"+pad2(d.getMinutes());
 const now=new Date();
 const at=m=>{const d=new Date(now);d.setMinutes(Math.round((d.getMinutes()+m)/15)*15,0,0);return d};
 const ROOMS=["The Vault","The Architect","The Alchemist","Brain Fog"];
 const GUESTS=[
- {n:"Sanne Vermeulen",e:"sanne.vermeulen@gmail.com",room:"The Vault",start:at(-75),when:"done"},
- {n:"Tom Willems",e:"t.willems@outlook.com",room:"The Architect",start:at(-60),when:"done"},
- {n:"Julia Schneider",e:"julia.schneider@web.de",room:"The Alchemist",start:at(-90),when:"done"},
- {n:"Mark de Boer",e:"markdeboer@ziggo.nl",room:"Brain Fog",start:at(-45),when:"done"},
- {n:"Priya Nair",e:"priya.nair@company.com",room:"The Vault",start:at(30),when:"next"},
- {n:"Lucas Martin",e:"lucas.martin@gmail.com",room:"The Architect",start:at(45),when:"next"},
- {n:"Emma Laurent",e:"emma.laurent@orange.fr",room:"The Alchemist",start:at(15),when:"next"}];
+ {n:"Sanne Vermeulen",e:"sanne.vermeulen@gmail.com",room:"The Vault",start:at(-75),when:"done",p:4,wk:0},
+ {n:"Tom Willems",e:"t.willems@outlook.com",room:"The Architect",start:at(-60),when:"done",p:3,wk:0},
+ {n:"Julia Schneider",e:"julia.schneider@web.de",room:"The Alchemist",start:at(-90),when:"done",p:5,wk:0},
+ {n:"Mark de Boer",e:"markdeboer@ziggo.nl",room:"Brain Fog",start:at(-45),when:"done",p:4,wk:0},
+ {n:"Priya Nair",e:"priya.nair@company.com",room:"The Vault",start:at(30),when:"next",p:6,wk:0},
+ {n:"Lucas Martin",e:"lucas.martin@gmail.com",room:"The Architect",start:at(45),when:"next",p:2,wk:0},
+ {n:"Emma Laurent",e:"emma.laurent@orange.fr",room:"The Alchemist",start:at(15),when:"next",p:4,wk:0}];
 const short=n=>{const w=n.split(" ");return w[0]+" "+w[w.length-1][0]+"."};
 const mask=e=>{const[u,d]=e.split("@");return u.length<=4?u[0]+"***@"+d:u.slice(0,2)+"*".repeat(Math.max(3,u.length-4))+u.slice(-2)+"@"+d};
 const eur=n=>"€ "+n.toFixed(2).replace(".",",");
@@ -225,6 +232,26 @@ function chat(){
  if(!S.chat)return `<button class="chatfab" data-chat>${L.q}</button>`;
  return `<div class="chat"><div class="log" id="log"><div class="bub a">${L.hi}</div>${S.chatLog.map(i=>`<div class="bub q">${L.faq[i][0]}</div><div class="bub a">${L.faq[i][1]}</div>`).join("")}</div>
  <div class="chips">${L.faq.map((f,i)=>`<button data-faq="${i}">${f[0]}</button>`).join("")}</div><div class="foot">${L.other}</div></div><button class="chatfab" data-chat>✕</button>`}
+// Players: add players to an existing Quinbook booking. Price = room price for the new player count minus
+// the current one (same table as the room prices modal; weekday or all-days column by booking date).
+const roomPrice=(room,n,wk)=>{const r=PRICES.find(x=>x[0]===room);const row=r&&r[1].find(x=>x[0]===n);return row&&row[1]?row[wk?2:1]:null};
+function playersView(){
+ const g=S.pl||"mode",MODES={done:["Net gespeeld","Groep die net uit een kamer komt"],next:["Moet nog beginnen","Groep die zo gaat spelen"],other:["Ander e-mailadres","Zoek de boeking op e-mail"]};
+ let body="",title="Spelers toevoegen",back=g!=="mode";
+ if(g==="mode")body=`<p class="note">Voeg spelers toe aan een bestaande boeking. De prijs komt uit Quinbook.</p><div class="choices">${Object.entries(MODES).map(([k,[t,sub]])=>`<button class="tile choice" data-plmode="${k}"><b>${t}</b><span class="sub">${sub}</span></button>`).join("")}</div>`;
+ if(g==="room"){title="Welke kamer?";body=`<div class="choices four">${ROOMS.map(r=>{const x=GUESTS.find(q=>q.room===r&&q.when===S.plmode);return `<button class="tile choice" data-plroom="${r}" ${x?"":"disabled"}><b>${r}</b><span class="sub">${x?(S.plmode==="done"?"Gestart ":"Begint ")+hm(x.start):"Geen boeking"}</span></button>`}).join("")}</div>`}
+ if(g==="pick"){title="Welke boeking?";const list=GUESTS.map((x,i)=>({...x,i})).filter(x=>x.room===S.plroom&&x.when===S.plmode);
+  body=list.map(x=>`<button class="guest" data-plpick="${x.i}"><span class="t">${hm(x.start)}</span><span><b>${esc(short(x.n))}</b> · ${x.p} spelers<br><span class="e">${esc(mask(x.e))}</span></span><span class="tag">Kies</span></button>`).join("")}
+ if(g==="other"){title="Boeking zoeken";const miss=S.plmiss;body=`<div class="panel" style="max-width:560px"><label for="plmail" class="note">E-mailadres van de boeker</label><input type="email" id="plmail" autocomplete="off" value="${esc(S.plmail||"")}" placeholder="naam@voorbeeld.nl"><div class="tot"><span class="note">${miss?"Geen boeking van vandaag op dit adres.":"Zoekt in de boekingen van vandaag"}</span><button class="go" data-plfind ${/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.plmail||"")?"":"disabled"}>Zoek</button></div></div>`}
+ if(g==="add"){const x=GUESTS[S.plg],k=S.plk||1,cur=roomPrice(x.room,x.p,x.wk),nw=roomPrice(x.room,x.p+k,x.wk),canMore=roomPrice(x.room,x.p+k+1,x.wk)!==null,diff=cur!==null&&nw!==null?nw-cur:null;
+  title="+ speler";
+  body=`<div class="panel" style="max-width:620px"><span class="note">${esc(x.room)} · ${hm(x.start)} · ${esc(short(x.n))} (${esc(mask(x.e))})</span>
+  <div class="line" style="grid-template-columns:minmax(0,1fr) auto;margin-top:14px"><span>Nu: ${x.p} spelers</span><b>${cur!==null?eur(cur):"–"}</b></div>
+  <div class="line" style="grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;align-items:center"><span>Erbij</span><button class="ghost" data-plk="-1" ${k>1?"":"disabled"}>−</button><b style="font-size:24px;min-width:28px;text-align:center">${k}</b><button class="ghost" data-plk="1" ${canMore?"":"disabled"}>+</button></div>
+  <div class="line" style="grid-template-columns:minmax(0,1fr) auto"><span>Wordt: ${x.p+k} spelers</span><b>${nw!==null?eur(nw):"–"}</b></div>
+  ${diff===null?`<p class="note">${x.room==="Brain Fog"?"Brain Fog heeft geen prijs per speler in Quinbook.":"Maximaal aantal spelers voor deze kamer bereikt."}</p>`:`<div class="tot"><div><span class="note">Bijbetalen</span><div class="amt">${eur(diff)}</div></div><button class="go" data-pladd>In winkelwagen</button></div>`}
+  <p class="note">Na betaling past Quinbook het aantal spelers in de boeking aan.</p></div>`}
+ return `<div class="top"><div>${back?`<button class="back" data-plback>‹ Terug</button>`:""}<h1 ${back?'style="margin-top:16px"':""}>${title}</h1>${S.plmode&&g!=="mode"?`<p class="note">${MODES[S.plmode][0]}${S.plroom&&g!=="room"&&S.plmode!=="other"?" › "+S.plroom:""}</p>`:""}</div></div>${body}`}
 function specialsView(){return `<div class="top"><div><h1>Specials</h1><p class="note">Nog niet live. Straks alleen zichtbaar op de tablet in de Alchemist-shop (de tablet weet op welke locatie hij staat). Items komen uit de Quinbook-categorie "Specials".</p></div></div>
  <div class="panel" style="max-width:620px"><p style="margin:0">Hier komen de Alchemist-specials zodra ze in Quinbook staan. Zelfde werking als Clothing en Home: tegel, eventueel maat, winkelwagen.</p></div>`}
 function testView(){return `<div class="top"><div><h1>Test</h1><p class="note">Alleen zichtbaar voor het testaccount. Item uit de Quinbook-categorie "Beurs app - Test". Echte betaling van €1,00, daarna terugbetalen.</p></div></div>
@@ -234,10 +261,10 @@ function products(cat){
  const k=CATS.find(c=>c.id===cat);
  if(S.prod){const p=P.find(x=>x.id===S.prod);
   return `<div class="top"><div><button class="back" data-back>‹ Terug naar ${esc(k.name)}</button><h1 style="margin-top:16px">${esc(p.name)}</h1><p class="note">${esc(p.sub)} · ${eur(p.price)}</p></div></div>
-  <p class="note">Kies een maat. Grijze maten zijn op.</p><div class="sizes">${SZ.map((s,i)=>`<button class="size" data-size="${s}" data-i="${i}" ${p.stock[i]>0?"":"disabled"}>${s}<small>${p.stock[i]>0?p.stock[i]+" op voorraad":"op"}</small></button>`).join("")}</div>`}
+  <p class="note">Kies een ${p.opts?"variant":"maat"}. Grijs is op: tik erop om dat te melden.</p><div class="sizes">${opts(p).map((s,i)=>p.stock[i]>0?`<button class="size" data-size="${s}">${s}<small>${p.stock[i]} op voorraad</small></button>`:`<button class="size off" data-soldout="${s}">${s}<small>op</small></button>`).join("")}</div>`}
  return `<div class="top"><div><h1>${esc(k.name)}</h1><p class="note">Vaste prijzen, geen korting. Categorie en items komen uit Quinbook.</p></div></div>
  <div class="grid">${P.filter(p=>p.cat===cat).map(p=>{const tot=p.stock.reduce((a,b)=>a+b,0),multi=p.stock.length>1;
-  return `<button class="tile" data-prod="${p.id}" ${tot?"":"disabled"}>${swatch(p)}<span><b>${esc(p.name)}</b><br><span class="sub">${esc(p.sub)}</span></span><span class="price">${eur(p.price)} <span class="sub">${tot?multi?"· "+SZ.length+" maten":"· "+tot+" op voorraad":"· op"}</span></span></button>`}).join("")}</div>`}
+  return `<button class="tile${tot?"":" off"}" data-prod="${p.id}">${swatch(p)}<span><b>${esc(p.name)}</b><br><span class="sub">${esc(p.sub)}</span></span><span class="price">${eur(p.price)} <span class="sub">${tot?multi?"· "+p.stock.filter(n=>n>0).length+" van "+opts(p).length+(p.opts?" kleuren":" maten"):"· "+tot+" op voorraad":"· op"}</span></span></button>`}).join("")}</div>`}
 function cart(){
  if(!S.cart.length)return `<div class="top"><h1>Winkelwagen</h1></div><div class="panel"><p>Nog niets gekozen.</p><button class="ghost" data-view="vouchers">Naar vouchers</button></div>`;
  return `<div class="top"><h1>Winkelwagen</h1><button class="rm" data-clear>Alles leegmaken</button></div><div class="panel">
@@ -272,8 +299,9 @@ function render(){
  if(!S.host){root.innerHTML=login();return}
  let body="";
  if(S.step==="guest")body=guestStep();else if(S.step==="pay")body=payStep();else if(S.step==="fail")body=failStep();else if(S.step==="done")body=doneStep();
- else if(S.terms)body=termsStep();else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else if(S.view==="test")body=testView();else if(S.view==="specials")body=specialsView();else body=products(S.view);
- root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`+chat()+(S.prices?pricesModal():"")+(S.confirm?`<div class="modal"><div class="panel"><h2>Weet je zeker dat je wilt uitloggen?</h2><p>De bestaande bestelling (${cartCount()} × · ${eur(cartTotal())}) gaat verlopen.</p><div class="row"><button class="ghost" data-stay>Nee, blijven</button><button class="go" data-logout>Ja, uitloggen</button></div></div></div>`:"");
+ else if(S.terms)body=termsStep();else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else if(S.view==="test")body=testView();else if(S.view==="specials")body=specialsView();else if(S.view==="spelers")body=playersView();else body=products(S.view);
+ root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`+chat()+(S.prices?pricesModal():"")+(S.confirm?`<div class="modal"><div class="panel"><h2>Weet je zeker dat je wilt uitloggen?</h2><p>De bestaande bestelling (${cartCount()} × · ${eur(cartTotal())}) gaat verlopen.</p><div class="row"><button class="ghost" data-stay>Nee, blijven</button><button class="go" data-logout>Ja, uitloggen</button></div></div></div>`:"")+(S.soldout?`<div class="modal"><div class="panel"><h2>${esc(S.soldout.name)}${S.soldout.opt?" · "+esc(S.soldout.opt):""} is op</h2><p>Wil je melden dat de voorraad van <b>${esc(S.soldout.name)}${S.soldout.opt?" "+esc(S.soldout.opt):""}</b> op is? Dan wordt dat doorgegeven zodat er bijbesteld of aangevuld kan worden.</p><div class="row"><button class="ghost" data-sonot>Annuleren</button><button class="go" data-soreport>Ja, melden</button></div></div></div>`:"");
+ const pm=document.getElementById("plmail");if(pm)pm.addEventListener("input",e=>{S.plmail=e.target.value.trim();S.plmiss=false;const b=root.querySelector("[data-plfind]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.plmail)});
  const c=document.getElementById("custom");if(c)c.addEventListener("input",e=>{S.custom=e.target.value.trim();const b=root.querySelector("[data-gnext]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom)});
 }
 const reset=()=>{S={host:null,letter:null,view:"vouchers",prod:null,cart:[],guest:null,custom:"",free:"",step:null,codes:[],lang:"nl",terms:null,chat:false,chatLog:[]};render()};
@@ -284,7 +312,7 @@ root.addEventListener("click",e=>{
  if("askout" in d){if(S.cart.length&&!S.step){S.confirm=true;return render()}return reset()}
  if("stay" in d){S.confirm=false;return render()}
  if("logout" in d)return reset();
- if(d.view){S.view=d.view;S.prod=null;S.step=null;S.terms=null;S.chat=false;return render()}
+ if(d.view){S.view=d.view;S.prod=null;S.pl=null;S.plmode=null;S.plroom=null;S.plmiss=false;S.step=null;S.terms=null;S.chat=false;return render()}
  if(d.lang){S.lang=d.lang;return render()}
  if("chat" in d){S.chat=!S.chat;return render()}
  if(d.faq){S.chatLog.push(+d.faq);render();const g=document.getElementById("log");if(g)g.scrollTop=g.scrollHeight;return}
@@ -297,8 +325,19 @@ root.addEventListener("click",e=>{
  if(d.voucher){const v=VOUCHERS.find(x=>x.credit==d.voucher);if(S.agreed&&hasVoucher())return add({key:"v"+v.credit,label:"Voucher €"+v.credit,detail:"Tegoed €"+v.credit+", 15% korting, voorwaarden akkoord",price:v.price,voucher:true});S.terms={credit:v.credit,price:v.price,step:0};return render()}
  if(d.key){const k=d.key;if(k==="C")S.free="";else if(k==="⌫")S.free=S.free.slice(0,-1);else if(S.free.length<4)S.free=(S.free+k).replace(/^0+/,"");return render()}
  if("addfree" in d){const f=parseFloat(S.free);S.free="";if(S.agreed&&hasVoucher())return add({key:"vf"+f,label:"Voucher €"+f,detail:"Vrij bedrag, 15% korting, voorwaarden akkoord",price:+(f*.85).toFixed(2),voucher:true});S.terms={credit:f,price:+(f*.85).toFixed(2),step:0};return render()}
- if(d.prod){const p=P.find(x=>x.id===d.prod);if(p.stock.length>1){S.prod=p.id;return render()}return add({key:p.id,label:p.name,detail:p.sub,price:p.price})}
+ if(d.prod){const p=P.find(x=>x.id===d.prod);if(p.stock.length>1){S.prod=p.id;return render()}if(!p.stock[0]){S.soldout={name:p.name,opt:""};return render()}return add({key:p.id,label:p.name,detail:p.sub,price:p.price})}
  if("back" in d){S.prod=null;return render()}
+ if(d.plmode){S.plmode=d.plmode;S.pl=d.plmode==="other"?"other":"room";S.plmiss=false;return render()}
+ if(d.plroom){S.plroom=d.plroom;S.pl="pick";return render()}
+ if(d.plpick){S.plg=+d.plpick;S.plk=1;S.pl="add";return render()}
+ if("plfind" in d){const i=GUESTS.findIndex(x=>x.e.toLowerCase()===(S.plmail||"").toLowerCase());if(i<0){S.plmiss=true;return render()}S.plg=i;S.plk=1;S.pl="add";return render()}
+ if(d.plk){S.plk=Math.max(1,(S.plk||1)+(+d.plk));return render()}
+ if("plback" in d){S.pl={room:"mode",other:"mode",pick:"room",add:S.plmode==="other"?"other":"pick"}[S.pl]||"mode";if(S.pl==="mode")S.plmode=null;return render()}
+ if("pladd" in d){const x=GUESTS[S.plg],k=S.plk||1,diff=roomPrice(x.room,x.p+k,x.wk)-roomPrice(x.room,x.p,x.wk);S.pl=null;S.plmode=null;S.plroom=null;
+  return add({key:"pl"+S.plg+"-"+k,label:"+"+k+" speler"+(k>1?"s":"")+" · "+x.room,detail:hm(x.start)+" · "+short(x.n)+" ("+x.p+" → "+(x.p+k)+")",price:diff})}
+ if(d.soldout){const p=P.find(x=>x.id===S.prod);S.soldout={name:p.name,opt:d.soldout};return render()}
+ if("sonot" in d){S.soldout=null;return render()}
+ if("soreport" in d){const so=S.soldout;S.soldout=null;render();return toast("Gemeld: "+so.name+(so.opt?" "+so.opt:"")+" is op")}
  if(d.size){const p=P.find(x=>x.id===S.prod);S.prod=null;return add({key:p.id+d.size,label:p.name+" · "+d.size,detail:p.sub,price:p.price})}
  if(d.inc){S.cart[+d.inc].q++;return render()}
  if(d.dec){const l=S.cart[+d.dec];if(--l.q<1)S.cart.splice(+d.dec,1);return render()}

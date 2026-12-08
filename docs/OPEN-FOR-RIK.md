@@ -2,6 +2,24 @@
 
 Updated 2026-12-06 after both phase 0 streams. Detail: docs/PHASE0-SUMMARY.md and docs/streams/*.md.
 
+## Quinbook catalogue setup (2026-12-08, from the SumUp items export)
+
+Items, categories and stock can only be made in the Quinbook backend (no API). The app reads them daily via `GET /v1/stock/en`.
+
+1. Categories: Vouchers, Players, Clothing, Home (Specials and Test exist for the test account only).
+2. Six voucher items, type Digital / Voucher, no image, tax "In Person Players" (9%), validity 36 months, category Vouchers. Value / price: 100/85.00, 125/106.25, 150/127.50, 200/170.00, 225/191.25, 250/212.50. Name e.g. `Beurs voucher 100`.
+3. Clothing, one item per size, name `<main article> | <size>`, tax "Products" (21%), category Clothing, stock per item. The app groups on the text before ` | `.
+   - Sweater Red with gold, Sweater Red with black, Sweater Green with white, Sweater Blue with gold: EUR 55, XS S M L XL XXL (24 items).
+   - Premium Sweater: EUR 65, XS to XXL (6 items).
+   - T-shirt White, T-shirt Blue: EUR 29.95, XS to XXL (12 items). SumUp has White and Blue, Quinbook has Black and White: which is current?
+   - Hat: EUR 25, `Hat | Blue`, `Hat | Black`.
+   - Tote bag: EUR 10, one item (Clothing or Home?).
+4. Home, tax "Products" (21%) unless noted: The Emerald Flame 89, The Medusa Report 54, The Vandermist Dossier 54, Mug 15, Mary's Dream Journal 12.50 at 9% (fix item 40290 or retire it).
+5. Hide the old size-less clothing items (visible offline and online off) once the per-size items exist.
+6. Players: SumUp sells "1 extra player" EUR 10 and "7th player Vault" EUR 20 as loose items. In the app the host picks the booking and the app charges the room price difference (same numbers). Whether the API can raise the player count on a booking is open (quinbook stream).
+
+Questions: room gift cards (SumUp "Giftcards") in the app or not? Where do out-of-stock reports go (OS, mail, Telegram)? Host commission on players: none?
+
 ## Gate (Q1): passed on 2026-12-06
 
 Kept for the record:
