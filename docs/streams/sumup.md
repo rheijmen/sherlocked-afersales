@@ -168,7 +168,7 @@ Deliverable: `lib/sumup/` (TypeScript, no dependencies, framework-agnostic, serv
 | iPad/iOS: can a web page start it? | SumUp's official iOS repo README and iOS guide | **Not found.** Only native apps: the Affiliate Key "must be associated with the calling app's bundle identifier", callbacks are app URL schemes (`callbacksuccess`/`callbackfail`). Nothing about Safari, mobile web or home-screen web apps. | https://github.com/sumup/sumup-ios-url-scheme ; https://developer.sumup.com/terminal-payments/payment-switch/ios/ | Do not count on it for an iPad PWA. Would need a test. |
 | Which reader would it use? | Reader pages (phase 0, S1a); Cloud API guide | Payment Switch hands off to the SumUp app, which uses its own Bluetooth reader with a logged-in account. A Cloud-API Solo is logged out (pairing requires it), so the same Solo cannot serve both without unpairing and logging in (minutes, menu lock). The Air at the desk lists Payment Switch support. | Phase 0 row S1a; Cloud API "Log out of Solo" | A realistic fallback is: Android tablet with the SumUp app logged in (host profile) + the Air. That is close to today's POS process anyway. |
 
-**Recommendation:** do not build Payment Switch now. The Cloud API path covers the main flow; the operational fallback when the Solo or the Cloud API is down is the SumUp app on the tablet as today, with the sale entered in the host app afterwards (manual "paid via SumUp app, code ...", verified against the Transactions API). If Rik wants an in-app fallback, one EUR 1 test on an Android tablet with the SumUp app and the Air settles the `app-id` question.
+**Recommendation (confirmed by the iPad choice):** do not build Payment Switch. The Cloud API path covers the main flow; the operational fallback when the Solo or the Cloud API is down is the SumUp app on the tablet as today, with the sale entered in the host app afterwards (manual "paid via SumUp app, code ...", verified against the Transactions API). If Rik wants an in-app fallback, one EUR 1 test on an Android tablet with the SumUp app and the Air settles the `app-id` question.
 
 ### What still needs the device or a sandbox (not done, needs Rik)
 
@@ -178,7 +178,7 @@ Deliverable: `lib/sumup/` (TypeScript, no dependencies, framework-agnostic, serv
 
 ### Open questions for Rik
 
-1. Which device runs the PWA: Android tablet or iPad? It decides whether a Payment Switch fallback is even possible (Android only, documented in SumUp's repo; iPad not documented).
+1. Answered (Rik, 2026-12-08): the host app runs on Sherlocked's existing iPads. Consequence: no in-app Payment Switch fallback (not documented for iOS web apps). Fallback when the Solo or the Cloud API is down: the SumUp app on the iPad with the Air (Bluetooth), sale entered in the host app afterwards with the SumUp transaction code and verified against the Transactions API. iPad set-up for the app stream: Safari > Share > Add to Home Screen, Guided Access to lock the iPad to the app.
 2. Who keeps the menu-lock PIN (4 digits) for the two Solos, and where? Without it, a locked Solo that is offline can only be unlocked via SumUp.
 3. OK to create a SumUp sandbox merchant + Virtual Solo for the webhook and retry tests (free, no real money)?
 4. On a guest pressing cancel on the Solo or not tapping within the time: should the app re-send the amount (like a decline), or stop and let the host decide? Default now: stop.
