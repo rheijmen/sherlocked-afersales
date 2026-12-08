@@ -100,3 +100,15 @@ test('negative money with comma decimals is quoted only when the delimiter is a 
   assert.equal(toCsv(table, { decimalSeparator: ',', lineEnding: '\n' }), 'A\n"-10,50"\n');
   assert.equal(toCsv(table, { decimalSeparator: ',', delimiter: ';', lineEnding: '\n' }), 'A\n-10,50\n');
 });
+
+test('includeCommission false leaves out every commission column (OS: no pay data)', () => {
+  const r = report();
+  const summary = toCsv(summaryTable(r, ['vouchers'], { includeCommission: false }));
+  const detail = toCsv(detailTable(r, { includeCommission: false }));
+  assert.doesNotMatch(summary + detail, /Commission|Rule|r-vouchers-1/);
+  assert.equal(
+    summary.split('\r\n')[1],
+    '2027-01-01,2027-01-31,a,Host A,1,151.25,0',
+  );
+  assert.equal(detailTable(r, { includeCommission: false }).columns.length, 15);
+});

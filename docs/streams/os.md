@@ -16,6 +16,34 @@ Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 202
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
 | Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
 
+## Built in OS (2026-12-08)
+
+Rik's decisions (DECISIONS.md, 2026-12-08): After Sales under BEURS; first version admin-only and limited to four people; never pay data in OS (counts per host, no commission amounts); build in the OS repo on a branch with a draft PR; the host app writes the sale log directly into the OS database.
+
+Draft PR: SherlockedTeam/sherlocked-crm-portal#28, branch `stream/os`.
+
+| Part | Where in OS | Notes |
+|---|---|---|
+| Tables | `src/lib/db/schema.ts`, `drizzle/0015_aftersales.sql` | 4 new tables, no existing table changes. No commission amounts stored (no snapshot column); the rules with valid-from keep history deterministic. |
+| Access | `src/lib/aftersales-model.ts` (`mayUseAfterSales`), `src/lib/aftersales.ts` | Admin AND email in env `AFTERSALES_EMAILS`. Not set = nobody. Menu item, pages, export and server action all check it. |
+| Overview | `/after-sales` | Units per category and sales incl. VAT per host, period and host filter, all lines, warnings. No euros of commission. |
+| Settings | `/after-sales/settings` | Rule per category (amount or percent, valid from, note), no backdating, full history, audit `aftersales.rule`. |
+| Download | `/after-sales/export?kind=summary|detail` | CSV in Dutch Excel format via `includeCommission: false`, audit `aftersales.export`. |
+| Module | `src/lib/commission/` | Copy of `packages/commission` (imports without `.ts`, tests on vitest). Keep both in sync until this repo's copy is retired. |
+
+Checks: OS `tsc` clean; vitest 694/695 (the one failure, `ladder.test.ts`, also fails on `main` without this change); `next build` passes. Not run against a database or in a browser.
+
+Before go-live (Rik): run the migration on production, set `AFTERSALES_EMAILS` in Vercel (the four must be OS admins), enter the starting rules (Vouchers EUR 10.00; Clothing, Home, Specials 0).
+
+### Write contract for the host app
+
+The host app server writes with the same `DATABASE_URL`:
+1. Before payment: insert `aftersales_sales` (status `pending`, `sale_id` = new UUID) and its `aftersales_sale_lines`.
+2. On SumUp success: update status `paid`, `sold_at`, `payment_reference`.
+3. After the Quinbook order and payment: update status `booked`, `quinbook_order_id`, `updated_at`. On failure: `failed`.
+4. Refund or cancellation: insert `aftersales_reversals`; never update or delete a booked sale.
+Writes must be idempotent on `sale_id` / `reversal_id`. The host app does not run migrations.
+
 ## Data model
 
 Money is integer euro cents. Instants are UTC ISO strings. Calendar days (`validFrom`, report periods) are `YYYY-MM-DD` in Europe/Amsterdam, so a sale at 00:30 on 1 February counts in February. Types: `packages/commission/src/types.ts`.
@@ -174,11 +202,11 @@ XLSX is deliberately not in the module: it needs a library choice (exceljs or Sh
 
 ## Open questions for Rik
 
-1. **Building in OS.** Repo and stack are now known (`sherlocked-crm-portal`). May the os stream start building there, on its own branch with a draft PR (tables, the two screens, CSV download)? And: may the host app write the sale log directly into the OS database (recommended for v1), or should it go through an API?
+1. ~~**Building in OS.**~~ Answered 2026-12-08: yes, on a branch with a draft PR; the host app writes directly into the OS database. Repo and stack are now known (`sherlocked-crm-portal`). May the os stream start building there, on its own branch with a draft PR (tables, the two screens, CSV download)? And: may the host app write the sale log directly into the OS database (recommended for v1), or should it go through an API?
 2. **Payout period.** Calendar month? What is the payroll cut-off date? A refund after the month has gone to payroll: deduct it from the next payout (default) or ignore it?
 3. **Gross vs net.** The export shows the gross bonus (EUR 10 per voucher) and payroll withholds tax. Correct? If a percentage rule is ever used, should it be on the price incl. or excl. VAT?
-4. **Who may see what.** Add an `after_sales` module to the OS rights matrix (View = Commission, Change = Settings, default None for everyone), or keep it admin-only for the first release? May a host see their own count later in the Host Cockpit?
-9. **Menu.** A new AFTER SALES group in the OS menu, or two items under BEURS? And is the "Get paid agent" placeholder where host payments will go?
+4. ~~**Who may see what.**~~ Answered 2026-12-08: admin-only, four named people; no pay data in OS. Add an `after_sales` module to the OS rights matrix (View = Commission, Change = Settings, default None for everyone), or keep it admin-only for the first release? May a host see their own count later in the Host Cockpit?
+9. ~~**Menu.**~~ Answered 2026-12-08: under BEURS. Still open: is "Get paid agent" where host payments go? A new AFTER SALES group in the OS menu, or two items under BEURS? And is the "Get paid agent" placeholder where host payments will go?
 5. **Manual "Paid" sales.** Commission straight away (flagged), or held until a manager has checked them?
 6. **Refunds.** Who refunds, and where: only via OS/app, or also directly in Quinbook or SumUp? This decides whether we need the reconciliation job.
 7. **Payroll format.** Is a CSV/XLSX per host enough, or does the payroll administrator need an import format for their software?

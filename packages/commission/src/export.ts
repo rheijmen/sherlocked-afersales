@@ -34,7 +34,20 @@ function categoryLabel(c: CategoryId): string {
  * One row per host: totals for the period. This is the sheet for payroll.
  * `categories` fixes the unit columns (and their order); defaults to all categories seen.
  */
-export function summaryTable(report: CommissionReport, categories?: readonly CategoryId[]): Table {
+export interface TableOptions {
+  /**
+   * Include commission amounts. Default true. Sherlocked OS passes false: no pay data in OS
+   * (Rik, 2026-12-08); OS shows counts and the euros are worked out outside OS.
+   */
+  includeCommission?: boolean;
+}
+
+export function summaryTable(
+  report: CommissionReport,
+  categories?: readonly CategoryId[],
+  options: TableOptions = {},
+): Table {
+  const withCommission = options.includeCommission ?? true;
   const cats =
     categories ?? [...new Set(report.hosts.flatMap((h) => Object.keys(h.unitsByCategory)))].sort();
   const columns: Column[] = [
@@ -44,7 +57,7 @@ export function summaryTable(report: CommissionReport, categories?: readonly Cat
     { header: 'Host', type: 'text' },
     ...cats.map((c): Column => ({ header: `${categoryLabel(c)} (units)`, type: 'int' })),
     { header: 'Sales incl. VAT (EUR)', type: 'money' },
-    { header: 'Commission gross (EUR)', type: 'money' },
+    ...(withCommission ? [{ header: 'Commission gross (EUR)', type: 'money' } as Column] : []),
     { header: 'Manual payments', type: 'int' },
   ];
   const rows: Cell[][] = report.hosts.map((h) => [
@@ -54,7 +67,7 @@ export function summaryTable(report: CommissionReport, categories?: readonly Cat
     h.hostName,
     ...cats.map((c) => h.unitsByCategory[c] ?? 0),
     h.amountPaidCents,
-    h.commissionCents,
+    ...(withCommission ? [h.commissionCents] : []),
     h.manualPaymentCount,
   ]);
   rows.push([
@@ -64,14 +77,15 @@ export function summaryTable(report: CommissionReport, categories?: readonly Cat
     'TOTAL',
     ...cats.map((c) => report.hosts.reduce((s, h) => s + (h.unitsByCategory[c] ?? 0), 0)),
     report.totals.amountPaidCents,
-    report.totals.commissionCents,
+    ...(withCommission ? [report.totals.commissionCents] : []),
     report.hosts.reduce((s, h) => s + h.manualPaymentCount, 0),
   ]);
   return { columns, rows };
 }
 
 /** One row per sale line or reversal: the audit trail behind the summary. */
-export function detailTable(report: CommissionReport): Table {
+export function detailTable(report: CommissionReport, options: TableOptions = {}): Table {
+  const withCommission = options.includeCommission ?? true;
   const columns: Column[] = [
     { header: 'Date', type: 'date' },
     { header: 'Time (UTC)', type: 'text' },
@@ -83,8 +97,12 @@ export function detailTable(report: CommissionReport): Table {
     { header: 'Product', type: 'text' },
     { header: 'Quantity', type: 'int' },
     { header: 'Paid incl. VAT (EUR)', type: 'money' },
-    { header: 'Commission gross (EUR)', type: 'money' },
-    { header: 'Rule', type: 'text' },
+    ...(withCommission
+      ? [
+          { header: 'Commission gross (EUR)', type: 'money' } as Column,
+          { header: 'Rule', type: 'text' } as Column,
+        ]
+      : []),
     { header: 'Payment channel', type: 'text' },
     { header: 'Payment reference', type: 'text' },
     { header: 'Quinbook order', type: 'text' },
@@ -102,8 +120,7 @@ export function detailTable(report: CommissionReport): Table {
     e.productName,
     e.quantity,
     e.amountPaidCents,
-    e.commissionCents,
-    e.ruleId,
+    ...(withCommission ? [e.commissionCents, e.ruleId] : []),
     e.paymentChannel,
     e.paymentReference,
     e.quinbookOrderId,
