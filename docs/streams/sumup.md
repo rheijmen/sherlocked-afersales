@@ -198,3 +198,11 @@ Script: `scripts/phase1/s-live-solo.mjs` (EUR 1.00 cap, polling, no webhook). Ra
 | Refunds (Rik's OK, 2026-12-08) | `s1-refund.mjs --id ... --execute` for both EUR 1.00 test charges | Both refunded in full: TAAA7XTVBAG refund 201 id 30d70294-f40a-4ea0-85c6-d8ca62231d25; TAAA7XHNZ2F (phase 0 spike) refund 201 id 976354a4-52bb-498e-8716-1744f3e0e491. Both show a REFUND event of EUR 1.00. | API responses | No test money left on the account. |
 | Menu lock | | Rik, 2026-12-08: not needed, leave it off. | | `ReaderAdmin.lockMenu` stays available but is not used in the set-up procedure. |
 | Reader state after the test | | Solo stays paired for further app tests (Rik, 2026-12-08): reader `rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF`, logged out of the POS, menu lock off. To return it to the POS: `s-live-solo.mjs unpair --reader rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF --execute`, then on the Solo Connections > API > Disconnect and log in. | | Open item: unpair when testing is done. |
+
+## Side research: L1nda as the source of host names (2026-12-08)
+
+Context (Rik): L1nda is Sherlocked's time-registration system and holds all host names. Today the app has a hard-coded host list (`src/config/app.ts` `HOSTS`).
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Does L1nda offer an API for employees and the roster? | Two web searches (NL and EN) for L1nda API / developer docs | **Not found.** No public API documentation. L1nda does have partner integrations (e.g. Lightspeed POS), so some interface exists. | https://www.lightspeedhq.com/be/integraties/l1nda/ | Ask L1nda support: is there an API (or export/feed) for active employees and planned shifts, on which plan, and how to get a key. Until then, keep the host list in the app (or in OS) and update it by hand. |
