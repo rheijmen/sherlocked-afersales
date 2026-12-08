@@ -259,3 +259,10 @@ Fallback route if the gap is not acceptable: sell a plain item (not a voucher) f
 - Accepted handlers on that endpoint: `cash`, `transfer`, `sumup`, `izettle`, `payleven` and `pos_*`. `onsite` is **not** accepted (`V2_PAYMENT_HANDLER_NOT_ALLOWED`). Our `pos_card` works but has no label or filter in the backoffice; use `sumup` so app payments show up with the ones staff record.
 
 Consequence for option C: Quinbook does not start the payment on the Solo, so the Cloud API part stays ours (as planned). After a successful Solo payment the app books the order and records the payment with `paymentHandler: "sumup"` and the SumUp transaction code as `reference`.
+
+## manualAdjustment on a voucher cart line (2026-12-08, cart only)
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Can the app set the price of a voucher line (85%)? | `POST /v2/order/cart/items {iSku:238525, quantity:1, manualAdjustment:X, manualAdjustmentNotice:"TEST-85pct"}` then `GET calculate`, carts deleted afterwards. X = -0.15 and X = 0.85 | X=-0.15: line total -0.15 (negative). X=0.85: line total 0.85, VAT 9% = 0.07 on 0.85 | x-request-ids 3c03b47e26a64d829b2c6519c3d669a8, 53d6137b6d1543ce8fd6cb2a51385fb9; out/manual-adjustment-cart-test.jsonl | `manualAdjustment` is the new absolute line price, not a delta. VAT follows the adjusted price. The voucher value still comes from the item (`digitalValue`). |
+| Is there a free-amount voucher item to test the value side? | Scanned all 102 items in `/v1/stock/en` for `digitalFreeInput`/`digitalMin` | None set on any item | tool output | Variable value not testable yet: needs a TEST free-input voucher item created by Rik in the backend. |
