@@ -31,7 +31,23 @@ Price column for players (orchestrator, 2026-12-08, after the quinbook stream's 
 
 Open: host commission on players (none in the app today).
 
-## Spike 2026-12-08: QR scanning on iPad, scan button, care card print view
+## Code entry (primary) and QR scanning (extra), 2026-12-08
+
+Reprioritised by Rik via the orchestrator: typing the code from the care card comes first; QR scanning is an extra after launch.
+
+| Question | What was tried | Result | Conclusion |
+|---|---|---|---|
+| "Code invoeren" in Clothing | Playwright: button top right in Clothing -> keypad modal (digit display, 1-9, ⌫, 0, OK, Annuleren); typed 950032 | Premium Sweater M in the cart (1 × € 65,00), modal closed | Works as in the prototype's skuModal |
+| Unknown code | Typed 123, OK | "Onbekende code. Controleer de kaart.", display cleared, modal stays open | As specified |
+| Sold-out code | Typed 950049 (Hat Black) with a hardware keyboard + Enter | Existing report modal "Hat · Black is op" | Keyboard works too (laptop testing) |
+| iSku visible | Size picker | Each size shows its iSku under the stock count | Hosts can compare with the card |
+| Rail | Default build | Vouchers / Players / Clothing / Home only | Scan moved out of the rail |
+| Scan as extra | `QR_SCAN_ENABLED=true` | "Scan" button next to "Code invoeren"; same lookup and messages as typing | Off by default |
+| Care card | Print view -> PDF | Bare iSku in large digits under the QR; QR payload `sherlocked:sku:<iSku>`. Printed card still scans back to Premium Sweater M | Matches the orchestrator's spec |
+
+A typed or scanned code only sells items in categories the host can see (a TEST item code typed by a normal host reads as unknown).
+
+## Research and spike 2026-12-08: QR scanning on iPad, care card print view
 
 Context (orchestrator): the tablets are iPads (Safari or the home-screen PWA). Shop items are packed in cellophane with a care card: size large, the Quinbook item name (`Sweater Red with gold | M`) and a QR code with the Quinbook iSku.
 
@@ -67,13 +83,13 @@ The decoder `.wasm` is copied from `node_modules` into `public/zxing/` by `scrip
 
 ### What is built
 
-- **Scan kaartje** button in the rail (always visible). Scan -> iSku lookup in the cached catalogue -> exact size into the cart; sold out -> report modal; unknown or not in a visible category -> clear message. Tapping stays the fallback; the size picker shows "code <iSku>" so hosts can compare with the card.
+- **Scan** button next to "Code invoeren" in Clothing, only when `QR_SCAN_ENABLED` is on (moved out of the rail; see the section above). Scan -> iSku lookup in the cached catalogue -> exact size into the cart; sold out -> report modal; unknown -> clear message. Tapping stays the fallback.
 - **QR payload:** `sherlocked:sku:<iSku>`. The scanner also accepts a bare iSku or `sku:<n>`, so cards printed elsewhere still work. Tell the orchestrator if a bare iSku should be the printed form.
-- **`/print`**: choose items and quantities ("= voorraad" fills the stock count), preview, Printen (A4, browser print). Later an OS feature.
+- **`/print`**: choose items and quantities ("= voorraad" fills the stock count), preview, Printen (A4, browser print). Each card shows size, name, QR and the bare iSku in large digits. Later an OS feature.
 
 ### Real-device test for Rik (on a Vercel preview, needs HTTPS)
 
-1. Open the preview URL in Safari on the iPad, log in as Test Account, tap "Scan kaartje", allow the camera. Scan a card printed from `/print` through cellophane, in shop lighting.
+1. Set `QR_SCAN_ENABLED=true` on the preview. Open it in Safari on the iPad, log in as Test Account, open Clothing, tap "Scan", allow the camera. Scan a card printed from `/print` through cellophane, in shop lighting.
 2. Add the app to the home screen, open it from there, repeat. Close and reopen the app: is the camera permission asked again?
 3. Note the iPadOS version and how long a scan takes. If it is slow or unreliable, try `html5-qrcode` next.
 
@@ -88,7 +104,7 @@ The decoder `.wasm` is copied from `node_modules` into `public/zxing/` by `scrip
 - **Sale service** (`src/lib/order/service.ts`): re-check, log the sale with the host, payment on the reader with auto-retry up to 3 declines, only then the Quinbook order (cart, checkout, payment `"sumup"` with the SumUp transaction code), then read the voucher codes. Idempotent per checkout. Paid but booking failed becomes `needs_repair`, never charged twice.
 - **Quinbook client** (`src/lib/quinbook/client.ts`): OAuth client_credentials as in `scripts/phase0/lib.mjs`; `quinbookWrite` refuses every write while the flag is off.
 - **SumUp stub** (`src/lib/payment/sumup.ts`) implementing `PaymentProvider` (`startCheckout`, `getResult`, `cancel`), with the proven endpoints noted for the sumup stream.
-- **Screens** (`src/components/HostApp.tsx`): login by surname letter then name; left rail with Vouchers, Players, Clothing, Home (+ Specials, Test) and Scan kaartje; sizes and colours as a second layer with the iSku shown, sold-out report; cart; voucher terms once per cart; stepped recipient picker; pay screen with retry banner; fail, repair and paid screens; NL/EN toggle on guest screens; FAQ chat; room prices modal; Sherlocked yellow, never green.
+- **Screens** (`src/components/HostApp.tsx`): login by surname letter then name; left rail with Vouchers, Players, Clothing, Home (+ Specials, Test); "Code invoeren" keypad in Clothing (QR scan behind a flag); sizes and colours as a second layer with the iSku shown, sold-out report; cart; voucher terms once per cart; stepped recipient picker; pay screen with retry banner; fail, repair and paid screens; NL/EN toggle on guest screens; FAQ chat; room prices modal; Sherlocked yellow, never green.
 - **PWA**: `app/manifest.ts`, icons, `public/sw.js` (shell and static cache, product images cache-first, catalogue network-first, sales never cached). The tablet keeps the catalogue in localStorage and refreshes it daily or on tap ("vernieuwen" on the login screen).
 - **Config** (`src/config/app.ts`): host list (placeholder names), locations Beurs / Alchemist, category mapping. A tablet sets its location once with `?location=alchemist`.
 

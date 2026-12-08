@@ -12,5 +12,6 @@ export async function GET() {
     defaultLocation: env.defaultLocation,
     dataMode: env.dataMode,
     ordersEnabled: env.ordersEnabled,
+    scanEnabled: env.scanEnabled,
   });
 }

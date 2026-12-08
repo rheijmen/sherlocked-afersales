@@ -157,7 +157,7 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
 .card-name{font-size:3.2mm;line-height:1.25;margin-top:auto;overflow-wrap:anywhere}
 .card-brand{font-family:Cinzel,Georgia,serif;font-size:2.6mm;letter-spacing:.12em;color:#8a6a1f;margin-top:1.5mm}
 .card-qr{align-self:center}
-.card-qr svg{width:34mm;height:34mm;display:block}
+.card-qr svg{width:30mm;height:30mm;display:block;margin:0 auto}
 @media print{
   @page{size:A4;margin:0}
   html,body{background:#fff!important;height:auto;overflow:visible}
@@ -167,3 +167,14 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
   .sheet{break-after:page}
   .sheet:last-child{break-after:auto}
 }
+/* code entry keypad */
+.topbtns{display:flex;gap:10px;align-items:center}
+.topbtns svg{width:20px;height:20px;vertical-align:-4px}
+.codebtn{min-height:52px;border-color:var(--gold);color:var(--gold2);font-weight:800}
+.codepanel{max-width:400px!important}
+.codepanel p{margin:6px 0 0}
+.codedisplay{font-family:Cinzel,Georgia,serif;font-size:42px;letter-spacing:.12em;background:#111215;border:1px solid var(--line);border-radius:12px;min-height:72px;display:grid;place-items:center;margin-top:14px;font-variant-numeric:tabular-nums}
+.codedisplay .ph{color:var(--line)}
+.keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.keypad button{min-height:64px;border-radius:12px;font-size:24px;font-weight:800}
+.card-code{font-family:Manrope,system-ui,sans-serif;font-weight:800;font-size:5.2mm;letter-spacing:.06em;text-align:center;margin-top:1.2mm;font-variant-numeric:tabular-nums}

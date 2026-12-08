@@ -8,7 +8,8 @@ import { useCatalogue } from "./useCatalogue";
 
 // Print view: pick items and quantities, print an A4 sheet of care card fronts
 // (85 x 55 mm, 2 x 5 per sheet). Each card: size large, Quinbook item name, QR code with
-// "sherlocked:sku:<iSku>" that the host app scans through the cellophane.
+// "sherlocked:sku:<iSku>" and the bare iSku in large digits under it (what hosts type in
+// "Code invoeren"; scanning is an extra).
 
 type Row = { product: Product; variant: Variant; label: string };
 
@@ -35,7 +36,11 @@ function Card({ row }: { row: Row }) {
         <div className="card-name">{row.label}</div>
         <div className="card-brand">SHERLOCKED</div>
       </div>
-      <div className="card-qr" dangerouslySetInnerHTML={{ __html: svg }} />
+      <div className="card-qr">
+        <div dangerouslySetInnerHTML={{ __html: svg }} />
+        {/* The bare iSku: what hosts type in "Code invoeren". */}
+        <div className="card-code">{row.variant.sku}</div>
+      </div>
     </div>
   );
 }

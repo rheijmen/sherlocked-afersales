@@ -68,7 +68,7 @@ const validUntilLabel = () => {
 };
 const demoCode = () => "DEMO-" + Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[(Math.random() * 32) | 0]).join("");
 
-type Config = { hosts: Host[]; defaultLocation: LocationId; dataMode: "demo" | "live"; ordersEnabled: boolean };
+type Config = { hosts: Host[]; defaultLocation: LocationId; dataMode: "demo" | "live"; ordersEnabled: boolean; scanEnabled?: boolean };
 
 function useLocation(defaultLocation: LocationId | undefined): LocationId {
   const [loc, setLoc] = useState<LocationId>("beurs");
@@ -110,6 +110,7 @@ export default function HostApp() {
   const [checking, setChecking] = useState(false);
   const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [codeEntry, setCodeEntry] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
 
   // guest picker
@@ -204,27 +205,30 @@ export default function HostApp() {
     setProd(null);
   }
 
-  // A scanned care card: look up the exact item (size) by Quinbook iSku in the cached catalogue.
+  // Care card code (typed or scanned): look up the exact item (size) by Quinbook iSku in the
+  // cached catalogue. Found + in stock -> into the cart; sold out -> report modal. Returns false
+  // when the code is unknown (or not in a category this host may sell from).
+  function sellByCode(sku: number): boolean {
+    const found = catalogue ? findVariantBySku(catalogue, sku) : null;
+    if (!found || !cats.some((c) => c.id === found.product.category)) return false;
+    const { product, variant } = found;
+    if (product.kind === "voucher") chooseVoucher(product);
+    else if (availableStock(variant) <= 0) setSoldOut({ product, variant });
+    else {
+      setView(product.category);
+      setProd(null);
+      chooseMerch(product, variant);
+    }
+    return true;
+  }
+
+  // QR scan (extra, behind QR_SCAN_ENABLED): same lookup as typing the code.
   const onScan = useCallback(
     (text: string) => {
       setScanning(false);
       const sku = parseScanCode(text);
-      const found = sku !== null && catalogue ? findVariantBySku(catalogue, sku) : null;
-      const allowed = found && cats.some((c) => c.id === found.product.category);
-      if (!found || !allowed) {
-        setScanError(
-          sku === null
-            ? "Dit is geen Sherlocked-kaartje. Tik het artikel aan."
-            : `Onbekend artikel (code ${sku}). Staat het in Quinbook in een app-categorie? Vernieuw anders de catalogus, of tik het artikel aan.`,
-        );
-        return;
-      }
-      const { product, variant } = found;
-      if (product.kind === "voucher") return chooseVoucher(product);
-      if (availableStock(variant) <= 0) return setSoldOut({ product, variant });
-      setView(product.category);
-      setProd(null);
-      chooseMerch(product, variant);
+      if (sku === null) return setScanError("Dit is geen Sherlocked-kaartje. Typ de code of tik het artikel aan.");
+      if (!sellByCode(sku)) setScanError(`Onbekende code (${sku}). Controleer de kaart, of vernieuw de catalogus.`);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [catalogue, cats, cart, agreed],
@@ -458,6 +462,15 @@ export default function HostApp() {
         setProd={setProd}
         onChoose={(p, v) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p, v))}
         onSoldOut={(p, v) => setSoldOut({ product: p, variant: v })}
+        onCodeEntry={() => setCodeEntry(true)}
+        onScan={
+          config?.scanEnabled
+            ? () => {
+                setScanError(null);
+                setScanning(true);
+              }
+            : undefined
+        }
       />
     );
 
@@ -488,16 +501,6 @@ export default function HostApp() {
             </button>
           ))}
           <button
-            className="scanbtn"
-            onClick={() => {
-              setScanError(null);
-              setScanning(true);
-            }}
-          >
-            <ScanIcon />
-            Scan kaartje
-          </button>
-          <button
             className={`cartbtn ${cartCount ? "has" : ""}`}
             onClick={() => {
               setView("cart");
@@ -519,6 +522,7 @@ export default function HostApp() {
       </div>
       {showChat && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
+      {codeEntry && <CodeEntryModal onClose={() => setCodeEntry(false)} onSubmit={(sku) => sellByCode(sku)} />}
       {scanning && <Scanner onCode={onScan} onClose={() => setScanning(false)} />}
       {scanError && (
         <div className="modal">
@@ -778,6 +782,8 @@ function ProductsView(props: {
   setProd: (id: string | null) => void;
   onChoose: (p: Product, v?: Variant) => void;
   onSoldOut: (p: Product, v: Variant) => void;
+  onCodeEntry: () => void;
+  onScan?: () => void;
 }) {
   const { catalogue, category, prod } = props;
   const catName = { vouchers: "Vouchers", players: "Players", clothing: "Clothing", home: "Home", specials: "Specials", test: "Test" }[category];
@@ -805,7 +811,7 @@ function ProductsView(props: {
               <button key={v.itemId} className={`size ${n <= 0 ? "off" : ""}`} onClick={() => (n <= 0 ? props.onSoldOut(product, v) : props.onChoose(product, v))}>
                 {v.size}
                 <small>{n <= 0 ? "op" : Number.isFinite(n) ? `${n} op voorraad` : "beschikbaar"}</small>
-                <small className="sku">code {v.sku}</small>
+                <small className="sku">{v.sku}</small>
               </button>
             );
           })}
@@ -821,6 +827,18 @@ function ProductsView(props: {
           <h1>{catName}</h1>
           <p className="note">{category === "specials" ? "Alleen in de Alchemist-shop." : "Vaste prijzen, geen korting."}</p>
         </div>
+        {category === "clothing" && (
+          <div className="topbtns">
+            {props.onScan && (
+              <button className="ghost" style={{ minHeight: 52 }} onClick={props.onScan}>
+                <ScanIcon /> Scan
+              </button>
+            )}
+            <button className="ghost codebtn" onClick={props.onCodeEntry}>
+              Code invoeren
+            </button>
+          </div>
+        )}
       </div>
       {!items.length && <Empty category={category} warnings={catalogue.warnings} />}
       <div className="grid">
@@ -1628,5 +1646,65 @@ function PlayersView({ catalogue, onAdd }: { catalogue: Catalogue; onAdd: (line:
       </div>
       {body}
     </>
+  );
+}
+
+// Typing the number printed on the care card (primary entry; scanning is an extra).
+function CodeEntryModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (sku: number) => boolean }) {
+  const [code, setCode] = useState("");
+  const [miss, setMiss] = useState(false);
+  const press = (k: string) => {
+    setMiss(false);
+    if (k === "del") return setCode((c) => c.slice(0, -1));
+    if (k === "ok") {
+      const n = Number(code);
+      if (n > 0 && onSubmit(n)) return onClose();
+      setMiss(true);
+      setCode("");
+      return;
+    }
+    setCode((c) => (c.length < 9 ? c + k : c));
+  };
+  useEffect(() => {
+    // A hardware keyboard works too (handy when testing on a laptop).
+    const onKey = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === "Backspace") press("del");
+      else if (e.key === "Enter") press("ok");
+      else if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  return (
+    <div className="modal" role="dialog" aria-label="Code van de care card">
+      <div className="panel codepanel">
+        <h2>Code van de care card</h2>
+        <p className={miss ? "bad" : ""}>{miss ? "Onbekende code. Controleer de kaart." : "Typ het nummer onder de QR-code."}</p>
+        <div className="codedisplay" aria-live="polite">
+          {code || <span className="ph">______</span>}
+        </div>
+        <div className="keypad">
+          {["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"].map((k) =>
+            k === "del" ? (
+              <button key={k} className="ghost" aria-label="Wissen" onClick={() => press(k)}>
+                ⌫
+              </button>
+            ) : k === "ok" ? (
+              <button key={k} className="go" disabled={!code} onClick={() => press(k)}>
+                OK
+              </button>
+            ) : (
+              <button key={k} className="ghost digit" onClick={() => press(k)}>
+                {k}
+              </button>
+            ),
+          )}
+        </div>
+        <button className="ghost" style={{ width: "100%" }} onClick={onClose}>
+          Annuleren
+        </button>
+      </div>
+    </div>
   );
 }

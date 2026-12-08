@@ -24,6 +24,8 @@ export function serverEnv() {
      * OFF by default. Turning it on creates live orders: needs Rik's OK.
      */
     ordersEnabled: flag("ORDERS_ENABLED"),
+    /** QR scanning of care cards: an extra after launch (Rik, 2026-12-08). Off by default; code entry is primary. */
+    scanEnabled: flag("QR_SCAN_ENABLED"),
     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
   };
 }
