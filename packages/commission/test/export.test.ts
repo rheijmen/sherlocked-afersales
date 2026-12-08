@@ -39,11 +39,11 @@ test('formatMoney', () => {
 });
 
 test('summary CSV per host with a total row', () => {
-  const csv = toCsv(summaryTable(report(), ['vouchers', 'clothing', 'home']));
+  const csv = toCsv(summaryTable(report(), ['vouchers', 'clothing', 'shop']));
   assert.equal(
     csv,
     [
-      'Period from,Period to,Host ID,Host,Vouchers (units),Clothing (units),Home (units),Sales incl. VAT (EUR),Commission gross (EUR),Manual payments',
+      'Period from,Period to,Host ID,Host,Vouchers (units),Clothing (units),Shop (units),Sales incl. VAT (EUR),Commission gross (EUR),Manual payments',
       '2027-01-01,2027-01-31,a,Host A,1,1,0,151.25,10.00,0',
       '2027-01-01,2027-01-31,b,Host B,0,0,0,0.00,0.00,0',
       '2027-01-01,2027-01-31,,TOTAL,1,1,0,151.25,10.00,0',

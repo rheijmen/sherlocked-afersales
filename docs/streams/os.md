@@ -11,7 +11,7 @@ Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 202
 | Question | What was tried | Result | Evidence | Conclusion |
 |---|---|---|---|---|
 | Where does After Sales go in OS? | Rik named the repo; cloned `SherlockedTeam/sherlocked-crm-portal` read-only at `b4440e5` (v1.14.0) and read its stack, menu and access model | Next.js 16 on Vercel, Postgres via Drizzle, vitest. Per-module rights already exist (None / View / Change, admins always all). Menu groups BEURS / GUESTS / AGENTS; "Host Cockpit" (BEURS) and "Get paid agent" (AGENTS) are admin-only placeholders | `src/lib/access-model.ts`, `src/components/portal-nav.tsx`, `src/lib/db/schema.ts`, `package.json` | The module fits as is. Integration plan below; building in the OS repo waits for Rik's go. |
-| Can the commission rules be expressed as category + amount/percent + valid-from? | Built `packages/commission` with unit tests on fake data | Yes. EUR 10 per voucher for all six voucher amounts, 0 for Clothing/Home/Specials, rule changes only affect sales from their valid-from day | `npm test`: 34 tests, 34 pass; `tsc --noEmit` clean | Model works; see below. |
+| Can the commission rules be expressed as category + amount/percent + valid-from? | Built `packages/commission` with unit tests on fake data | Yes. EUR 10 per voucher for all six voucher amounts, 0 for Clothing/Shop/Specials, rule changes only affect sales from their valid-from day | `npm test`: 34 tests, 34 pass; `tsc --noEmit` clean | Model works; see below. |
 | Do refunds and cancellations reverse commission correctly? | Tests for full, partial, over-refund, unknown sale, percent rounding | Full reversal nets to exactly 0, also for partial refunds with percent rounding; bad reversals are skipped with a warning | `test/report.test.ts` | Works in the module. How reversals reach the log is open (see "Refunds"). |
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
 | Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
@@ -33,7 +33,7 @@ Draft PR: SherlockedTeam/sherlocked-crm-portal#28, branch `stream/os`.
 
 Checks: OS `tsc` clean; vitest 694/695 (the one failure, `ladder.test.ts`, also fails on `main` without this change); `next build` passes. Not run against a database or in a browser.
 
-Before go-live (Rik): run the migration on production; `AFTERSALES_EMAILS` is set in Vercel (production + preview, 2026-12-08, the four must be OS admins); enter the starting rules (Vouchers EUR 10.00; Clothing, Home, Specials 0).
+Before go-live (Rik): run the migration on production; `AFTERSALES_EMAILS` is set in Vercel (production + preview, 2026-12-08, the four must be OS admins); enter the starting rules (Vouchers EUR 10.00; Clothing, Shop, Specials 0).
 
 ### Write contract for the host app
 
@@ -77,7 +77,7 @@ Append-only, effective-dated. A change is a new row; "no commission" is a rule w
 | Field | Meaning |
 |---|---|
 | `ruleId` | Unique id |
-| `categoryId` | `vouchers`, `clothing`, `home`, `specials` (and `test`, always excluded from reports) |
+| `categoryId` | `vouchers`, `clothing`, `shop`, `specials` (and `test`, always excluded from reports) |
 | `type` | `amount` (cents per unit) or `percent` (basis points of the line price, 500 = 5%) |
 | `value` | Whole number, >= 0 |
 | `basis` | Percent only: `gross` (incl. VAT, default) or `net` (excl. VAT) |
@@ -92,7 +92,7 @@ Starting rule set (proposed, to be entered in Settings at go-live):
 |---|---|---|---|
 | Vouchers | amount | 1000 (EUR 10.00 per voucher) | go-live date |
 | Clothing | amount | 0 | go-live date |
-| Home | amount | 0 | go-live date |
+| Shop | amount | 0 | 2026-12-01 (seeded by migration 0015) |
 | Specials | amount | 0 | go-live date |
 
 ### Proposed tables (Drizzle, in the OS Postgres database)

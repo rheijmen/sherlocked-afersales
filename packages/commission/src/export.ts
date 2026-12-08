@@ -22,7 +22,7 @@ export interface Table {
 const CATEGORY_LABELS: Record<string, string> = {
   vouchers: 'Vouchers',
   clothing: 'Clothing',
-  home: 'Home',
+  shop: 'Shop',
   specials: 'Specials',
 };
 

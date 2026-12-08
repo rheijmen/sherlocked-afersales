@@ -4,7 +4,7 @@ import type { CommissionRule, Reversal, Sale, SaleLine } from '../src/types.ts';
 export const RULES_TODAY: CommissionRule[] = [
   rule('r-vouchers-1', 'vouchers', 'amount', 1000, '2026-12-01'),
   rule('r-clothing-1', 'clothing', 'amount', 0, '2026-12-01'),
-  rule('r-home-1', 'home', 'amount', 0, '2026-12-01'),
+  rule('r-shop-1', 'shop', 'amount', 0, '2026-12-01'),
   rule('r-specials-1', 'specials', 'amount', 0, '2026-12-01'),
 ];
 

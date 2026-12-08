@@ -20,8 +20,8 @@ test('EUR 10 per voucher, whatever the voucher amount', () => {
   assert.equal(commissionFor(r, voucherLine('l', 250, 3)), 3000);
 });
 
-test('no commission on clothing, home and specials', () => {
-  for (const c of ['clothing', 'home', 'specials']) {
+test('no commission on clothing, shop and specials', () => {
+  for (const c of ['clothing', 'shop', 'specials']) {
     assert.equal(commissionFor(ruleFor(RULES_TODAY, c, '2026-12-15'), merchLine('l', c, 4500, 2)), 0);
   }
 });
@@ -69,7 +69,7 @@ test('currentRules and ruleHistory for the Settings screen', () => {
     now.map((r) => [r.categoryId, r.value]),
     [
       ['clothing', 0],
-      ['home', 0],
+      ['shop', 0],
       ['specials', 0],
       ['vouchers', 1000],
     ],
