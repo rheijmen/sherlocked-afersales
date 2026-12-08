@@ -266,3 +266,68 @@ Consequence for option C: Quinbook does not start the payment on the Solo, so th
 |---|---|---|---|---|
 | Can the app set the price of a voucher line (85%)? | `POST /v2/order/cart/items {iSku:238525, quantity:1, manualAdjustment:X, manualAdjustmentNotice:"TEST-85pct"}` then `GET calculate`, carts deleted afterwards. X = -0.15 and X = 0.85 | X=-0.15: line total -0.15 (negative). X=0.85: line total 0.85, VAT 9% = 0.07 on 0.85 | x-request-ids 3c03b47e26a64d829b2c6519c3d669a8, 53d6137b6d1543ce8fd6cb2a51385fb9; out/manual-adjustment-cart-test.jsonl | `manualAdjustment` is the new absolute line price, not a delta. VAT follows the adjusted price. The voucher value still comes from the item (`digitalValue`). |
 | Is there a free-amount voucher item to test the value side? | Scanned all 102 items in `/v1/stock/en` for `digitalFreeInput`/`digitalMin` | None set on any item | tool output | Variable value not testable yet: needs a TEST free-input voucher item created by Rik in the backend. |
+
+## Phase 1: room prices, guests per slot, catalogue sync (Quinbook stream, 2026-12-08, read-only)
+
+Only GET calls; no carts, orders, coupons or other data created. Endpoints checked first in Quinbook's own API description (`GET /v1/doc/structure`, generated 2026-12-08T12:40Z, 94 endpoints). Script: `scripts/phase1/q-rooms-guests-catalogue.mjs` (reuses `scripts/phase0/lib.mjs`; prints field names and counts only). Raw logs in `scripts/phase0/out/p1-*.jsonl` (gitignored). No personal data in this section.
+
+### 1. Room prices
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Does the event read give room prices? | `GET /v1/event/{iEvent}` for 12770, 12943, 14287, 21097 | Ticket pools listed (name, `iSku`, `minOrder`/`maxOrder`), but `price` 0 and `prices`/`quantityPrices`/`priceMatrix` null on every pool | x-request-ids `9ded90cf817c4a1782d6eb6b72b38db4`, `ed09be3d2635443c86cd14fbdebef265`, `fafed565c1ab440a95a48725ce135e65`, `91682ab5d31a4483a2ff7a3524c2134e` | The event read is not enough |
+| Can we read the real price per room and player count? | `GET /v1/Event/{iEvent}/ticketpools/{iTicketpool}/prices` (documented, perm `LIST-EVENTS`) for the current pools | **Yes.** One price row per player count, `type: "total"` (price for the whole booking), with `minOrder = maxOrder = players`, `validFrom`/`validThru`, `disabledAt` null for live rows. Same rows also in `prices` of `GET /v1/Event/{iEvent}/ticketpools/{iTicketpool}` | see table below | Real booking prices are readable by API; no stand-in needed |
+| Weekday vs weekend? | Pool names, plus `GET /v1/Slots/event/{iEvent}/{date}` for Tue 2026-12-08, Sat 2026-12-12, Fri 2026-12-25 | Each room has two live pools: "Weekdays" and "Weekends / Holidays". Each slot carries `iTicketPool`: Tue and Fri 25 Dec use the Weekdays pool, Sat uses the weekend pool | slots x-request-ids `8bb5c3b955ee4396b8b8f19344fa7b91` (Vault Tue), `385c30208a4b42b4ade97f7d25b380ca` (Vault Sat), `44f3bc1134d34b89a300faa592cae1db` (Vault 25 Dec) | Take the price from the slot's `iTicketPool`, never from the weekday in code. Note: 25 December is on the **Weekdays** tariff for Vault and Architect (Alchemist is blocked that day), so "Holidays" is not applied automatically; check in the backend if that is intended |
+| Brain Fog | Same calls on event 21097 | One pool "Launch discount" (sku 221980), no weekday/weekend split. Slot-based (`type: SLOTS`, 6 seats); no slots today (Tuesday), 5 on 2026-12-09 | prices `b6dbb908b142422bb781e42d06402404`, slots `669b5f2898f2431f92f69105f347cace` | Readable like the rooms; one tariff for all days |
+| Old pools | Same | Many pools named `OLD - ...` are still `deleted: false`, `visibleOnline: true` | event reads above | The app should only use the pool a slot points to (or filter out `OLD`) |
+
+Current prices (EUR per booking, from the prices endpoint on 2026-12-08):
+
+| Room (event) | Pool (sku) | 2p | 3p | 4p | 5p | 6p | 7p |
+|---|---|---|---|---|---|---|---|
+| The Vault (12770) | Weekdays 67143 (213768) | - | - | 199 | 209 | 219 | 239 |
+| The Vault | Weekends / Holidays 67146 (213771) | - | - | 209 | 219 | 229 | 249 |
+| The Architect (12943) | Weekdays 67371 (214764) | 149 | 149 | 159 | 169 | 179 | - |
+| The Architect | Weekends / Holidays 67374 (214767) | 159 | 159 | 169 | 179 | 189 | - |
+| The Alchemist (14287) | Weekdays 67365 (214746) | 219 | 219 | 229 | 239 | 249 | - |
+| The Alchemist | Weekends / Holidays 67368 (214749) | 239 | 239 | 239 | 249 | 259 | - |
+| Sherlock's Brain Fog (21097) | Launch discount 69901 (221980) | 90 | 120 | 140 | 150 | 165 | - |
+
+x-request-ids (prices): Vault `38ed2cb6521947818e74b4877d7d3d9b` / `031a6e9b1971441d9792c9427ae89eba`, Architect `19fc1c51e58845aea97fc3f53660207d` / `150b35c3f001487190b615d72b37bd07`, Alchemist `e4b8d0168c1642cda81c2b752209a366` / `713b7832f5b44721925ef579bfbaf894`, Brain Fog `b6dbb908b142422bb781e42d06402404`.
+
+Stand-in (room voucher items in `GET /v1/stock/en`), documented for completeness: items named `<Room> | N players | All Days` (value = price = the **weekend** price, e.g. Vault 4p 209, Architect 2p 159, Alchemist 3p 239) and `15% <Room> | N players | Weekdays` (value = the **weekday** price, price = 85%). They match the pool prices today, but they are a copy that can drift, there are many duplicates and older `<BR>... special price` variants, and **Brain Fog has none** (only "Sherlock's Brain Fog Presale Deal", value 150, price 100). Not needed now that the pool prices are readable.
+
+Caveats: (1) the slot can carry its own price adjustment (`POST /v1/Slots/priceadjustment` exists); none seen on the slots read, but the price a guest actually paid is in the order (`items[].unitPrice`, `totalPrice`, `discount`), which can differ from the list price (vouchers, fees: e.g. a 7p Vault order of 242.75 against a list price of 239). (2) `taxRate` is 0 on every pool in the API (known, see Q6).
+
+### 2. Guests per slot
+
+Window: slots overlapping -90..+60 min around 2026-12-08 13:46 Europe/Amsterdam.
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Which slots ran or will run per room? | `GET /v1/Slots/event/{iEvent}/{yyyy-MM-dd}` (perm `LIST-BOOKINGS`) | Vault 12:00-13:00 booked, 14:00-15:00 booked; Architect 12:00 and 14:00 open (`type: mask`, not booked); Alchemist 12:00-13:30 booked, 14:00-15:30 booked; Brain Fog no slots today. `type` = `booking` (booked), `mask` (open recurring slot), `block`, `additional` | x-request-ids `6d0631cfb3b543e7a89553d5fbac9898`, `e18ad1a4128141e18a59b4e8f0fd6fd6`, `45cfa7ea2a86476e85a8d5ae8221972e`, `26bbc1623c7445c59534d3eeba35ff31` | Per-room slot list for "now" is readable. `start`/`end` are local Amsterdam wall-clock without zone; `startUtc`/`endUtc` (documented as UTC) came back **null**, so the app must apply Europe/Amsterdam itself |
+| Does the slot read carry the booking? | Same response | No: on booked slots `iOrder`, `iCustomer`, `order`, `bookCount` are null | same | Need a second call for the order |
+| Company calendar | `GET /v1/Slots/calendar/{dd-MM-yyyy}?timezone=Europe/Amsterdam` | 48 slots, 6 events. Booked slots carry `order` with `iOrder`/`iCustomer` and `customer` with name fields, but **no email** (fields: `id`, `iCustomer`, `firstName`, `lastName`, `language`, `orderCount`, `companyName`, `internalInfo`). Brain Fog is absent on days without slots | `280998df2abf4f5891c6cbb0ba7b40e7` | One call gives every room's slots plus the order id for "now". Good for the host's slot picker |
+| Order behind each slot | `GET /v2/order?iEvent={id}&dateField=serviceAt&dateFrom=today&dateTo=today` (documented filter) | One order per booked slot, `serviceAt` = slot start. List items already include `customer` with `emailAddress` (14 of 14 orders today) and `orderItems` (`iSku`, `skuName`, `quantity`, `unitPrice`, `totalPrice`, `iEvent`, `eventName`). One order can cover two rooms at the same time (Vault + Alchemist 16:00) | x-request-ids `dfcbd83715c3490696fef25f71746a13` (Vault), `3f62cc29cf0f473ba8c4de2616fd17c9` (Architect), `4d88208620d442d1848fbb5719272409` (Alchemist), `a2c13572a8c54e9dba08214256d5a234` (Brain Fog, 0 today; 31 in the next 30 days, `080e81aaef30419a95bbd4efccf9a4d5`) | Join slot to order on `items[].iEventSlot` (present on order items) or on `serviceAt` + `iEvent` |
+| Contact data: booker only, or players too? | `GET /v2/order/{iOrder}` for the 4 booked slots in the window and 6 others today | **Booker only.** `customer` fields: `iCustomer`, `emailAddress`, `firstName`, `lastName`, `phone1`, `country`, `language` (sometimes `gender`, `companyName`, address). `tickets`: one per player (7, 7, 4, 4 in the window) but each has only `iTicket`; **no `attendees`** on any ticket (documented `AttendeeDto` has name/email fields, but it is empty). Order item `attributes` keys: `language`, `i_eventslot`, `i_upselling`, `digital_value` (no player data) | window: `ba6c57ffe30e4cf19622f7c438eabb64`, `f2cfa4499d35456f86039f8bb5e67786`, `9c43bff012454139b5e04807d93cd7ac`, `7e6733903d7f498ab1e0e332121e108f`; others e.g. `a5bd8a5b1a1e4551af8066f0a916ff59`, `ef23d598b8834bd1b1902adc31324254` | The app can prefill the **booker's** email for a slot. Other players are not in Quinbook; the host types their email when the buyer is not the booker |
+
+Privacy note for the app: these reads return full booker name, email and phone. Show the host at most the booker's first name and a masked email (e.g. `j***@g***.com`) to pick from, keep the full address server-side, and never log it.
+
+### 3. Catalogue sync
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| What does one `GET /v1/stock/en` give? | Read (perm `LIST-STOCK OR ADD-BOOKINGS OR EDIT-BOOKINGS`) | HTTP 200, 118 items, 11 categories in one response. Per item: `iSku`, `iStockItem`, `name`, `type`/`digitalType`, `price` (gross), `digitalValue` (voucher credit), `totalStock`, `minStock`, `hasStock`, `visibleOnline`, `visibleOffline`, `imageSmallUrl`/`imageMediumUrl`/`imageFullUrl` (all 118 filled), `iTaxgroup`, `sort`, `categoryIds` + `categorySorts`, `deletedAt`, `minOrder`/`maxOrder`. Per category: `iStockCategory`, `name`, `sort`, `visibleOnline`/`visibleOffline`, image URLs | `a918f94ec7ea4e7f943c82ea7d8615b4`, `b94806430bd747c9bf860a0280840d56` | Enough for a daily (or on-open) sync: categories, price, credit, stock, images, visibility in one call |
+| What it does not give | Same | `taxrate` 0 on all items (rate behind `iTaxgroup` not exposed); `iStockCategory`, `categoryName`, `orderCount`, `itemsCount` empty on every item; category `StockItems` null; no article groups (`iStockItemGroup` empty); no change timestamp (only `createdAt`) | same | Use `categoryIds`, not `iStockCategory`. Sync = full replace, no delta. Map `iTaxgroup` to a rate in config (13136 = 9%, 14214 = 21%) |
+| Are Rik's new categories there? | Same read | Four new categories created today 12:43-12:44: **Aftersale Vouchers** (5539), **Aftersale Clothing** (5542), **Aftersale Home** (5545), **Aftersale Specials** (5548), all visible online and offline, **0 items each**. **No "Test" category** yet | `b94806430bd747c9bf860a0280840d56` | Names differ from the brief ("Aftersale " prefix); the app should key on the ids, not the names |
+| Is `categoryIds` filled once items are assigned? | Count items per category via `categoryIds` | Yes for existing categories: 45 items carry `categoryIds` (e.g. `"2771,4599"`; "Aftersale \| Giftcards \| Shop" 26 items, "General Gift Card" 19, room categories 3-5). An item can sit in several categories | same | Mechanism proven on existing categories. For the new ones: re-run section 3 of the script after Rik assigns items; expected to fill the same way, not yet observed |
+| Visibility | Same | `visibleOffline` true on 109 items, `visibleOnline` on 70 | same | App filter: in one of the Aftersale category ids, `visibleOffline` true, `deletedAt` null |
+| `TEST-VOUCHER` | Same | sku 238525 now reads value 1.00, **price 1.00** (was 0.85 on 2026-12-06), no category | same | Rik changed it in the backend, or the earlier read differed; check before using it in a test |
+
+### Open questions for Rik (phase 1 Quinbook)
+
+1. 25 December reads the Weekdays tariff for The Vault and The Architect. Intended, or should holidays use "Weekends / Holidays"?
+2. Brain Fog has one tariff ("Launch discount") and no voucher items per player count. Fine for the app (it reads pool prices), but the name suggests a temporary price: is a regular tariff coming?
+3. Players other than the booker are not in Quinbook (no attendees). OK that the host types the email when the buyer is not the booker?
+4. Assign items to the four Aftersale categories (and create "Test" if still wanted) so the `categoryIds` check can be closed. Keep "Aftersale | Giftcards | Shop" (4599) or retire it?
+5. `TEST-VOUCHER` now reads price 1.00 instead of 0.85; did you change it?
