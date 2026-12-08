@@ -35,7 +35,7 @@ export const HOSTS: Host[] = [
   { id: "h-fleur-de-wit", name: "Fleur de Wit" },
 ];
 
-export type AppCategoryId = "vouchers" | "clothing" | "home" | "specials" | "test";
+export type AppCategoryId = "vouchers" | "players" | "clothing" | "home" | "specials" | "test";
 
 export type AppCategory = {
   id: AppCategoryId;
@@ -49,12 +49,15 @@ export type AppCategory = {
   quinbook: string[];
   /** Only for test hosts, or (specials) at the Alchemist location. */
   visibility: "all" | "test" | "alchemist-or-test";
-  /** Show sizes grouped from "Name | M" item names. */
+  /** Group items named "<main article> | <size or colour>" into one tile with a variant picker. */
   sized?: boolean;
+  /** Not an item list but a flow: "players" adds players to an existing booking. */
+  flow?: "players";
 };
 
 export const CATEGORIES: AppCategory[] = [
   { id: "vouchers", name: "Vouchers", quinbook: ["Vouchers", "Beurs app - Vouchers"], visibility: "all" },
+  { id: "players", name: "Players", quinbook: [], visibility: "all", flow: "players" },
   { id: "clothing", name: "Clothing", quinbook: ["Clothing", "Beurs app - Clothing"], visibility: "all", sized: true },
   { id: "home", name: "Home", quinbook: ["Home", "Beurs app - Home"], visibility: "all" },
   { id: "specials", name: "Specials", quinbook: ["Specials", "Beurs app - Specials"], visibility: "alchemist-or-test", sized: true },

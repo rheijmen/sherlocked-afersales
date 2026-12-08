@@ -39,6 +39,9 @@ async function resolveCustomer(_email: string): Promise<number> {
 
 export const quinbookOrderBooker: OrderBooker = {
   async book(input: BookOrderInput): Promise<BookedOrder> {
+    // Players lines change an existing booking (player count + payment), not a new order.
+    // How to do that by API is open (quinbook stream). Refuse rather than guess.
+    if (input.lines.some((l) => l.kind === "players")) throw new Error("Adding players to a booking is not implemented yet (quinbook stream)");
     const iCustomer = await resolveCustomer(input.recipientEmail ?? "");
     let iCart: number | null = null;
     for (const line of input.lines) {

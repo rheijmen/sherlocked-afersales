@@ -25,8 +25,8 @@ describe("visibleCategories", () => {
   const test = HOSTS.find((h) => h.test)!;
   const ids = (h: typeof host, l: "beurs" | "alchemist") => visibleCategories(h, l).map((c) => c.id);
   it("shows Specials only at the Alchemist (or to the test account) and Test only to the test account", () => {
-    expect(ids(host, "beurs")).toEqual(["vouchers", "clothing", "home"]);
-    expect(ids(host, "alchemist")).toEqual(["vouchers", "clothing", "home", "specials"]);
-    expect(ids(test, "beurs")).toEqual(["vouchers", "clothing", "home", "specials", "test"]);
+    expect(ids(host, "beurs")).toEqual(["vouchers", "players", "clothing", "home"]);
+    expect(ids(host, "alchemist")).toEqual(["vouchers", "players", "clothing", "home", "specials"]);
+    expect(ids(test, "beurs")).toEqual(["vouchers", "players", "clothing", "home", "specials", "test"]);
   });
 });

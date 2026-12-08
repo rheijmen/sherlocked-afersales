@@ -2,6 +2,7 @@ import type { AppCategoryId } from "@/config/app";
 
 const PATHS: Record<AppCategoryId, string> = {
   vouchers: "M4 7h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z",
+  players: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M18 8v6M15 11h6",
   clothing: "M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8z",
   home: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z",
   specials: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCatalogue, buildRoomPrices, cleanName, splitSize } from "@/lib/catalogue/build";
+import { buildCatalogue, buildRoomPrices, cleanName, splitVariant } from "@/lib/catalogue/build";
 import { demoStock } from "@/lib/catalogue/demo";
 import type { QuinbookStockItem, QuinbookStockResponse } from "@/lib/quinbook/types";
 
@@ -19,14 +19,11 @@ describe("cleanName", () => {
   });
 });
 
-describe("splitSize", () => {
-  it("takes a known size after the last pipe", () => {
-    expect(splitSize("Sweater Black - Gold Embroidery | M")).toEqual({ base: "Sweater Black - Gold Embroidery", size: "M" });
-    expect(splitSize("T-shirt | xl")).toEqual({ base: "T-shirt", size: "XL" });
-  });
-  it("ignores pipes that are not sizes (room voucher names)", () => {
-    expect(splitSize("The Vault | 5 players | All Days")).toEqual({ base: "The Vault | 5 players | All Days", size: null });
-    expect(splitSize("Tote bag")).toEqual({ base: "Tote bag", size: null });
+describe("splitVariant", () => {
+  it("splits '<main article> | <variant>' on the first pipe", () => {
+    expect(splitVariant("Sweater Red with gold | M")).toEqual({ base: "Sweater Red with gold", variant: "M" });
+    expect(splitVariant("Hat | Black")).toEqual({ base: "Hat", variant: "Black" });
+    expect(splitVariant("Tote bag")).toEqual({ base: "Tote bag", variant: null });
   });
 });
 
@@ -41,6 +38,10 @@ describe("buildCatalogue", () => {
       it_({ name: "Sweater | S", price: 65, totalStock: 0 }),
       it_({ name: "Sweater | M", price: 65, totalStock: 7, imageMediumUrl: "https://cdn.quinbook.com/x.jpg" }),
       it_({ name: "Tote bag", price: 10, totalStock: 50 }),
+      it_({ name: "Hat | Blue", price: 25, totalStock: 4 }),
+      it_({ name: "Hat | Black", price: 25, totalStock: 0 }),
+      it_({ name: "Sweater | XXL", price: 65, totalStock: 1 }),
+      it_({ name: "Sweater | XS", price: 65, totalStock: 1 }),
       it_({ name: "Hidden", price: 1, visibleOffline: false }),
       it_({ name: "Gone", price: 1, deletedAt: "2026-01-01" }),
       it_({ name: "Elsewhere", price: 1, categoryIds: "99" }),
@@ -51,12 +52,17 @@ describe("buildCatalogue", () => {
   };
   const c = buildCatalogue(stock, { source: "live", now: new Date("2026-12-08T12:00:00Z") });
 
-  it("groups sizes into one product, ordered S M L", () => {
+  it("groups sizes into one product, ordered XS to XXL", () => {
     const sweater = c.products.find((p) => p.name === "Sweater")!;
     expect(sweater.sized).toBe(true);
-    expect(sweater.variants.map((v) => v.size)).toEqual(["S", "M", "L"]);
-    expect(sweater.variants.map((v) => v.stock)).toEqual([0, 7, 2]);
+    expect(sweater.variants.map((v) => v.size)).toEqual(["XS", "S", "M", "L", "XXL"]);
+    expect(sweater.variants.map((v) => v.stock)).toEqual([1, 0, 7, 2, 1]);
     expect(sweater.imageUrl).toBe("https://cdn.quinbook.com/x.jpg");
+  });
+
+  it("groups colour variants too, in Quinbook order", () => {
+    const hat = c.products.find((p) => p.name === "Hat")!;
+    expect(hat.variants.map((v) => [v.size, v.stock])).toEqual([["Blue", 4], ["Black", 0]]);
   });
 
   it("keeps vouchers with credit and price as separate numbers, no stock", () => {

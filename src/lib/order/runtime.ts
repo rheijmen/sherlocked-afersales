@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { getFreshCatalogue } from "@/lib/catalogue/source";
-import { guestDirectory } from "@/lib/guests";
+import { bookingByRef, guestDirectory } from "@/lib/guests";
 import { sumupProvider } from "@/lib/payment/sumup";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
 import { createSaleService } from "./service";
@@ -35,5 +35,6 @@ export const saleService = createSaleService({
   orders: quinbookOrderBooker,
   log: memorySaleLog,
   guests: guestDirectory,
+  bookings: bookingByRef,
   newId: () => randomUUID(),
 });

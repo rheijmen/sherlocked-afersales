@@ -1,7 +1,8 @@
 import { HOSTS, MAX_PAYMENT_ATTEMPTS } from "@/config/app";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
-import { quoteCart } from "./quote";
+import type { BookingInfo } from "@/lib/players";
+import { bookingRefs, quoteCart } from "./quote";
 import type { GuestDirectory, OrderBooker, Sale, SaleLog, SaleRequest, StartSaleResult } from "./types";
 
 // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
@@ -21,6 +22,8 @@ export type SaleServiceDeps = {
   orders: OrderBooker;
   log: SaleLog;
   guests: GuestDirectory;
+  /** Resolves a booking ref (Players lines) to the booking, server-side. */
+  bookings: (ref: string) => Promise<BookingInfo | null>;
   newId: () => string;
   now?: () => Date;
 };
@@ -76,7 +79,9 @@ export function createSaleService(deps: SaleServiceDeps) {
       const host = HOSTS.find((h) => h.id === req.hostId) ?? null;
       if (!host) return { ok: false, error: "unknown_host" };
 
-      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host);
+      const refs = bookingRefs(req.lines);
+      const bookings = Object.fromEntries(await Promise.all(refs.map(async (r) => [r, await deps.bookings(r)] as const)));
+      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings);
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
 
       let recipientEmail: string | null = null;

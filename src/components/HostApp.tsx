@@ -15,9 +15,11 @@ import {
 } from "@/config/app";
 import type { Catalogue, Product, Variant } from "@/lib/catalogue/types";
 import { availableStock, productInStock } from "@/lib/catalogue/types";
+import { isSize } from "@/lib/catalogue/build";
 import { eur, eurShort, maskEmail } from "@/lib/format";
 import { TEXT, type Lang } from "@/lib/i18n";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
+import { quotePlayers, type BookingInfo } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
 import { CartIcon, CategoryIcon, CheckIcon, KeysIcon } from "./icons";
 
@@ -25,11 +27,16 @@ import { CartIcon, CategoryIcon, CheckIcon, KeysIcon } from "./icons";
 // Flow and look follow docs/prototype/host-app.html.
 
 type CartLine = {
+  /** "item:<id>" or "players:<bookingRef>", same as lineKey() on the server. */
+  key: string;
+  /** Quinbook iStockItem; 0 for players lines. */
   itemId: number;
+  /** Players lines only. */
+  players?: { bookingRef: string; add: number };
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch";
+  kind: "voucher" | "merch" | "players";
   label: string;
   detail: string;
 };
@@ -44,6 +51,10 @@ type GuestStage = "mode" | "room" | "pick" | "other" | "confirm";
 type Terms = { itemId: number; creditCents: number; priceCents: number; label: string; step: number };
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const toInput = (l: CartLine) =>
+  l.players
+    ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
+    : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents };
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 const validUntilLabel = () => {
   const d = new Date();
@@ -92,6 +103,7 @@ export default function HostApp() {
   const [toast, setToast] = useState<string | null>(null);
   const [quoteProblems, setQuoteProblems] = useState<{ quote: Quote } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
 
   // guest picker
   const [gs, setGs] = useState<GuestStage>("mode");
@@ -103,7 +115,7 @@ export default function HostApp() {
 
   // payment
   const [attempt, setAttempt] = useState(1);
-  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null } | null>(null);
+  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean } | null>(null);
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
@@ -147,10 +159,13 @@ export default function HostApp() {
     saleRef.current = null;
   }
 
-  function add(line: Omit<CartLine, "qty">) {
+  function add(line: Omit<CartLine, "qty" | "key"> & { key?: string }) {
+    const key = line.key ?? `item:${line.itemId}`;
     setCart((c) => {
-      const f = c.find((l) => l.itemId === line.itemId);
-      return f ? c.map((l) => (l === f ? { ...l, qty: l.qty + 1 } : l)) : [...c, { ...line, qty: 1 }];
+      const f = c.find((l) => l.key === key);
+      // Players: one line per booking; a new choice replaces the old one.
+      if (f && line.kind === "players") return c.map((l) => (l === f ? { ...f, ...line, key, qty: 1 } : l));
+      return f ? c.map((l) => (l === f ? { ...l, qty: l.qty + 1 } : l)) : [...c, { ...line, key, qty: 1 }];
     });
     setQuoteProblems(null);
     flash(`${line.label} toegevoegd`);
@@ -189,7 +204,7 @@ export default function HostApp() {
       const res = await fetch("/api/checkout/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ hostId: host?.id, lines: cart.map((l) => ({ itemId: l.itemId, qty: l.qty, priceCents: l.priceCents })) }),
+        body: JSON.stringify({ hostId: host?.id, lines: cart.map(toInput) }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const quote = (await res.json()) as Quote;
@@ -217,8 +232,9 @@ export default function HostApp() {
     // Take the server's prices; drop or cap lines that are not available.
     setCart((c) =>
       c.flatMap((l) => {
-        const probs = quote.problems.filter((p) => p.itemId === l.itemId);
-        if (probs.some((p) => p.reason === "not_found" || p.reason === "out_of_stock" || p.reason === "not_allowed")) return [];
+        const probs = quote.problems.filter((p) => p.key === l.key);
+        const drop = ["not_found", "out_of_stock", "not_allowed", "booking_not_found", "players_over_max", "players_no_price", "invalid_qty"];
+        if (probs.some((p) => drop.includes(p.reason))) return [];
         let next = { ...l };
         for (const p of probs) {
           if (p.reason === "price_changed") next = { ...next, priceCents: p.priceCents };
@@ -244,7 +260,7 @@ export default function HostApp() {
       clientSaleId,
       hostId: host!.id,
       location,
-      lines: cart.map((l) => ({ itemId: l.itemId, qty: l.qty, priceCents: l.priceCents })),
+      lines: cart.map(toInput),
       recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email }) : undefined,
     };
     try {
@@ -284,7 +300,7 @@ export default function HostApp() {
   }
 
   function finishPaid(vouchers: PaidVoucher[], to: string | null) {
-    setPaid({ vouchers, recipient: to });
+    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch"), players: cart.some((l) => l.kind === "players") });
     setStep("done");
   }
 
@@ -398,7 +414,19 @@ export default function HostApp() {
     );
   else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
   else if (view === "test") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={(p) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p))} category="test" />;
-  else body = <ProductsView catalogue={catalogue} category={view} prod={prod} setProd={setProd} onChoose={(p, v) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p, v))} />;
+  else if (view === "players")
+    body = <PlayersView catalogue={catalogue} onAdd={(line) => add(line)} />;
+  else
+    body = (
+      <ProductsView
+        catalogue={catalogue}
+        category={view}
+        prod={prod}
+        setProd={setProd}
+        onChoose={(p, v) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p, v))}
+        onSoldOut={(p, v) => setSoldOut({ product: p, variant: v })}
+      />
+    );
 
   const showChat = !step && (terms || view === "vouchers");
 
@@ -448,6 +476,26 @@ export default function HostApp() {
       </div>
       {showChat && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
+      {soldOut && (
+        <SoldOutModal
+          name={soldOut.product.name}
+          variant={soldOut.product.sized ? soldOut.variant.size : null}
+          onCancel={() => setSoldOut(null)}
+          onReport={() => {
+            const { product, variant } = soldOut;
+            const v = product.sized ? variant.size : null;
+            setSoldOut(null);
+            flash(`Gemeld: ${product.name}${v ? ` ${v}` : ""} is op`);
+            fetch("/api/stock-reports", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ hostId: host.id, location, itemId: variant.itemId, name: product.name, variant: v }),
+            }).catch(() => {
+              /* best effort */
+            });
+          }}
+        />
+      )}
       {confirmOut && (
         <div className="modal">
           <div className="panel">
@@ -655,9 +703,18 @@ function Swatch({ p }: { p: Product }) {
   return <div className="sw">SHERLOCKED</div>;
 }
 
-function ProductsView(props: { catalogue: Catalogue; category: AppCategoryId; prod: string | null; setProd: (id: string | null) => void; onChoose: (p: Product, v?: Variant) => void }) {
+const allSizes = (p: Product) => p.variants.every((v) => isSize(v.size));
+
+function ProductsView(props: {
+  catalogue: Catalogue;
+  category: AppCategoryId;
+  prod: string | null;
+  setProd: (id: string | null) => void;
+  onChoose: (p: Product, v?: Variant) => void;
+  onSoldOut: (p: Product, v: Variant) => void;
+}) {
   const { catalogue, category, prod } = props;
-  const catName = { vouchers: "Vouchers", clothing: "Clothing", home: "Home", specials: "Specials", test: "Test" }[category];
+  const catName = { vouchers: "Vouchers", players: "Players", clothing: "Clothing", home: "Home", specials: "Specials", test: "Test" }[category];
   const product = prod ? catalogue.products.find((p) => p.id === prod) : null;
   if (product) {
     return (
@@ -674,12 +731,12 @@ function ProductsView(props: { catalogue: Catalogue; category: AppCategoryId; pr
             </p>
           </div>
         </div>
-        <p className="note">Kies een maat. Grijze maten zijn op.</p>
+        <p className="note">Kies een {allSizes(product) ? "maat" : "variant"}. Grijs is op: tik erop om dat te melden.</p>
         <div className="sizes">
           {product.variants.map((v) => {
             const n = availableStock(v);
             return (
-              <button key={v.itemId} className="size" disabled={n <= 0} onClick={() => props.onChoose(product, v)}>
+              <button key={v.itemId} className={`size ${n <= 0 ? "off" : ""}`} onClick={() => (n <= 0 ? props.onSoldOut(product, v) : props.onChoose(product, v))}>
                 {v.size}
                 <small>{n <= 0 ? "op" : Number.isFinite(n) ? `${n} op voorraad` : "beschikbaar"}</small>
               </button>
@@ -704,9 +761,21 @@ function ProductsView(props: { catalogue: Catalogue; category: AppCategoryId; pr
           const inStock = productInStock(p);
           const total = p.variants.reduce((a, v) => a + availableStock(v), 0);
           const min = Math.min(...p.variants.map((v) => v.priceCents));
-          const stockLabel = !inStock ? "· op" : p.sized ? `· ${p.variants.length} maten` : Number.isFinite(total) ? `· ${total} op voorraad` : "";
+          const have = p.variants.filter((v) => availableStock(v) > 0).length;
+          const stockLabel = !inStock
+            ? "· op"
+            : p.sized
+              ? `· ${have} van ${p.variants.length} ${allSizes(p) ? "maten" : "kleuren"}`
+              : Number.isFinite(total)
+                ? `· ${total} op voorraad`
+                : "";
           return (
-            <button key={p.id} className="tile" disabled={!inStock} onClick={() => props.onChoose(p)}>
+            <button
+              key={p.id}
+              className={`tile ${inStock ? "" : "off"}`}
+              // A sold-out single item stays tappable: it opens the "report sold out" question.
+              onClick={() => (!inStock && !p.sized ? props.onSoldOut(p, p.variants[0]) : props.onChoose(p))}
+            >
               <Swatch p={p} />
               <span>
                 <b>{p.name}</b>
@@ -742,6 +811,12 @@ function problemText(p: QuoteProblem): string {
       return "alleen voor het testaccount";
     case "invalid_qty":
       return "ongeldig aantal";
+    case "booking_not_found":
+      return "boeking niet meer gevonden";
+    case "players_over_max":
+      return `meer dan het maximum${p.max ? ` (${p.max})` : ""} spelers`;
+    case "players_no_price":
+      return "geen prijs voor dit aantal spelers in Quinbook";
   }
 }
 
@@ -771,7 +846,7 @@ function CartView(props: {
         </div>
       </>
     );
-  const label = (id: number) => cart.find((l) => l.itemId === id)?.label ?? `#${id}`;
+  const label = (key: string) => cart.find((l) => l.key === key)?.label ?? key;
   return (
     <>
       <div className="top">
@@ -786,7 +861,7 @@ function CartView(props: {
           <ul>
             {problems.problems.map((p, i) => (
               <li key={i}>
-                {label(p.itemId)}: {problemText(p)}
+                {label(p.key)}: {problemText(p)}
               </li>
             ))}
             {problems.errors.includes("below_card_minimum") && <li>Totaal is onder € 1,00: SumUp weigert dat.</li>}
@@ -798,12 +873,15 @@ function CartView(props: {
       )}
       <div className="panel">
         {cart.map((l, i) => (
-          <div className="line" key={l.itemId}>
+          <div className="line" key={l.key}>
             <div>
               <b>{l.label}</b>
               <br />
               <span className="note">{l.detail}</span>
             </div>
+            {l.kind === "players" ? (
+              <span />
+            ) : (
             <div className="qty">
               <button className="qb" aria-label="Minder" onClick={() => setCart(l.qty <= 1 ? cart.filter((_, j) => j !== i) : cart.map((x, j) => (j === i ? { ...x, qty: x.qty - 1 } : x)))}>
                 −
@@ -813,6 +891,7 @@ function CartView(props: {
                 +
               </button>
             </div>
+            )}
             <b className="lp">{eur(l.qty * l.priceCents)}</b>
             <button className="rm" onClick={() => setCart(cart.filter((_, j) => j !== i))}>
               Verwijder
@@ -988,7 +1067,7 @@ function GuestStep(props: {
           {recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)}
         </p>
         {props.cart.map((l) => (
-          <div key={l.itemId} className="line two-col">
+          <div key={l.key} className="line two-col">
             <span>
               {l.qty} × {l.label}
             </span>
@@ -1101,7 +1180,7 @@ function RepairStep({ onDone }: { onDone: () => void }) {
   );
 }
 
-function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null } | null; host: Host; onDone: () => void }) {
+function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean } | null; host: Host; onDone: () => void }) {
   const vouchers = paid?.vouchers ?? [];
   return (
     <div className="center">
@@ -1132,9 +1211,9 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
             </div>
             {paid?.recipient && <p className="note">Quinbook mailt de voucher naar {paid.recipient}</p>}
           </>
-        ) : (
-          <p className="note">Order geboekt in Quinbook, voorraad bijgewerkt.</p>
-        )}
+        ) : null}
+        {paid?.merch && <p className="note">Order geboekt in Quinbook, voorraad bijgewerkt.</p>}
+        {paid?.players && <p className="note">Aantal spelers in de boeking bijgewerkt.</p>}
         <p className="note">Verkoop op naam van {host.name}.</p>
         <p className="actions">
           <button className="go" onClick={onDone}>
@@ -1228,5 +1307,259 @@ function PricesModal({ catalogue, T, onClose }: { catalogue: Catalogue; T: TT; o
         </div>
       </div>
     </div>
+  );
+}
+
+function SoldOutModal({ name, variant, onCancel, onReport }: { name: string; variant: string | null; onCancel: () => void; onReport: () => void }) {
+  const what = `${name}${variant ? ` ${variant}` : ""}`;
+  return (
+    <div className="modal">
+      <div className="panel">
+        <h2>
+          {name}
+          {variant ? ` · ${variant}` : ""} is op
+        </h2>
+        <p>
+          Wil je melden dat de voorraad van <b>{what}</b> op is? Dan wordt dat doorgegeven zodat er bijbesteld of aangevuld kan worden.
+        </p>
+        <div className="row">
+          <button className="ghost" onClick={onCancel}>
+            Annuleren
+          </button>
+          <button className="go" onClick={onReport}>
+            Ja, melden
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type PlayersStage = "mode" | "room" | "pick" | "other" | "add";
+
+// Players: add players to an existing booking. The price difference comes from the room price
+// table (Quinbook room voucher items). Bookings come from a MOCKED route for now (/api/bookings);
+// updating the booking in Quinbook is being researched by the quinbook stream.
+function PlayersView({ catalogue, onAdd }: { catalogue: Catalogue; onAdd: (line: Omit<CartLine, "qty">) => void }) {
+  const [stage, setStage] = useState<PlayersStage>("mode");
+  const [mode, setMode] = useState<"done" | "next" | "other" | null>(null);
+  const [room, setRoom] = useState<string | null>(null);
+  const [list, setList] = useState<BookingInfo[] | null>(null);
+  const [booking, setBooking] = useState<BookingInfo | null>(null);
+  const [k, setK] = useState(1);
+  const [email, setEmail] = useState("");
+  const [miss, setMiss] = useState(false);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/bookings", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => setList(d.bookings ?? []))
+      .catch(() => setList([]));
+  }, []);
+
+  const MODES = { done: ["Net gespeeld", "Groep die net uit een kamer komt"], next: ["Moet nog beginnen", "Groep die zo gaat spelen"], other: ["Ander e-mailadres", "Zoek de boeking op e-mail"] } as const;
+  const choose = (b: BookingInfo) => {
+    setBooking(b);
+    setK(1);
+    setStage("add");
+  };
+  const back = () => {
+    const prev: Record<PlayersStage, PlayersStage> = { mode: "mode", room: "mode", other: "mode", pick: "room", add: mode === "other" ? "other" : "pick" };
+    const b = prev[stage];
+    if (b === "mode") setMode(null);
+    setStage(b);
+  };
+  async function find() {
+    setSearching(true);
+    try {
+      const r = await fetch(`/api/bookings?email=${encodeURIComponent(email)}`, { cache: "no-store" });
+      const b = r.ok ? ((await r.json()).booking as BookingInfo | null) : null;
+      if (!b) return setMiss(true);
+      choose(b);
+    } catch {
+      setMiss(true);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  let title = "Spelers toevoegen";
+  let body: React.ReactNode = null;
+  if (stage === "mode")
+    body = (
+      <>
+        <p className="note">Voeg spelers toe aan een bestaande boeking. De prijs komt uit Quinbook.</p>
+        <div className="choices">
+          {(Object.keys(MODES) as (keyof typeof MODES)[]).map((m) => (
+            <button
+              key={m}
+              className="tile choice"
+              onClick={() => {
+                setMode(m);
+                setMiss(false);
+                setStage(m === "other" ? "other" : "room");
+              }}
+            >
+              <b>{MODES[m][0]}</b>
+              <span className="sub">{MODES[m][1]}</span>
+            </button>
+          ))}
+        </div>
+      </>
+    );
+  if (stage === "room") {
+    title = "Welke kamer?";
+    body = (
+      <>
+        {list === null && <p className="note">Boekingen laden…</p>}
+        <div className="choices four">
+          {ROOMS.map((r) => {
+            const x = list?.find((b) => b.room === r && b.when === mode);
+            return (
+              <button
+                key={r}
+                className="tile choice"
+                disabled={!x}
+                onClick={() => {
+                  setRoom(r);
+                  setStage("pick");
+                }}
+              >
+                <b>{r}</b>
+                <span className="sub">{x ? `${mode === "done" ? "Gestart" : "Begint"} ${hm(x.start)}` : "Geen boeking"}</span>
+              </button>
+            );
+          })}
+        </div>
+        {list !== null && !list.length && <p className="note">Geen boekingen beschikbaar. Zoek op e-mailadres.</p>}
+      </>
+    );
+  }
+  if (stage === "pick") {
+    title = "Welke boeking?";
+    body = (list ?? [])
+      .filter((b) => b.room === room && b.when === mode)
+      .map((b) => (
+        <button key={b.ref} className="guest" onClick={() => choose(b)}>
+          <span className="t">{hm(b.start)}</span>
+          <span>
+            <b>{b.shortName}</b> · {b.players} spelers
+            <br />
+            <span className="e">{b.maskedEmail}</span>
+          </span>
+          <span className="tag">Kies</span>
+        </button>
+      ));
+  }
+  if (stage === "other") {
+    title = "Boeking zoeken";
+    body = (
+      <div className="panel" style={{ maxWidth: 560 }}>
+        <label htmlFor="plmail" className="note">
+          E-mailadres van de boeker
+        </label>
+        <input
+          type="email"
+          id="plmail"
+          autoComplete="off"
+          inputMode="email"
+          value={email}
+          placeholder="naam@voorbeeld.nl"
+          onChange={(e) => {
+            setEmail(e.target.value.trim());
+            setMiss(false);
+          }}
+        />
+        <div className="tot">
+          <span className="note">{miss ? "Geen boeking van vandaag op dit adres." : "Zoekt in de boekingen van vandaag"}</span>
+          <button className="go" disabled={!EMAIL_RE.test(email) || searching} onClick={find}>
+            Zoek
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (stage === "add" && booking) {
+    title = "+ speler";
+    const q = quotePlayers(catalogue.roomPrices, booking, k);
+    const qMore = quotePlayers(catalogue.roomPrices, booking, k + 1);
+    const cur = quotePlayers(catalogue.roomPrices, booking, 1);
+    body = (
+      <div className="panel" style={{ maxWidth: 620 }}>
+        <span className="note">
+          {booking.room} · {hm(booking.start)} · {booking.shortName} ({booking.maskedEmail})
+        </span>
+        <div className="line two-col" style={{ marginTop: 14 }}>
+          <span>Nu: {booking.players} spelers</span>
+          <b>{cur.ok ? eur(cur.currentCents) : "–"}</b>
+        </div>
+        <div className="line" style={{ gridTemplateColumns: "minmax(0,1fr) auto auto auto" }}>
+          <span>Erbij</span>
+          <button className="qb" aria-label="Minder" disabled={k <= 1} onClick={() => setK(k - 1)}>
+            −
+          </button>
+          <b style={{ fontSize: 24, minWidth: 28, textAlign: "center" }}>{k}</b>
+          <button className="qb" aria-label="Meer" disabled={!qMore.ok} onClick={() => setK(k + 1)}>
+            +
+          </button>
+        </div>
+        <div className="line two-col">
+          <span>Wordt: {booking.players + k} spelers</span>
+          <b>{q.ok ? eur(q.newCents) : "–"}</b>
+        </div>
+        {q.ok ? (
+          <div className="tot">
+            <div>
+              <span className="note">Bijbetalen</span>
+              <div className="amt">{eur(q.diffCents)}</div>
+            </div>
+            <button
+              className="go"
+              onClick={() => {
+                onAdd({
+                  key: `players:${booking.ref}`,
+                  itemId: 0,
+                  players: { bookingRef: booking.ref, add: k },
+                  priceCents: q.diffCents,
+                  creditCents: null,
+                  kind: "players",
+                  label: `+${k} speler${k > 1 ? "s" : ""} · ${booking.room}`,
+                  detail: `${hm(booking.start)} · ${booking.shortName} (${booking.players} → ${booking.players + k})`,
+                });
+                setStage("mode");
+                setMode(null);
+                setRoom(null);
+                setBooking(null);
+              }}
+            >
+              In winkelwagen
+            </button>
+          </div>
+        ) : (
+          <p className="note">
+            {q.reason === "over_max" ? "Maximaal aantal spelers voor deze kamer bereikt." : `${booking.room} heeft geen prijs per speler in Quinbook.`}
+          </p>
+        )}
+        <p className="note">Na betaling past Quinbook het aantal spelers in de boeking aan.</p>
+      </div>
+    );
+  }
+  const crumbs = mode && stage !== "mode" ? `${MODES[mode][0]}${room && stage !== "room" && mode !== "other" ? ` › ${room}` : ""}` : "";
+  return (
+    <>
+      <div className="top">
+        <div>
+          {stage !== "mode" && (
+            <button className="back" onClick={back}>
+              ‹ Terug
+            </button>
+          )}
+          <h1 style={stage !== "mode" ? { marginTop: 16 } : undefined}>{title}</h1>
+          {crumbs && <p className="note">{crumbs}</p>}
+        </div>
+      </div>
+      {body}
+    </>
   );
 }

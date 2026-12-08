@@ -55,17 +55,21 @@ export function demoStock(): QuinbookStockResponse {
     voucher(200, 170),
     voucher(225, 191.25),
     voucher(250, 212.5),
-    ...sized("Sweater Black - Gold Embroidery", 65, { S: 8, M: 22, L: 20, XL: 10 }),
-    ...sized("Sweater Green - White Print", 55, { S: 1, M: 3, L: 2, XL: 1 }),
-    ...sized("Sweater Red - Black Print", 55, { S: 2, M: 2, L: 3, XL: 0 }),
-    ...sized("Sweater Blue - Gold Print", 55, { S: 0, M: 0, L: 0, XL: 0 }),
-    ...sized("T-Shirt Black - Gold Embroidery", 29.95, { S: 6, M: 10, L: 9, XL: 6 }),
-    ...sized("T-Shirt White - Gold Embroidery", 29.95, { S: 3, M: 5, L: 5, XL: 2 }),
-    item({ name: "Tote bag - Black with gold", price: 10, cat: [CAT.clothing], totalStock: 50 }),
+    // Mirrors the SumUp POS catalogue (items export 2026-12-08), one Quinbook item per size.
+    ...sized("Sweater Red with gold", 55, { XS: 0, S: 2, M: 3, L: 3, XL: 1, XXL: 0 }),
+    ...sized("Sweater Red with black", 55, { XS: 1, S: 2, M: 2, L: 3, XL: 0, XXL: 0 }),
+    ...sized("Sweater Green with white", 55, { XS: 0, S: 1, M: 3, L: 2, XL: 1, XXL: 1 }),
+    ...sized("Sweater Blue with gold", 55, { XS: 0, S: 0, M: 0, L: 0, XL: 0, XXL: 0 }),
+    ...sized("Premium Sweater", 65, { XS: 2, S: 8, M: 22, L: 20, XL: 10, XXL: 3 }),
+    ...sized("T-shirt White", 29.95, { XS: 1, S: 3, M: 5, L: 5, XL: 2, XXL: 0 }),
+    ...sized("T-shirt Blue", 29.95, { XS: 0, S: 4, M: 6, L: 6, XL: 3, XXL: 1 }),
+    ...sized("Hat", 25, { Blue: 4, Black: 0 }),
+    item({ name: "Tote bag", price: 10, cat: [CAT.clothing], totalStock: 50 }),
     item({ name: "The Emerald Flame<BR>Home mystery", price: 89, cat: [CAT.home], totalStock: 30 }),
     item({ name: "The Medusa Report<BR>Home mystery", price: 54, cat: [CAT.home], totalStock: 32 }),
     item({ name: "The Vandermist Dossier<BR>Home mystery", price: 54, cat: [CAT.home], totalStock: 27 }),
     item({ name: "Mary's Dream Journal<BR>Book", price: 12.5, cat: [CAT.home], totalStock: 14, taxrate: 9, iTaxgroup: 13136 }),
+    item({ name: "Mug<BR>Sherlocked mug", price: 15, cat: [CAT.home], totalStock: 0 }),
     item({ name: "Alchemist Candle<BR>Demo special", price: 24.5, cat: [CAT.specials], totalStock: 6 }),
     voucher(1, 1, "TEST-VOUCHER", [CAT.test]),
     ...roomPrice("The Vault", 4, 199, 209),
@@ -95,15 +99,15 @@ export function demoStock(): QuinbookStockResponse {
   };
 }
 
-export type DemoGuest = { name: string; email: string; room: string; startOffsetMin: number; when: "done" | "next" };
+export type DemoGuest = { name: string; email: string; room: string; startOffsetMin: number; when: "done" | "next"; players: number };
 
-// Fake guests for the recipient picker in demo mode. No real guest data in the UI.
+// Fake guests (bookers) for the recipient and Players pickers in demo mode. No real guest data in the UI.
 export const DEMO_GUESTS: DemoGuest[] = [
-  { name: "Sanne Vermeulen", email: "sanne.vermeulen@example.com", room: "The Vault", startOffsetMin: -75, when: "done" },
-  { name: "Tom Willems", email: "t.willems@example.com", room: "The Architect", startOffsetMin: -60, when: "done" },
-  { name: "Julia Schneider", email: "julia.schneider@example.com", room: "The Alchemist", startOffsetMin: -90, when: "done" },
-  { name: "Mark de Boer", email: "markdeboer@example.com", room: "Brain Fog", startOffsetMin: -45, when: "done" },
-  { name: "Priya Nair", email: "priya.nair@example.com", room: "The Vault", startOffsetMin: 30, when: "next" },
-  { name: "Lucas Martin", email: "lucas.martin@example.com", room: "The Architect", startOffsetMin: 45, when: "next" },
-  { name: "Emma Laurent", email: "emma.laurent@example.com", room: "The Alchemist", startOffsetMin: 15, when: "next" },
+  { name: "Sanne Vermeulen", email: "sanne.vermeulen@example.com", room: "The Vault", startOffsetMin: -75, when: "done", players: 4 },
+  { name: "Tom Willems", email: "t.willems@example.com", room: "The Architect", startOffsetMin: -60, when: "done", players: 3 },
+  { name: "Julia Schneider", email: "julia.schneider@example.com", room: "The Alchemist", startOffsetMin: -90, when: "done", players: 5 },
+  { name: "Mark de Boer", email: "markdeboer@example.com", room: "Brain Fog", startOffsetMin: -45, when: "done", players: 4 },
+  { name: "Priya Nair", email: "priya.nair@example.com", room: "The Vault", startOffsetMin: 30, when: "next", players: 6 },
+  { name: "Lucas Martin", email: "lucas.martin@example.com", room: "The Architect", startOffsetMin: 45, when: "next", players: 2 },
+  { name: "Emma Laurent", email: "emma.laurent@example.com", room: "The Alchemist", startOffsetMin: 15, when: "next", players: 4 },
 ];

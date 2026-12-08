@@ -41,6 +41,7 @@ function setup(results: PaymentResult[], opts: { bookFails?: boolean } = {}) {
     orders,
     log,
     guests: { emailFor: async (ref) => (ref === "g1" ? "guest@example.com" : null) },
+    bookings: async () => null,
     newId: () => `sale-${++n}`,
   });
   return { svc, calls };

@@ -18,6 +18,17 @@ Builds, runs and passes tests locally. Demo mode runs the full flow end to end (
 | Are secrets kept off the browser? | Grepped the client bundle (`.next/static`) for the Quinbook and SumUp values and for `api3.quinbook`/`client_credentials` | Not found; only a UI text mentions the flag name | grep on 2026-12-08 | Quinbook is called only from server routes |
 | Installable and offline? | Playwright: service worker registered, reload while offline | Caches `shell-v1` (4) and `static-v1` (10); offline reload shows the login screen; catalogue comes from localStorage | Playwright run | PWA works; install prompt itself needs HTTPS (Vercel) |
 
+## Update 2026-12-08 (orchestrator rules, prototype commit 3cfeb26)
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Sizes and colours grouped on `<main article> \| <variant>`? | Builder groups on the text before the first ` \| ` in sized categories (Clothing, Specials); sizes ordered XS..XXL, colours in Quinbook order | `Hat \| Blue` / `Hat \| Black` become one tile "1 van 2 kleuren"; sweaters "4 van 6 maten" | `tests/catalogue.test.ts`, Playwright | As specified. Room voucher names with pipes are not affected (only sized, non-voucher items) |
+| Sold out still tappable, with a report? | Tap a grey size, and a sold-out single item (Mug) | Modal "Wil je melden dat de voorraad van Hat Black op is?" with Annuleren / Ja, melden, then toast "Gemeld: Hat Black is op". `POST /api/stock-reports` answers 202 and only logs on the server | Playwright, server log line `stock report` | Where the report goes (OS, mail, Telegram) is still open: route is a stub |
+| Players category | Players after Vouchers: Net gespeeld / Moet nog beginnen / Ander e-mailadres, booking with current players and price, stepper capped at the room max, difference to pay, line into the normal cart, paid | Vault 4 -> 6 weekday: EUR 199 -> 219, pay EUR 20.00; email search finds the booking or says "Geen boeking van vandaag op dit adres"; Brain Fog: no price per player | `tests/quote.test.ts` (players), Playwright | UI done against a MOCKED `GET /api/bookings` (demo data; live answers 501). Server re-checks the difference in `/api/checkout/quote`. Booking update in Quinbook is not built: `quinbookOrderBooker` refuses players lines until the quinbook stream knows the API |
+| Catalogue like the SumUp export | Demo data: 4 sweater colours (55), Premium Sweater (65), T-shirt White/Blue (29.95), Hat Blue/Black (25), Tote (10); Home: Emerald Flame, Medusa, Vandermist, Dream Journal, Mug (15), sizes XS-XXL | 32 tests passing, build OK, both Playwright runs without console errors | local runs | Demo mirrors the target catalogue |
+
+Open from this update: is Friday evening "weekend" for player pricing (now: Saturday and Sunday use the all-days column)? Host commission on players: none in the app today.
+
 ## What is built
 
 - **Server routes** (the only code that talks to Quinbook; `server-only` guards the build):
@@ -29,7 +40,7 @@ Builds, runs and passes tests locally. Demo mode runs the full flow end to end (
 - **Sale service** (`src/lib/order/service.ts`): re-check, log the sale with the host, payment on the reader with auto-retry up to 3 declines, only then the Quinbook order (cart, checkout, payment `"sumup"` with the SumUp transaction code), then read the voucher codes. Idempotent per checkout. Paid but booking failed becomes `needs_repair`, never charged twice.
 - **Quinbook client** (`src/lib/quinbook/client.ts`): OAuth client_credentials as in `scripts/phase0/lib.mjs`; `quinbookWrite` refuses every write while the flag is off.
 - **SumUp stub** (`src/lib/payment/sumup.ts`) implementing `PaymentProvider` (`startCheckout`, `getResult`, `cancel`), with the proven endpoints noted for the sumup stream.
-- **Screens** (`src/components/HostApp.tsx`): login by surname letter then name; left rail with Vouchers, Clothing, Home (+ Specials, Test); sizes as a second layer; cart; voucher terms once per cart; stepped recipient picker; pay screen with retry banner; fail, repair and paid screens; NL/EN toggle on guest screens; FAQ chat; room prices modal; Sherlocked yellow, never green.
+- **Screens** (`src/components/HostApp.tsx`): login by surname letter then name; left rail with Vouchers, Players, Clothing, Home (+ Specials, Test); sizes and colours as a second layer, sold-out report; cart; voucher terms once per cart; stepped recipient picker; pay screen with retry banner; fail, repair and paid screens; NL/EN toggle on guest screens; FAQ chat; room prices modal; Sherlocked yellow, never green.
 - **PWA**: `app/manifest.ts`, icons, `public/sw.js` (shell and static cache, product images cache-first, catalogue network-first, sales never cached). The tablet keeps the catalogue in localStorage and refreshes it daily or on tap ("vernieuwen" on the login screen).
 - **Config** (`src/config/app.ts`): host list (placeholder names), locations Beurs / Alchemist, category mapping. A tablet sets its location once with `?location=alchemist`.
 

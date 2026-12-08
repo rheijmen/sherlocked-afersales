@@ -27,16 +27,26 @@ export function cleanName(raw: string): { name: string; subtitle: string | null 
   return { name: parts[0] ?? raw.trim(), subtitle: parts.slice(1).join(" · ") || null };
 }
 
-/** "Sweater Black - Gold Embroidery | M" -> { base: "Sweater Black - Gold Embroidery", size: "M" }. */
-export function splitSize(name: string): { base: string; size: string | null } {
-  const m = name.match(/^(.*\S)\s*\|\s*([^|]+?)\s*$/);
-  if (!m) return { base: name, size: null };
-  const size = m[2].toUpperCase();
-  if (!SIZE_ORDER.includes(size)) return { base: name, size: null };
-  return { base: m[1], size: size === "ONE SIZE" ? "One size" : size };
+/**
+ * Clothing naming convention in Quinbook (orchestrator, 2026-12-08): every size or colour is its
+ * own item named "<main article> | <variant>", e.g. "Sweater Red with gold | M", "Hat | Black".
+ * The app groups on the text before the first " | ".
+ */
+export function splitVariant(name: string): { base: string; variant: string | null } {
+  const i = name.indexOf(" | ");
+  if (i <= 0) return { base: name, variant: null };
+  const variant = name.slice(i + 3).trim();
+  return variant ? { base: name.slice(0, i).trim(), variant } : { base: name, variant: null };
 }
 
-const sizeRank = (s: string | null) => (s === null ? -1 : SIZE_ORDER.indexOf(s.toUpperCase()));
+/** Known sizes first in size order, then other variants (colours) in Quinbook order. */
+const sizeRank = (s: string | null) => {
+  if (s === null) return -1;
+  const i = SIZE_ORDER.indexOf(s.toUpperCase());
+  return i === -1 ? SIZE_ORDER.length : i;
+};
+
+export const isSize = (v: string | null) => v !== null && SIZE_ORDER.includes(v.toUpperCase());
 
 function categoryIdsOf(item: QuinbookStockItem): number[] {
   return (item.categoryIds ?? "")
@@ -106,6 +116,7 @@ export function buildCatalogue(
   const seenItems = new Set<number>();
 
   for (const cat of categories) {
+    if (cat.flow) continue; // flows (Players) have no items of their own
     const qbCats = cat.quinbook.map((n) => byName.get(n.toLowerCase())).filter((c) => !!c);
     if (!qbCats.length) {
       warnings.push(`App category "${cat.name}": none of the Quinbook categories ${cat.quinbook.map((n) => `"${n}"`).join(", ")} exist`);
@@ -126,7 +137,7 @@ export function buildCatalogue(
       seenItems.add(item.iStockItem);
       const voucher = isVoucher(item);
       const { name, subtitle } = cleanName(item.name);
-      const { base, size } = cat.sized && !voucher ? splitSize(name) : { base: name, size: null };
+      const { base, variant: size } = cat.sized && !voucher ? splitVariant(name) : { base: name, variant: null };
       const sort = Math.min(...categoryIdsOf(item).filter((id) => qbIds.has(id)).map((id) => sortIn(item, id)));
       const key = size ? `group:${cat.id}:${base.toLowerCase()}` : `item:${item.iStockItem}`;
       const existing = groups.get(key);
@@ -149,6 +160,7 @@ export function buildCatalogue(
       });
     }
     for (const p of groups.values()) {
+      // Stable sort keeps Quinbook order among non-size variants.
       p.variants.sort((a, b) => sizeRank(a.size) - sizeRank(b.size));
       products.push(p);
     }

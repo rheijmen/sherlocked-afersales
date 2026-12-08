@@ -9,8 +9,8 @@ const host = HOSTS.find((h) => !h.test)!;
 const testHost = HOSTS.find((h) => h.test)!;
 const byName = (n: string) => cat.products.find((p) => p.name === n)!;
 const v150 = cat.products.find((p) => p.variants[0].creditCents === 15000)!.variants[0];
-const sweaterM = byName("Sweater Black - Gold Embroidery").variants.find((v) => v.size === "M")!;
-const sweaterXL = byName("Sweater Red - Black Print").variants.find((v) => v.size === "XL")!; // stock 0
+const sweaterM = byName("Premium Sweater").variants.find((v) => v.size === "M")!;
+const sweaterXL = byName("Sweater Red with black").variants.find((v) => v.size === "XL")!; // stock 0
 const testVoucher = cat.products.find((p) => p.category === "test")!.variants[0];
 
 describe("quoteCart", () => {
@@ -24,13 +24,13 @@ describe("quoteCart", () => {
   it("flags a price that changed since the tablet cached the catalogue", () => {
     const q = quoteCart(cat, [{ itemId: v150.itemId, qty: 1, priceCents: 12000 }], host);
     expect(q.ok).toBe(false);
-    expect(q.problems).toEqual([{ itemId: v150.itemId, reason: "price_changed", priceCents: 12750 }]);
+    expect(q.problems).toEqual([{ key: `item:${v150.itemId}`, reason: "price_changed", priceCents: 12750 }]);
   });
 
   it("flags out-of-stock and insufficient stock (merged duplicate lines)", () => {
     expect(quoteCart(cat, [{ itemId: sweaterXL.itemId, qty: 1, priceCents: 5500 }], host).problems[0].reason).toBe("out_of_stock");
     const q = quoteCart(cat, [{ itemId: sweaterM.itemId, qty: 20, priceCents: 6500 }, { itemId: sweaterM.itemId, qty: 5, priceCents: 6500 }], host);
-    expect(q.problems).toEqual([{ itemId: sweaterM.itemId, reason: "insufficient_stock", available: 22 }]);
+    expect(q.problems).toEqual([{ key: `item:${sweaterM.itemId}`, reason: "insufficient_stock", available: 22 }]);
   });
 
   it("never limits vouchers by stock", () => {
@@ -46,5 +46,31 @@ describe("quoteCart", () => {
   it("lets only a test host sell TEST items", () => {
     expect(quoteCart(cat, [{ itemId: testVoucher.itemId, qty: 1, priceCents: 100 }], host).problems[0].reason).toBe("not_allowed");
     expect(quoteCart(cat, [{ itemId: testVoucher.itemId, qty: 1, priceCents: 100 }], testHost).ok).toBe(true);
+  });
+});
+
+describe("quoteCart: players", () => {
+  const vault4 = { ref: "b1", room: "The Vault", start: "", when: "done" as const, shortName: "S V.", maskedEmail: "x", players: 4, weekend: false };
+  const fog = { ...vault4, ref: "b2", room: "Brain Fog" };
+  const line = (add: number, priceCents: number, bookingRef = "b1") => ({ type: "players" as const, bookingRef, add, priceCents });
+
+  it("charges the room price difference (Vault 4 -> 6 weekday: 219 - 199)", () => {
+    const q = quoteCart(cat, [line(2, 2000)], host, { b1: vault4 });
+    expect(q.ok).toBe(true);
+    expect(q.lines[0]).toMatchObject({ kind: "players", priceCents: 2000, booking: { room: "The Vault", from: 4, to: 6 } });
+  });
+
+  it("uses the all-days column at the weekend (209 -> 219)", () => {
+    expect(quoteCart(cat, [line(1, 1000)], host, { b1: { ...vault4, weekend: true } }).ok).toBe(true);
+  });
+
+  it("caps at the room maximum, flags unknown bookings and rooms without prices", () => {
+    expect(quoteCart(cat, [line(4, 0)], host, { b1: vault4 }).problems[0]).toMatchObject({ reason: "players_over_max", max: 7 });
+    expect(quoteCart(cat, [line(1, 1000, "zz")], host, {}).problems[0].reason).toBe("booking_not_found");
+    expect(quoteCart(cat, [line(1, 1000, "b2")], host, { b2: fog }).problems[0].reason).toBe("players_no_price");
+  });
+
+  it("flags a stale players price", () => {
+    expect(quoteCart(cat, [line(1, 500)], host, { b1: vault4 }).problems[0]).toEqual({ key: "players:b1", reason: "price_changed", priceCents: 1000 });
   });
 });
