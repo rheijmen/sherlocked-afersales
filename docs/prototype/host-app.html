@@ -136,8 +136,8 @@ const HOSTS=["Test Account","Anouk Bakker","Jesse Bos","Mila Brouwer","Daan de G
 const surname=n=>n.split(" ").filter(w=>!/^(de|van|der|den|het|ter)$/i.test(w)).slice(1).join(" ")||n;
 const CATS=[
  {id:"vouchers",name:"Vouchers",icon:"M4 7h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"},
- {id:"kleding",name:"Kleding",icon:"M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8z"},
- {id:"games",name:"Games en boeken",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"},
+ {id:"kleding",name:"Clothing",icon:"M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8z"},
+ {id:"games",name:"Home",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"},
  {id:"test",name:"Test",icon:"M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",testOnly:1}];
 const VOUCHERS=[100,125,150,200,225,250].map(v=>({id:"v"+v,cat:"vouchers",credit:v,price:+(v*.85).toFixed(2)}));
 const SZ=["S","M","L","XL"];
@@ -192,11 +192,11 @@ function rail(){
  <button class="cartbtn ${c?"has":""}" data-view="cart"><small>Winkelwagen</small><b>${c?c+" × · "+eur(cartTotal()):"Leeg"}</b></button>
  <button class="out" data-askout>Uitloggen</button></nav>`}
 const T={
- nl:{h:"Vouchers",sub:"15% korting op escape room tegoed",credit:"Tegoed",pay:"Jij betaalt",save:"Je bespaart",free:"Vrij bedrag",min:"Minimaal €100 tegoed",add:"Kies",back:"‹ Terug",title:c=>`Jouw voucher: €${c} tegoed`,
+ nl:{h:"Vouchers",sub:"15% korting op escape room tegoed",credit:"Tegoed",pay:"Betaal",save:"Je bespaart",free:"Vrij bedrag",min:"Minimaal €100 tegoed",add:"Kies",back:"‹ Terug",title:c=>`Jouw voucher: €${c} tegoed`,
   s:[c=>`Deze voucher is <b>€${c}</b> waard en is <b>3 jaar</b> geldig.`,()=>`Te gebruiken als je online boekt voor <b>The Vault, The Architect, The Alchemist of Brain Fog</b>. Het bedrag gaat van je boeking af.`,()=>`Geen restitutie, niet in te wisselen voor geld, en <b>één keer</b> te gebruiken: een restant vervalt.`],
   clear:"Duidelijk",ok:"Is dat akkoord? Dan is de 15% korting voor jou!",agree:"Akkoord, ik wil de korting",q:"Vragen?",hi:"Hoi! Tik op een vraag:",other:"Andere vraag? Vraag het gerust aan de host.",
   faq:[["Waar kan ik hem gebruiken?","Voor The Vault, The Architect, The Alchemist en Brain Fog. Niet voor games of merch."],["Hoe gebruik ik hem?","Je krijgt de voucher per e-mail. Vul de code in als je online boekt; het tegoed gaat van het totaal af."],["Wat als mijn boeking minder kost?","Dan vervalt het restant, want de voucher is één keer te gebruiken. Kies dus een bedrag dat past bij je groep."],["Wat als mijn boeking meer kost?","Dan betaal je het verschil gewoon bij het boeken."],["Kan ik vouchers combineren?","Nee, één voucher per boeking."],["Mag ik elke dag spelen?","Ja, geen dagbeperkingen. De voucher is 3 jaar geldig."]]},
- en:{h:"Vouchers",sub:"15% off escape room credit",credit:"Credit",pay:"You pay",save:"You save",free:"Custom amount",min:"Minimum €100 credit",add:"Choose",back:"‹ Back",title:c=>`Your voucher: €${c} credit`,
+ en:{h:"Vouchers",sub:"15% off escape room credit",credit:"Credit",pay:"Pay",save:"You save",free:"Custom amount",min:"Minimum €100 credit",add:"Choose",back:"‹ Back",title:c=>`Your voucher: €${c} credit`,
   s:[c=>`This voucher is worth <b>€${c}</b> and is valid for <b>3 years</b>.`,()=>`Use it when you book online for <b>The Vault, The Architect, The Alchemist or Brain Fog</b>. The amount comes off your booking.`,()=>`Non-refundable, not exchangeable for cash, and valid for <b>one use</b>: any remaining credit expires.`],
   clear:"Got it",ok:"Sounds good? Then the 15% discount is yours!",agree:"Agreed, I'll take the discount",q:"Questions?",hi:"Hi! Tap a question:",other:"Something else? Just ask the host.",
   faq:[["Where can I use it?","For The Vault, The Architect, The Alchemist and Brain Fog. Not for games or merch."],["How do I use it?","You get the voucher by email. Enter the code when you book online; the credit comes off the total."],["What if my booking costs less?","The rest expires, as the voucher is single use. So pick an amount that fits your group."],["What if my booking costs more?","You simply pay the difference when you book."],["Can I combine vouchers?","No, one voucher per booking."],["Can I play any day?","Yes, no day restrictions. The voucher is valid for 3 years."]]}};
