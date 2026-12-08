@@ -169,7 +169,7 @@ const pad2=n=>String(n).padStart(2,"0");
 const hm=d=>pad2(d.getHours())+":"+pad2(d.getMinutes());
 const now=new Date();
 const at=m=>{const d=new Date(now);d.setMinutes(Math.round((d.getMinutes()+m)/15)*15,0,0);return d};
-const ROOMS=["The Vault","The Architect","The Alchemist","Brain Fog"];
+const ROOMS=["The Architect","The Vault","The Alchemist","Brain Fog"];
 const GUESTS=[
  {n:"Sanne Vermeulen",e:"sanne.vermeulen@gmail.com",room:"The Vault",start:at(-75),when:"done",p:4,wk:0},
  {n:"Tom Willems",e:"t.willems@outlook.com",room:"The Architect",start:at(-60),when:"done",p:3,wk:0},
@@ -214,7 +214,7 @@ const T={
   faq:[["Where can I use it?","For The Vault, The Architect, The Alchemist and Brain Fog. Not for games or merch."],["How do I use it?","You get the voucher by email. Enter the code when you book online; the credit comes off the total."],["What if my booking costs less?","The rest expires, as the voucher is single use. So pick an amount that fits your group."],["What if my booking costs more?","You simply pay the difference when you book."],["Can I combine vouchers?","No, one voucher per booking."],["Can I play any day?","Yes, no day restrictions. The voucher is valid for 3 years."]]}};
 const t=()=>T[S.lang];
 // Source: Quinbook voucher items "<Room> | N players | Weekdays" and "| All Days" (value = room price). Brain Fog has no item yet.
-const PRICES=[["The Vault",[[4,199,209],[5,209,219],[6,219,229],[7,239,249]]],["The Alchemist",[[3,229,239],[4,229,239],[5,239,249],[6,249,259]]],["The Architect",[[2,149,159],[3,149,159],[4,159,169],[5,169,179],[6,179,189]]],["Brain Fog",[["–",null,null]]]];
+const PRICES=[["The Architect",[[2,149,159],[3,149,159],[4,159,169],[5,169,179],[6,179,189]]],["The Vault",[[4,199,209],[5,209,219],[6,219,229],[7,239,249]]],["The Alchemist",[[3,229,239],[4,229,239],[5,239,249],[6,249,259]]],["Brain Fog",[["–",null,null]]]];
 function pricesModal(){const L=t();return `<div class="modal" data-closeprices><div class="panel ptab" style="max-width:560px;text-align:left"><div style="display:flex;justify-content:space-between;align-items:start;gap:12px"><div><h2>${L.rpT}</h2><p class="note" style="margin:6px 0 0">${L.rpS}</p></div><button class="ghost" style="min-height:44px" data-closeprices>${L.close}</button></div>
  <div class="tscroll"><table><thead><tr><th>${L.room}</th><th>${L.pl}</th><th>${L.wd}</th><th>${L.we}</th></tr></thead><tbody>${PRICES.map(([r,rows])=>rows.map((x,i)=>`<tr class="${i===0?"first":""}"><td>${i===0?r:""}</td><td>${x[0]}</td><td>${x[1]?"€"+x[1]:L.soon}</td><td>${x[2]?"€"+x[2]:L.soon}</td></tr>`).join("")).join("")}</tbody></table></div></div></div>`}
 const langSw=()=>`<div class="lang">${["nl","en"].map(l=>`<button class="${S.lang===l?"on":""}" data-lang="${l}">${l.toUpperCase()}</button>`).join("")}</div>`;

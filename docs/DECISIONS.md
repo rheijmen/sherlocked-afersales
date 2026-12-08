@@ -23,3 +23,4 @@
 - 2026-12-08: Shop items are packed in cellophane by Sherlocked with a care card per item. The card front shows the size (large), the Quinbook item name and the item's Quinbook code (iSku) with a QR code. The host enters the code via "Code invoeren" (top right in Clothing) to add the exact item; tapping through main article and size stays available. QR scanning on the iPads is an extra, not required for launch.
 - 2026-12-08: New category Players (after Vouchers): add players to an existing booking. Price rule and live booking update still open (TEST run needs Rik's OK).
 - 2026-12-08: The category "Home" is renamed "Shop" (home games, Dream Journal, mug). Clothing stays a separate category. Rail: Vouchers, Players, Clothing, Shop.
+- 2026-12-08: Room order everywhere in the app (pickers, room prices modal): The Architect, The Vault, The Alchemist, Brain Fog.
