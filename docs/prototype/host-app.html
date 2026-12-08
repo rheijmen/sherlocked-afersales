@@ -139,6 +139,7 @@ const CATS=[
  {id:"vouchers",name:"Vouchers",icon:"M4 7h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4z"},
  {id:"kleding",name:"Clothing",icon:"M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8z"},
  {id:"games",name:"Home",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"},
+ {id:"specials",name:"Specials",icon:"M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",testOnly:1},
  {id:"test",name:"Test",icon:"M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",testOnly:1}];
 const VOUCHERS=[100,125,150,200,225,250].map(v=>({id:"v"+v,cat:"vouchers",credit:v,price:+(v*.85).toFixed(2)}));
 const SZ=["S","M","L","XL"];
@@ -224,6 +225,8 @@ function chat(){
  if(!S.chat)return `<button class="chatfab" data-chat>${L.q}</button>`;
  return `<div class="chat"><div class="log" id="log"><div class="bub a">${L.hi}</div>${S.chatLog.map(i=>`<div class="bub q">${L.faq[i][0]}</div><div class="bub a">${L.faq[i][1]}</div>`).join("")}</div>
  <div class="chips">${L.faq.map((f,i)=>`<button data-faq="${i}">${f[0]}</button>`).join("")}</div><div class="foot">${L.other}</div></div><button class="chatfab" data-chat>✕</button>`}
+function specialsView(){return `<div class="top"><div><h1>Specials</h1><p class="note">Nog niet live. Straks alleen zichtbaar op de tablet in de Alchemist-shop (de tablet weet op welke locatie hij staat). Items komen uit de Quinbook-categorie "Specials".</p></div></div>
+ <div class="panel" style="max-width:620px"><p style="margin:0">Hier komen de Alchemist-specials zodra ze in Quinbook staan. Zelfde werking als Clothing en Home: tegel, eventueel maat, winkelwagen.</p></div>`}
 function testView(){return `<div class="top"><div><h1>Test</h1><p class="note">Alleen zichtbaar voor het testaccount. Item uit de Quinbook-categorie "Beurs app - Test". Echte betaling van €1,00, daarna terugbetalen.</p></div></div>
  <div class="grid"><button class="tile vt" data-tv><span class="badge">TEST</span><span class="sub">TEST-VOUCHER · tegoed</span><span class="amt">€1,18</span><span class="price">Jij betaalt € 1,00</span></button></div>`}
 function swatch(p){return `<div class="sw" style="background:${p.col};color:${p.col==="#ece8df"?"#16171a":p.gold?"#d6a43a":"#f3efe6"}">SHERLOCKED</div>`}
@@ -269,7 +272,7 @@ function render(){
  if(!S.host){root.innerHTML=login();return}
  let body="";
  if(S.step==="guest")body=guestStep();else if(S.step==="pay")body=payStep();else if(S.step==="fail")body=failStep();else if(S.step==="done")body=doneStep();
- else if(S.terms)body=termsStep();else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else if(S.view==="test")body=testView();else body=products(S.view);
+ else if(S.terms)body=termsStep();else if(S.view==="cart")body=cart();else if(S.view==="vouchers")body=vouchers();else if(S.view==="test")body=testView();else if(S.view==="specials")body=specialsView();else body=products(S.view);
  root.innerHTML=`<div class="app">${rail()}<main class="main">${body}</main></div>`+chat()+(S.prices?pricesModal():"")+(S.confirm?`<div class="modal"><div class="panel"><h2>Weet je zeker dat je wilt uitloggen?</h2><p>De bestaande bestelling (${cartCount()} × · ${eur(cartTotal())}) gaat verlopen.</p><div class="row"><button class="ghost" data-stay>Nee, blijven</button><button class="go" data-logout>Ja, uitloggen</button></div></div></div>`:"");
  const c=document.getElementById("custom");if(c)c.addEventListener("input",e=>{S.custom=e.target.value.trim();const b=root.querySelector("[data-gnext]");if(b)b.disabled=!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.custom)});
 }

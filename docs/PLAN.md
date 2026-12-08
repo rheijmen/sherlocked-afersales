@@ -54,7 +54,7 @@ The voucher becomes a value voucher: the guest buys credit at 15% off and books 
 | Payment | Card only (debit or credit) on the SumUp Solo; no cash (2026-12-06). Stripe payment link with QR as emergency fallback only. |
 | Guest email | Masked buttons for the bookers of the rooms playing now, plus a free field. |
 | Source of truth | Quinbook for products, prices, stock, orders and vouchers. Items are maintained in the Quinbook backend (the API cannot create or edit them). Our own log holds only host, payment reference and tips. |
-| Reporting home | Sherlocked OS, menu Beurs, item Beurs Shop. |
+| Reporting home | Sherlocked OS, menu After Sales (Rik, 2026-12-08; was: Beurs > Beurs Shop). Commission overview per host, downloadable; Settings page with commission per category. |
 | Hardware upstairs | No SumUp tablet purchase for The Alchemist until the flow is proven downstairs. Sherlocked already owns two SumUp Solos. |
 | VAT groups | Quinbook tax group 13136 "In Person Players" is 9% (Beurs rooms, Brain Fog, vouchers). Group 14214 "Products" is 21% (merch, Atlantis Protocol). Mary's Dream Journal is a book, so 9%; its Quinbook item must be corrected. |
 | Voucher restriction | Quinbook cannot restrict vouchers to activities (Quinbook, 2026-12-07). Accepted limit (2026-12-07): the setting "no vouchers on a different tax rate" keeps 9% vouchers off everything at 21% (merch, Atlantis, Studio, Time Crimes); the small 9% gap (Parlay-1, room extras) is accepted. Voucher and mail state where it is valid. |
