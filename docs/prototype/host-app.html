@@ -121,6 +121,7 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
 .linkbtn{background:none;color:var(--gold2);text-decoration:underline;padding:0;font-size:inherit}
 .codes{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:8px 0}.vcard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 16px 16px}.vcard .code{margin:6px 0 10px}.vmeta{display:flex;gap:28px;justify-content:center}.vmeta span{display:flex;flex-direction:column}.vmeta small{color:var(--mut);font-size:13px}.vmeta b{font-size:20px}
 .retry{display:inline-block;background:var(--gold);color:#16171a;font-weight:800;border-radius:12px;padding:10px 16px;margin-bottom:14px}
+@media(max-width:700px){.grid[style*="repeat(3"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#16171a;border-radius:12px;padding:12px 18px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 @media(max-width:700px){body{overflow:auto}.app{grid-template-columns:1fr;height:auto}.rail{flex-direction:row;flex-wrap:wrap;position:sticky;top:0;z-index:2;padding:10px}.who{border:0;margin:0;padding:4px 8px;width:100%}.nav{min-height:48px}.cartbtn{margin-top:0;min-height:48px;padding:6px 12px}.two{grid-template-columns:1fr}.line{grid-template-columns:minmax(0,1fr) auto auto}.line .lp{display:none}}
@@ -138,7 +139,7 @@ const CATS=[
  {id:"kleding",name:"Kleding",icon:"M8 4l4 2 4-2 4 4-3 3v9H7v-9L4 8z"},
  {id:"games",name:"Games en boeken",icon:"M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"},
  {id:"test",name:"Test",icon:"M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",testOnly:1}];
-const VOUCHERS=[150,200,230,250].map(v=>({id:"v"+v,cat:"vouchers",credit:v,price:+(v*.85).toFixed(2)}));
+const VOUCHERS=[100,125,150,200,225,250].map(v=>({id:"v"+v,cat:"vouchers",credit:v,price:+(v*.85).toFixed(2)}));
 const SZ=["S","M","L","XL"];
 const P=[
  {id:"swb",cat:"kleding",name:"Sweater Black",sub:"Gold embroidery, front",price:65,col:"#1d1d1f",gold:1,stock:[8,22,20,10]},
@@ -202,11 +203,9 @@ const T={
 const t=()=>T[S.lang];
 const langSw=()=>`<div class="lang">${["nl","en"].map(l=>`<button class="${S.lang===l?"on":""}" data-lang="${l}">${l.toUpperCase()}</button>`).join("")}</div>`;
 function vouchers(){
- const f=parseFloat(S.free)||0,L=t();
+ const L=t();
  return `<div class="top"><div><h1>${L.h}</h1><p class="note">${L.sub}</p></div>${langSw()}</div>
- <div class="two"><div class="grid">${VOUCHERS.map(v=>`<button class="tile vt" data-voucher="${v.credit}"><span class="badge">−15%</span><span class="sub">${L.credit}</span><span class="amt">€${v.credit}</span><span class="price">${L.pay} ${eur(v.price)}</span></button>`).join("")}</div>
- <div class="panel"><h2>${L.free}</h2><p class="note">${L.min}</p><input type="text" id="free" inputmode="decimal" readonly value="${S.free?"€ "+esc(S.free):""}" placeholder="€ 0"><div class="pad">${["1","2","3","4","5","6","7","8","9","C","0","⌫"].map(k=>`<button data-key="${k}">${k}</button>`).join("")}</div>
- <div class="tot"><span>${f>=100?L.pay+" <b>"+eur(f*.85)+"</b>":"&nbsp;"}</span><button class="go" data-addfree ${f>=100?"":"disabled"}>${L.add}</button></div></div></div>`}
+ <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));max-width:900px">${VOUCHERS.map(v=>`<button class="tile vt" data-voucher="${v.credit}"><span class="badge">−15%</span><span class="sub">${L.credit}</span><span class="amt">€${v.credit}</span><span class="price">${L.pay} ${eur(v.price)}</span></button>`).join("")}</div>`}
 function termsStep(){
  const v=S.terms,L=t(),n=Math.min(v.step+1,3);
  const chk='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#16171a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
