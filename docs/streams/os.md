@@ -4,13 +4,13 @@ Phase 1, started 2026-12-08. Branch `stream/os`.
 
 Scope (Rik, 2026-12-08, see DECISIONS.md): host commission lives in Sherlocked OS under the menu **After Sales**: an overview per host that can be downloaded and is later wired into host payments; **After Sales > Settings** holds the commission per category as a fixed amount or a percentage. Today only Vouchers earn commission: EUR 10 per voucher; Clothing, Home and Specials earn nothing.
 
-The Sherlocked OS repository is not identified yet. Until Rik names it, everything here lives in this repo: this design and a framework-agnostic TypeScript module (`packages/commission`) that can move into OS or the Next.js host app unchanged.
+Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 2026-12-08: "the CRM is OS"). So far everything lives in this repo: this design and a framework-agnostic TypeScript module (`packages/commission`) that can move into OS unchanged. Nothing has been written to the OS repo yet; see "Fit with Sherlocked OS" below.
 
 ## Status
 
 | Question | What was tried | Result | Evidence | Conclusion |
 |---|---|---|---|---|
-| Where does After Sales go in OS? | Looked for the OS repo in the session scope | Not available: only `rheijmen/sherlocked-afersales` is attached | Repo scope of this session | Wait for Rik to name the OS repo and stack. Work stays framework-agnostic. |
+| Where does After Sales go in OS? | Rik named the repo; cloned `SherlockedTeam/sherlocked-crm-portal` read-only at `b4440e5` (v1.14.0) and read its stack, menu and access model | Next.js 16 on Vercel, Postgres via Drizzle, vitest. Per-module rights already exist (None / View / Change, admins always all). Menu groups BEURS / GUESTS / AGENTS; "Host Cockpit" (BEURS) and "Get paid agent" (AGENTS) are admin-only placeholders | `src/lib/access-model.ts`, `src/components/portal-nav.tsx`, `src/lib/db/schema.ts`, `package.json` | The module fits as is. Integration plan below; building in the OS repo waits for Rik's go. |
 | Can the commission rules be expressed as category + amount/percent + valid-from? | Built `packages/commission` with unit tests on fake data | Yes. EUR 10 per voucher for all six voucher amounts, 0 for Clothing/Home/Specials, rule changes only affect sales from their valid-from day | `npm test`: 34 tests, 34 pass; `tsc --noEmit` clean | Model works; see below. |
 | Do refunds and cancellations reverse commission correctly? | Tests for full, partial, over-refund, unknown sale, percent rounding | Full reversal nets to exactly 0, also for partial refunds with percent rounding; bad reversals are skipped with a warning | `test/report.test.ts` | Works in the module. How reversals reach the log is open (see "Refunds"). |
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
@@ -67,9 +67,9 @@ Starting rule set (proposed, to be entered in Settings at go-live):
 | Home | amount | 0 | go-live date |
 | Specials | amount | 0 | go-live date |
 
-### Proposed tables (for whatever database OS uses)
+### Proposed tables (Drizzle, in the OS Postgres database)
 
-`hosts` (id, name, active), `locations` (id, name, active), `sales`, `sale_lines`, `reversals`, `commission_rules` as above, plus later `payout_batches` (period, exported_at, exported_by, file hash) to lock a period once payroll has it.
+`aftersales_hosts` (id, name, active), `aftersales_locations` (id, name, active), `aftersales_sales`, `aftersales_sale_lines`, `aftersales_reversals`, `aftersales_commission_rules` as above, plus later `aftersales_payout_batches` (period, exported_at, exported_by, file hash) to lock a period once payroll has it. One new Drizzle migration (`drizzle/0015_...`). Rule changes and downloads also go to the existing `audit_log` via `writeAudit`.
 
 ## How sales flow in
 
@@ -131,13 +131,30 @@ The amount is the gross bonus (before wage tax), as decided on 2026-12-03. The r
 
 ## Access rights
 
-OS has no per-section rights yet (PLAN.md: "OS currently lets everyone see everything"). Commission per host is pay data, so:
+Correction to PLAN.md ("OS currently lets everyone see everything"): since 2026-11-04 OS has a rights matrix per user and per module, with levels None / View / Change; admins always have everything; new users start at None; admin-only pages (Log, Portal activity, Host Cockpit, Brain HQ, Get paid agent) sit outside the matrix (`src/lib/access-model.ts`, `src/lib/access.ts`). Commission per host is pay data, so:
 
-- After Sales > Commission, its downloads and After Sales > Settings must be restricted to managers before they go live. Check on the server for both the page and the download endpoint, not only by hiding the menu.
-- Hosts never see other hosts' figures. A host seeing their own count (planned host dashboard) is a separate decision.
-- Log who downloaded which period (fits in `payout_batches` or a simple audit table).
+- Add one module `after_sales` to the matrix: **View** = After Sales > Commission and its downloads; **Change** = After Sales > Settings. Mark Change as risky (it changes pay). Existing members get None by default for this module, not the legacy "members view everything", so nobody sees pay data until an admin grants it. That needs an explicit exception in `legacyAccess`, because users without a stored matrix currently fall back to View on every module.
+- Check on the server for the page and the download route (`can(email, "after_sales", "view")`), not only by hiding the menu item.
+- Alternative for the first release: admin-only, like Host Cockpit, and add the matrix module later.
+- Hosts never see other hosts' figures. A host seeing their own count (planned Host Cockpit) is a separate decision.
+- Log rule changes and downloads with `writeAudit`.
 
-If OS cannot get per-section rights in time, fallback: put After Sales behind a separate manager-only route with its own allow-list.
+## Fit with Sherlocked OS
+
+What fits as is:
+
+- `packages/commission` is pure TypeScript without dependencies; it drops into `src/lib/commission/` in OS. Tests move from `node:test` to vitest with only the imports changed.
+- Tables as a Drizzle migration in the OS database (see above). `date-fns-tz` is already in OS, but the module does not need it.
+- XLSX download: OS has no spreadsheet library yet; adding one (exceljs or SheetJS) is a small dependency decision. CSV works without it.
+
+Proposed menu placement: a new group **AFTER SALES** with "Commission" and "Settings", matching the decision of 2026-12-08. Alternative: two items under BEURS next to Host Cockpit. The "Get paid agent" placeholder may be the later link to host payments; to confirm.
+
+How sales reach OS: the host app is a separate Next.js app on Vercel. Two options:
+1. The host app writes the sale log directly into the OS Postgres database (shared `DATABASE_URL`, same Drizzle schema). Simple, but two apps write the same tables.
+2. The host app keeps its own small database and OS reads it through a server-to-server API. Cleaner separation, more work.
+Recommendation: option 1 for v1, with the `aftersales_*` tables owned by OS (OS runs the migrations) and the host app only inserting and updating sales and reversals.
+
+OS repo rules to respect when building there: deploy only through the GitHub Actions workflow from `main`, never with the local Vercel CLI; no em or en dashes in UI texts; read the Next.js 16 docs in `node_modules/next/dist/docs/` before writing code (see its CLAUDE.md/AGENTS.md).
 
 ## Module: `packages/commission`
 
@@ -157,10 +174,11 @@ XLSX is deliberately not in the module: it needs a library choice (exceljs or Sh
 
 ## Open questions for Rik
 
-1. **OS repo and stack.** Which repository is Sherlocked OS, which framework and database, and how do users log in? And: does the sales log live in the host app's database (OS reads it through an API) or in the OS database (the app writes into it)? Recommendation: one database for the log, written by the app server; OS reads it.
+1. **Building in OS.** Repo and stack are now known (`sherlocked-crm-portal`). May the os stream start building there, on its own branch with a draft PR (tables, the two screens, CSV download)? And: may the host app write the sale log directly into the OS database (recommended for v1), or should it go through an API?
 2. **Payout period.** Calendar month? What is the payroll cut-off date? A refund after the month has gone to payroll: deduct it from the next payout (default) or ignore it?
 3. **Gross vs net.** The export shows the gross bonus (EUR 10 per voucher) and payroll withholds tax. Correct? If a percentage rule is ever used, should it be on the price incl. or excl. VAT?
-4. **Who may see what.** Which people are "managers" for After Sales? May anyone else edit Settings? May a host see their own count later?
+4. **Who may see what.** Add an `after_sales` module to the OS rights matrix (View = Commission, Change = Settings, default None for everyone), or keep it admin-only for the first release? May a host see their own count later in the Host Cockpit?
+9. **Menu.** A new AFTER SALES group in the OS menu, or two items under BEURS? And is the "Get paid agent" placeholder where host payments will go?
 5. **Manual "Paid" sales.** Commission straight away (flagged), or held until a manager has checked them?
 6. **Refunds.** Who refunds, and where: only via OS/app, or also directly in Quinbook or SumUp? This decides whether we need the reconciliation job.
 7. **Payroll format.** Is a CSV/XLSX per host enough, or does the payroll administrator need an import format for their software?
