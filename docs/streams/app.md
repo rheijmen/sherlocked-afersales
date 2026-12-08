@@ -27,7 +27,9 @@ Builds, runs and passes tests locally. Demo mode runs the full flow end to end (
 | Players category | Players after Vouchers: Net gespeeld / Moet nog beginnen / Ander e-mailadres, booking with current players and price, stepper capped at the room max, difference to pay, line into the normal cart, paid | Vault 4 -> 6 weekday: EUR 199 -> 219, pay EUR 20.00; email search finds the booking or says "Geen boeking van vandaag op dit adres"; Brain Fog: no price per player | `tests/quote.test.ts` (players), Playwright | UI done against a MOCKED `GET /api/bookings` (demo data; live answers 501). Server re-checks the difference in `/api/checkout/quote`. Booking update in Quinbook is not built: `quinbookOrderBooker` refuses players lines until the quinbook stream knows the API |
 | Catalogue like the SumUp export | Demo data: 4 sweater colours (55), Premium Sweater (65), T-shirt White/Blue (29.95), Hat Blue/Black (25), Tote (10); Home: Emerald Flame, Medusa, Vandermist, Dream Journal, Mug (15), sizes XS-XXL | 32 tests passing, build OK, both Playwright runs without console errors | local runs | Demo mirrors the target catalogue |
 
-Open from this update: is Friday evening "weekend" for player pricing (now: Saturday and Sunday use the all-days column)? Host commission on players: none in the app today.
+Price column for players (orchestrator, 2026-12-08, after the quinbook stream's finding): taken from the booking's own sku (`orderItems[].skuName` Weekdays / Weekends / Holidays), never from the weekday (`weekendFromSkuName` in `src/lib/players.ts`). When the live booking route exists, Quinbook's cart calculate becomes the final price and the server quote compares against it. Players lines stay refused by the live booker until Rik OKs the quinbook stream's TEST run.
+
+Open: host commission on players (none in the app today).
 
 ## What is built
 

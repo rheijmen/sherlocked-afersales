@@ -1,8 +1,13 @@
 import type { RoomPriceRow } from "@/lib/catalogue/types";
 
 // Players: add players to an existing booking. The guest pays the difference between the
-// room price for the new and the current player count, from the same room price table as
-// the "room prices" modal (weekday or all-days column by booking date). Pure, shared.
+// room price for the new and the current player count. Pure, shared.
+//
+// Price column: taken from the booking's own Quinbook sku (orderItems[].skuName "Weekdays",
+// "Weekends" or "Holidays"; quinbook stream 2026-12-08), never derived from the weekday.
+// Demo and the tablet preview use the room price table. Once the live route exists, Quinbook's
+// cart calculate (to-cart, PATCH quantity, calculate) is the final price and the server quote
+// compares against that (docs/streams/quinbook.md, "Add players to an existing booking").
 
 /** What the tablet may know about a booking: no full email. */
 export type BookingInfo = {
@@ -13,7 +18,7 @@ export type BookingInfo = {
   shortName: string;
   maskedEmail: string;
   players: number;
-  /** Booking falls in the all-days (weekend) price column. */
+  /** Booking's sku is Weekends or Holidays: use the all-days price column. From the sku, not the date. */
   weekend: boolean;
 };
 
@@ -51,4 +56,9 @@ export function quotePlayers(rows: RoomPriceRow[], b: Pick<BookingInfo, "room" |
   const next = roomPrice(rows, b.room, b.players + add, b.weekend);
   if (cur === null || next === null) return { ok: false, reason: "no_price", max };
   return { ok: true, currentCents: cur, newCents: next, diffCents: next - cur, max };
+}
+
+/** Quinbook order item skuName -> price column. "Weekends" and "Holidays" use the all-days column. */
+export function weekendFromSkuName(skuName: string | null | undefined): boolean {
+  return /weekend|holiday/i.test(skuName ?? "");
 }

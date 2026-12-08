@@ -3,6 +3,7 @@ import { HOSTS } from "@/config/app";
 import { buildCatalogue } from "@/lib/catalogue/build";
 import { demoStock } from "@/lib/catalogue/demo";
 import { quoteCart } from "@/lib/order/quote";
+import { weekendFromSkuName } from "@/lib/players";
 
 const cat = buildCatalogue(demoStock(), { source: "demo" });
 const host = HOSTS.find((h) => !h.test)!;
@@ -46,6 +47,15 @@ describe("quoteCart", () => {
   it("lets only a test host sell TEST items", () => {
     expect(quoteCart(cat, [{ itemId: testVoucher.itemId, qty: 1, priceCents: 100 }], host).problems[0].reason).toBe("not_allowed");
     expect(quoteCart(cat, [{ itemId: testVoucher.itemId, qty: 1, priceCents: 100 }], testHost).ok).toBe(true);
+  });
+});
+
+describe("weekendFromSkuName", () => {
+  it("uses the booking sku, not the weekday", () => {
+    expect(weekendFromSkuName("Weekdays")).toBe(false);
+    expect(weekendFromSkuName("Weekends")).toBe(true);
+    expect(weekendFromSkuName("Holidays")).toBe(true);
+    expect(weekendFromSkuName(null)).toBe(false);
   });
 });
 

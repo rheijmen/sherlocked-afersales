@@ -3,16 +3,19 @@ import { serverEnv } from "@/lib/env";
 import { DEMO_GUESTS } from "@/lib/catalogue/demo";
 import { maskEmail, shortName } from "@/lib/format";
 import type { GuestDirectory } from "@/lib/order/types";
-import type { BookingInfo } from "@/lib/players";
+import { weekendFromSkuName, type BookingInfo } from "@/lib/players";
 
 // Bookings around now: who just finished or is about to play. Used by the voucher recipient
 // picker and by the Players flow. The tablet only gets a short name, a masked email and an
 // opaque ref; the full email stays on the server and is resolved when the sale starts.
 //
-// Live: NOT implemented (mocked). Reading today's bookings from Quinbook was proven in
-// August 2026 for the cross-sell design, but needs LIST-BOOKINGS and real guest data, which
-// must not show in the UI without Rik's OK. Updating the player count on a booking is being
-// researched by the quinbook stream.
+// Live: NOT implemented (mocked). The quinbook stream found the read (2026-12-08):
+//   GET /v2/order?iEvent={id}&dateField=serviceAt&dateFrom=today&dateTo=today
+//   -> serviceAt, customer.emailAddress, orderItems[] { iSku, skuName (Weekdays/Weekends/Holidays),
+//      quantity = players, eventName }; search by email with ?search=.
+// It shows real guest data, so it stays off the tablet until Rik OKs it. Changing the player
+// count (to-cart, PATCH quantity, checkout {iOrder}) is not proven; players lines are refused
+// by the live booker until Rik OKs the TEST run.
 
 export type GuestButton = Omit<BookingInfo, "players" | "weekend">;
 
@@ -20,7 +23,6 @@ export function demoBookings(now = new Date()): BookingInfo[] {
   return DEMO_GUESTS.map((g, i) => {
     const d = new Date(now);
     d.setMinutes(Math.round((d.getMinutes() + g.startOffsetMin) / 15) * 15, 0, 0);
-    const day = d.getDay();
     return {
       ref: `demo-${i}`,
       shortName: shortName(g.name),
@@ -29,8 +31,8 @@ export function demoBookings(now = new Date()): BookingInfo[] {
       start: d.toISOString(),
       when: g.when,
       players: g.players,
-      // Open question: is Friday evening "weekend" in Quinbook pricing? Sat/Sun for now.
-      weekend: day === 0 || day === 6,
+      // From the booking's sku, like live: GET /v2/order -> orderItems[].skuName.
+      weekend: weekendFromSkuName(g.skuName),
     };
   });
 }
