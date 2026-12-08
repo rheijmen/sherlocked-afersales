@@ -19,8 +19,8 @@ export class ReaderAdmin {
 
   /** Pairs a logged-out Solo. Name should say where it lives, e.g. "Beurs hostdesk". */
   async pairReader(pairingCode: string, name: string): Promise<Reader> {
-    const code = pairingCode.trim().toUpperCase();
-    if (!/^[A-Z0-9]{8,9}$/.test(code)) throw new Error("pairing code must be 8-9 letters/digits as shown on the Solo");
+    const code = pairingCode.trim(); // do not change case: send exactly what the Solo shows
+    if (!/^[A-Za-z0-9]{8,9}$/.test(code)) throw new Error("pairing code must be 8-9 letters/digits as shown on the Solo");
     if (!name.trim()) throw new Error("reader name is required");
     return this.client.createReader(code, name.trim());
   }
