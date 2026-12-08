@@ -1,0 +1,167 @@
+# Stream: os (After Sales in Sherlocked OS)
+
+Phase 1, started 2026-12-08. Branch `stream/os`.
+
+Scope (Rik, 2026-12-08, see DECISIONS.md): host commission lives in Sherlocked OS under the menu **After Sales**: an overview per host that can be downloaded and is later wired into host payments; **After Sales > Settings** holds the commission per category as a fixed amount or a percentage. Today only Vouchers earn commission: EUR 10 per voucher; Clothing, Home and Specials earn nothing.
+
+The Sherlocked OS repository is not identified yet. Until Rik names it, everything here lives in this repo: this design and a framework-agnostic TypeScript module (`packages/commission`) that can move into OS or the Next.js host app unchanged.
+
+## Status
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Where does After Sales go in OS? | Looked for the OS repo in the session scope | Not available: only `rheijmen/sherlocked-afersales` is attached | Repo scope of this session | Wait for Rik to name the OS repo and stack. Work stays framework-agnostic. |
+| Can the commission rules be expressed as category + amount/percent + valid-from? | Built `packages/commission` with unit tests on fake data | Yes. EUR 10 per voucher for all six voucher amounts, 0 for Clothing/Home/Specials, rule changes only affect sales from their valid-from day | `npm test`: 34 tests, 34 pass; `tsc --noEmit` clean | Model works; see below. |
+| Do refunds and cancellations reverse commission correctly? | Tests for full, partial, over-refund, unknown sale, percent rounding | Full reversal nets to exactly 0, also for partial refunds with percent rounding; bad reversals are skipped with a warning | `test/report.test.ts` | Works in the module. How reversals reach the log is open (see "Refunds"). |
+| Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
+| Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
+
+## Data model
+
+Money is integer euro cents. Instants are UTC ISO strings. Calendar days (`validFrom`, report periods) are `YYYY-MM-DD` in Europe/Amsterdam, so a sale at 00:30 on 1 February counts in February. Types: `packages/commission/src/types.ts`.
+
+### Sale log entry (`Sale` + `SaleLine`)
+
+One entry per checkout in the host app, written by the server, never by the browser.
+
+| Field | Meaning |
+|---|---|
+| `saleId` | UUID generated before payment starts; idempotency key for the whole flow |
+| `status` | `pending` (logged, payment not confirmed), `paid` (SumUp confirmed, Quinbook not yet booked), `booked` (Quinbook order + payment written), `failed` |
+| `hostId`, `hostName` | Who sold it. Name is a snapshot, so a renamed host keeps old rows readable |
+| `locationId` | Shop the app is tied to (e.g. Secret Shop) |
+| `soldAt` | Instant the payment was confirmed. Decides the period and the rule |
+| `quinbookOrderId` | Quinbook order id |
+| `paymentReference` | SumUp transaction code (Stripe id or empty for the manual fallback) |
+| `paymentChannel` | `sumup`, `stripe`, `manual` (host tapped "Paid"; flagged in reports) |
+| `lines[]` | `lineId`, `productId` (Quinbook item), `productName` (snapshot), `categoryId`, `quantity`, `unitPricePaidCents` (incl. VAT), `vatRateBps` (900 = 9%), optional `commission` snapshot |
+
+### Reversal (`Reversal`)
+
+Refunds and cancellations are separate, append-only rows; a sale is never edited after `booked`.
+
+`reversalId`, `saleId`, `lineId`, `quantity`, `reversedAt`, `reason` (`refund` | `cancellation`), optional Quinbook successor order id and SumUp refund reference.
+
+### Commission rule (`CommissionRule`)
+
+Append-only, effective-dated. A change is a new row; "no commission" is a rule with value 0.
+
+| Field | Meaning |
+|---|---|
+| `ruleId` | Unique id |
+| `categoryId` | `vouchers`, `clothing`, `home`, `specials` (and `test`, always excluded from reports) |
+| `type` | `amount` (cents per unit) or `percent` (basis points of the line price, 500 = 5%) |
+| `value` | Whole number, >= 0 |
+| `basis` | Percent only: `gross` (incl. VAT, default) or `net` (excl. VAT) |
+| `validFrom` | First Amsterdam day it applies |
+| `createdAt`, `createdBy`, `note` | Change history |
+
+Rule in force for a sale line: the rule of its category with the latest `validFrom` on or before the sale day; on the same `validFrom`, the latest `createdAt` wins (a same-day correction). No rule = no commission.
+
+Starting rule set (proposed, to be entered in Settings at go-live):
+
+| Category | Type | Value | Valid from |
+|---|---|---|---|
+| Vouchers | amount | 1000 (EUR 10.00 per voucher) | go-live date |
+| Clothing | amount | 0 | go-live date |
+| Home | amount | 0 | go-live date |
+| Specials | amount | 0 | go-live date |
+
+### Proposed tables (for whatever database OS uses)
+
+`hosts` (id, name, active), `locations` (id, name, active), `sales`, `sale_lines`, `reversals`, `commission_rules` as above, plus later `payout_batches` (period, exported_at, exported_by, file hash) to lock a period once payroll has it.
+
+## How sales flow in
+
+```
+host app (browser)            app server (Vercel)                   SumUp / Quinbook
+------------------            -------------------                   ----------------
+tap host, product, email  ->  insert sale  status=pending  (saleId)
+                              start Solo checkout              ->   SumUp Cloud API
+                              webhook / poll: SUCCESSFUL       <-   SumUp
+                              update sale  status=paid, soldAt, paymentReference
+                              cart -> checkout -> payment      ->   Quinbook (proven in phase 0)
+                              update sale  status=booked, quinbookOrderId,
+                                           freeze commission per line
+green confirmation        <-
+```
+
+- The log is written server-side only, after a confirmed SumUp payment and a booked Quinbook order. The `pending` row exists so a crash can be recovered without a second voucher (PLAN.md "Order of writes"); it never earns commission.
+- Only `booked` sales count. A sale stuck in `paid` (money taken, Quinbook not booked) shows as a warning in the Commission screen until repaired.
+- At the `booked` transition the server computes each line's commission with the rules in force and stores it as `commission { ruleId, amountCents }`. Reports use that snapshot, so a later edit in Settings, even a backdated one, cannot silently change what was already earned. Without a snapshot the module recomputes from the rules, which gives the same result as long as nobody backdates.
+- Manual "Paid" sales earn commission but are flagged and counted per host, so a manager can check them before payout.
+
+### Refunds and cancellations
+
+Quinbook: a refund creates a successor order; cancelling an order deletes the voucher (PLAN.md, phase 0). SumUp: a refund is a separate transaction on the original one.
+
+Each refund or cancellation becomes a `Reversal` row for the units involved. Commission is reversed per line, in proportion to the units, computed cumulatively so a full reversal always nets to exactly 0. By default the reversal counts in the period in which it happened (`reversalPeriod: 'reversal_date'`), so a month already sent to payroll is not reopened and the minus is settled in the next payout. `'sale_date'` is available if Rik prefers it.
+
+Open: refunds may be done outside the app (Quinbook backend or SumUp dashboard). Then the app does not see them. Proposal: refunds go through an OS action that does SumUp refund + Quinbook refund + reversal row in one go, plus a daily reconciliation job that checks recent booked sales for a Quinbook `successorOrder`/cancelled status and a refunded SumUp transaction, and writes missing reversals. Fields to read are to be confirmed with the quinbook and sumup streams before building.
+
+## Commission calculation
+
+Implemented in `packages/commission/src/rules.ts` and `report.ts`.
+
+- **amount**: `value x quantity` (EUR 10 x 2 vouchers = EUR 20).
+- **percent**: `value / 10000 x unit price x quantity`, on the price incl. VAT (`gross`) or excl. VAT (`net`), rounded to whole cents per line, half away from zero.
+- **reversal**: `-(line commission x reversed units / sold units)`, cumulative per line.
+- **excluded**: category `test` by default; statuses other than `booked`.
+- **warnings, never silent**: duplicate sale ids, paid-but-not-booked sales, reversals for unknown or unbooked sales, refunding more than was sold.
+
+The amount is the gross bonus (before wage tax), as decided on 2026-12-03. The report does not compute net pay; payroll does.
+
+## Screens
+
+### After Sales > Commission
+
+- Filters: period (default: last full calendar month; presets this month, last month, custom from/to) and host (all or one).
+- Table, one row per host: host, vouchers sold (net units), other categories (net units), sales incl. VAT, commission (gross), manual payments. Total row at the bottom.
+- Click a host: detail list of sale lines and reversals with date/time, product, quantity, amount, commission, payment reference, Quinbook order (link to Quinbook backend), flags.
+- Warning banner when the report has warnings (e.g. a sale paid but not booked).
+- Downloads: **Summary (per host)** and **Detail (per line)** as CSV (Dutch Excel preset: semicolon, comma decimals, BOM) and XLSX. Same columns as the screen. File name e.g. `commission_2027-01-01_2027-01-31.csv`.
+- Later: "Mark as sent to payroll" locks the period (`payout_batches`); reversals after that land in the next period automatically.
+
+### After Sales > Settings
+
+- One row per category with the rule in force today: type (Fixed amount / Percentage), value, valid from, last changed by.
+- "Change" opens a form: type, value (EUR for amount, % for percent; stored as cents / basis points), basis for percent (incl./excl. VAT), valid from (default tomorrow), note. Validation (`validateRule`): valid date, whole non-negative value, max 100%, known category, and **no start date in the past** unless a manager explicitly backdates with a reason (backdating changes commission on sales already made; snapshots protect booked sales anyway).
+- Change history per category (`ruleHistory`): every version with valid from, value, who and when. Nothing is ever deleted.
+- Future-dated rules are shown as "scheduled".
+
+## Access rights
+
+OS has no per-section rights yet (PLAN.md: "OS currently lets everyone see everything"). Commission per host is pay data, so:
+
+- After Sales > Commission, its downloads and After Sales > Settings must be restricted to managers before they go live. Check on the server for both the page and the download endpoint, not only by hiding the menu.
+- Hosts never see other hosts' figures. A host seeing their own count (planned host dashboard) is a separate decision.
+- Log who downloaded which period (fits in `payout_batches` or a simple audit table).
+
+If OS cannot get per-section rights in time, fallback: put After Sales behind a separate manager-only route with its own allow-list.
+
+## Module: `packages/commission`
+
+Zero dependencies, pure functions, no I/O.
+
+| File | What |
+|---|---|
+| `src/types.ts` | Sale, SaleLine, Reversal, CommissionRule |
+| `src/dates.ts` | Amsterdam calendar day of an instant, periods, `monthPeriod` |
+| `src/rules.ts` | `ruleFor`, `commissionFor`, `currentRules`, `ruleHistory`, `validateRule` |
+| `src/report.ts` | `buildEntries`, `buildCommissionReport` (totals per host, filters, warnings) |
+| `src/export.ts` | `summaryTable`, `detailTable` (format-neutral), `toCsv` with `CSV_STANDARD` and `CSV_EXCEL_NL` presets |
+
+Tests: `cd packages/commission && npm install && npm test` (Node >= 22.6, built-in test runner with type stripping). 34 tests: voucher amounts, zero categories, valid-from boundaries, same-day corrections, percent gross/net, Amsterdam midnight and DST, period and host filters, status handling, test category, snapshots, full/partial/over refunds, reversal period, manual flags, renamed hosts, duplicates, CSV quoting, Dutch Excel, formula injection.
+
+XLSX is deliberately not in the module: it needs a library choice (exceljs or SheetJS) that depends on the OS stack. The adapter is about 20 lines over `summaryTable`/`detailTable`.
+
+## Open questions for Rik
+
+1. **OS repo and stack.** Which repository is Sherlocked OS, which framework and database, and how do users log in? And: does the sales log live in the host app's database (OS reads it through an API) or in the OS database (the app writes into it)? Recommendation: one database for the log, written by the app server; OS reads it.
+2. **Payout period.** Calendar month? What is the payroll cut-off date? A refund after the month has gone to payroll: deduct it from the next payout (default) or ignore it?
+3. **Gross vs net.** The export shows the gross bonus (EUR 10 per voucher) and payroll withholds tax. Correct? If a percentage rule is ever used, should it be on the price incl. or excl. VAT?
+4. **Who may see what.** Which people are "managers" for After Sales? May anyone else edit Settings? May a host see their own count later?
+5. **Manual "Paid" sales.** Commission straight away (flagged), or held until a manager has checked them?
+6. **Refunds.** Who refunds, and where: only via OS/app, or also directly in Quinbook or SumUp? This decides whether we need the reconciliation job.
+7. **Payroll format.** Is a CSV/XLSX per host enough, or does the payroll administrator need an import format for their software?
+8. **Tips.** PLAN.md puts tips per host in the same monthly sheet. Add them to this report once tip data exists (sumup stream), or keep them separate?
