@@ -52,3 +52,19 @@ export function ScanIcon() {
     </svg>
   );
 }
+
+export function EuroIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <path d="M17 6.5A6 6 0 0 0 7 11v2a6 6 0 0 0 10 4.5M4 10.5h9M4 13.5h9" />
+    </svg>
+  );
+}
+
+export function LogoutIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 4h5v16h-5M10 8l4 4-4 4M14 12H4" />
+    </svg>
+  );
+}

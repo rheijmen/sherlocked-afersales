@@ -23,7 +23,7 @@ import { TEXT, type Lang } from "@/lib/i18n";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
-import { CartIcon, CategoryIcon, CheckIcon, KeysIcon, ScanIcon } from "./icons";
+import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, KeysIcon, LogoutIcon, ScanIcon } from "./icons";
 
 // Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
 const Scanner = dynamic(() => import("./Scanner"), { ssr: false });
@@ -461,7 +461,7 @@ export default function HostApp() {
   else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
   else if (view === "test") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={(p) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p))} category="test" />;
   else if (view === "players")
-    body = <PlayersView hostId={host.id} location={location} onAdd={(line) => add(line)} onFree={() => setFreeOpen(true)} onDone={flash} />;
+    body = <PlayersView hostId={host.id} location={location} onAdd={(line) => add(line)} onDone={flash} />;
   else
     body = (
       <ProductsView
@@ -490,8 +490,10 @@ export default function HostApp() {
       <div className="app">
         <nav className="rail">
           <div className="who">
-            <small>Ingelogd · {LOCATIONS[location].name}</small>
             <b>{host.name}</b>
+            <button className="out" onClick={() => (cart.length && !step ? setConfirmOut(true) : reset())}>
+              Uitloggen <LogoutIcon />
+            </button>
           </div>
           {cats.map((c) => (
             <button
@@ -509,6 +511,11 @@ export default function HostApp() {
               {c.name}
             </button>
           ))}
+          <div className="railend">
+          <button className="nav" onClick={() => setFreeOpen(true)}>
+            <EuroIcon />
+            Payment
+          </button>
           <button
             className={`cartbtn ${cartCount ? "has" : ""}`}
             onClick={() => {
@@ -523,9 +530,7 @@ export default function HostApp() {
             </small>
             <b>{cartCount ? `${cartCount} × · ${eur(cartTotal)}` : "Leeg"}</b>
           </button>
-          <button className="out" onClick={() => (cart.length && !step ? setConfirmOut(true) : reset())}>
-            Uitloggen
-          </button>
+          </div>
         </nav>
         <main className="main">{body}</main>
       </div>
@@ -697,12 +702,34 @@ function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang:
   const { catalogue, T, lang } = props;
   const items = catalogue.products.filter((p) => p.category === props.category);
   const test = props.category === "test";
+  const [info, setInfo] = useState(false);
   return (
     <>
+      {info && (
+        <div className="modal" role="dialog" aria-label={T.vouchers} onClick={() => setInfo(false)}>
+          <div className="panel" style={{ maxWidth: 520, textAlign: "left" }}>
+            <h2>{T.vouchers}</h2>
+            <ul className="info">
+              {T.voucherInfo.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+            <button className="ghost" style={{ width: "100%" }} onClick={() => setInfo(false)}>
+              {T.close}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="top">
         <div>
-          <h1>{test ? "Test" : T.vouchers}</h1>
-          <p className="note">{test ? "Alleen voor het testaccount. Echte betaling, daarna terugbetalen." : T.vouchersSub}</p>
+          <h1>
+            {test ? "Test" : T.vouchers}
+            {!test && (
+              <button className="ibtn" aria-label="Info" onClick={() => setInfo(true)}>
+                i
+              </button>
+            )}
+          </h1>
         </div>
         {!test && (
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
@@ -824,21 +851,16 @@ function ProductsView(props: {
               ‹ Terug naar {catName}
             </button>
             <h1 style={{ marginTop: 16 }}>{product.name}</h1>
-            <p className="note">
-              {product.subtitle ? `${product.subtitle} · ` : ""}
-              {eur(Math.min(...product.variants.map((v) => v.priceCents)))}
-            </p>
+            <p className="note">{eur(Math.min(...product.variants.map((v) => v.priceCents)))}</p>
           </div>
         </div>
-        <p className="note">Kies een {allSizes(product) ? "maat" : "variant"}. Grijs is op: tik erop om dat te melden.</p>
         <div className="sizes">
           {product.variants.map((v) => {
             const n = availableStock(v);
             return (
               <button key={v.itemId} className={`size ${n <= 0 ? "off" : ""}`} onClick={() => (n <= 0 ? props.onSoldOut(product, v) : props.onChoose(product, v))}>
                 {v.size}
-                <small>{n <= 0 ? "op" : Number.isFinite(n) ? `${n} op voorraad` : "beschikbaar"}</small>
-                <small className="sku">{v.sku}</small>
+                {(n <= 0 || Number.isFinite(n)) && <small>{n <= 0 ? "op" : n === 1 ? "1 stuk" : `${n} stuks`}</small>}
               </button>
             );
           })}
@@ -852,7 +874,6 @@ function ProductsView(props: {
       <div className="top">
         <div>
           <h1>{catName}</h1>
-          <p className="note">{category === "specials" ? "Alleen in de Alchemist-shop." : "Vaste prijzen, geen korting."}</p>
         </div>
         {category === "clothing" && (
           <div className="topbtns">
@@ -930,7 +951,7 @@ function problemText(p: QuoteProblem): string {
     case "players_no_payment":
       return "geen bijbetaling: bevestig de wijziging in Players, niet via de winkelwagen";
     case "players_below_card_minimum":
-      return `${eur(p.priceCents)} is te laag voor de pin: gebruik Vrij bedrag of reken bij de balie af`;
+      return `${eur(p.priceCents)} is te laag voor de pin: gebruik Payment of reken bij de balie af`;
     case "players_unavailable":
       return p.message ? `prijs niet beschikbaar (${p.message})` : "prijs niet beschikbaar";
     case "free_invalid":
@@ -1163,7 +1184,7 @@ function GuestStep(props: {
           onChange={(e) => props.setCustom(e.target.value.trim())}
         />
         <div className="tot">
-          <span className="note">Laat de gast het zelf typen of controleren</span>
+          <span />
           <button
             className="go"
             disabled={!valid}
@@ -1203,7 +1224,6 @@ function GuestStep(props: {
             Afrekenen
           </button>
         </div>
-        <p className="note">Quinbook mailt de voucher naar dit adres.</p>
       </div>
     );
   }
@@ -1329,13 +1349,8 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
                 </div>
               ))}
             </div>
-            {paid?.recipient && <p className="note">Quinbook mailt de voucher naar {paid.recipient}</p>}
           </>
         ) : null}
-        {paid?.merch && <p className="note">Order geboekt in Quinbook, voorraad bijgewerkt.</p>}
-        {paid?.players && <p className="note">Aantal spelers in de boeking bijgewerkt.</p>}
-        {paid?.free && <p className="note">Vrij bedrag geboekt met je notitie.</p>}
-        <p className="note">Verkoop op naam van {host.name}.</p>
         <p className="actions">
           <button className="go" onClick={onDone}>
             Klaar, uitloggen
@@ -1432,7 +1447,6 @@ function PricesModal({ catalogue, T, onClose }: { catalogue: Catalogue; T: TT; o
 }
 
 function SoldOutModal({ name, variant, onCancel, onReport }: { name: string; variant: string | null; onCancel: () => void; onReport: () => void }) {
-  const what = `${name}${variant ? ` ${variant}` : ""}`;
   return (
     <div className="modal">
       <div className="panel">
@@ -1440,9 +1454,7 @@ function SoldOutModal({ name, variant, onCancel, onReport }: { name: string; var
           {name}
           {variant ? ` · ${variant}` : ""} is op
         </h2>
-        <p>
-          Wil je melden dat de voorraad van <b>{what}</b> op is? Dan wordt dat doorgegeven zodat er bijbesteld of aangevuld kan worden.
-        </p>
+        <p>Melden dat dit op is?</p>
         <div className="row">
           <button className="ghost" onClick={onCancel}>
             Annuleren
@@ -1465,13 +1477,11 @@ function PlayersView({
   hostId,
   location,
   onAdd,
-  onFree,
   onDone,
 }: {
   hostId: string;
   location: LocationId;
   onAdd: (line: Omit<CartLine, "qty">) => void;
-  onFree: () => void;
   onDone: (message: string) => void;
 }) {
   const [committing, setCommitting] = useState(false);
@@ -1538,7 +1548,6 @@ function PlayersView({
   if (stage === "mode")
     body = (
       <>
-        <p className="note">Voeg spelers toe aan een bestaande boeking. De prijs komt uit Quinbook.</p>
         <div className="choices">
           {(Object.keys(MODES) as (keyof typeof MODES)[]).map((m) => (
             <button
@@ -1621,7 +1630,7 @@ function PlayersView({
           }}
         />
         <div className="tot">
-          <span className="note">{miss ? "Geen boeking van vandaag op dit adres." : "Zoekt in de boekingen van vandaag"}</span>
+          <span className="note">{miss ? "Geen boeking van vandaag op dit adres." : ""}</span>
           <button className="go" disabled={!EMAIL_RE.test(email) || searching} onClick={find}>
             Zoek
           </button>
@@ -1700,7 +1709,7 @@ function PlayersView({
             {commitError && <p className="note bad">{commitError}</p>}
           </>
         ) : q.ok && q.diffCents < 100 ? (
-          <p className="note bad">Bedrag te laag voor de pin ({eur(q.diffCents)}). Gebruik Vrij bedrag of reken bij de balie af.</p>
+          <p className="note bad">Bedrag te laag voor de pin ({eur(q.diffCents)}). Gebruik Payment of reken bij de balie af.</p>
         ) : q.ok ? (
           <div className="tot">
             <div>
@@ -1734,13 +1743,12 @@ function PlayersView({
             {q.reason === "over_max"
               ? "Maximaal aantal spelers voor deze kamer bereikt."
               : q.reason === "multi_item"
-                ? "Deze boeking heeft meerdere kamers. Laat dit via de balie of Vrij bedrag lopen."
+                ? "Deze boeking heeft meerdere kamers. Laat dit via de balie of Payment lopen."
                 : q.reason === "unavailable"
                   ? `Prijs niet beschikbaar${q.message ? `: ${q.message}` : ""}.`
                   : `${booking.room} heeft geen prijs per speler in Quinbook.`}
           </p>
         )}
-        <p className="note">{q?.ok && q.diffCents === 0 ? "Quinbook past het aantal spelers in de boeking aan." : "Na betaling past Quinbook het aantal spelers in de boeking aan."}</p>
       </div>
     );
   }
@@ -1757,11 +1765,6 @@ function PlayersView({
           <h1 style={stage !== "mode" ? { marginTop: 16 } : undefined}>{title}</h1>
           {crumbs && <p className="note">{crumbs}</p>}
         </div>
-        {stage === "mode" && (
-          <button className="ghost codebtn" onClick={onFree}>
-            Vrij bedrag
-          </button>
-        )}
       </div>
       {body}
     </>
@@ -1845,7 +1848,6 @@ function FreeAmountModal({ onClose, onAdd }: { onClose: () => void; onAdd: (amou
     <div className="modal" role="dialog" aria-label="Vrij bedrag">
       <div className="panel codepanel" style={{ maxWidth: 520 }}>
         <h2>Vrij bedrag</h2>
-        <p>Voor uitzonderingen, bijvoorbeeld een boeking op een andere dag. Altijd met notitie.</p>
         <div className="codedisplay">{eur(cents)}</div>
         <div className="keypad">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "00"].map((k) => (
@@ -1861,10 +1863,7 @@ function FreeAmountModal({ onClose, onAdd }: { onClose: () => void; onAdd: (amou
             </button>
           ))}
         </div>
-        <input type="text" id="fnote" autoComplete="off" placeholder="Notitie (verplicht): waarvoor en voor wie" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
-        <p className="note" style={{ margin: "8px 0 0" }}>
-          {vat === 9 ? "9%: kamers, spelers, boeken." : "21%: kleding, games, mok."} Minimaal € 1,00. Geen commissie.
-        </p>
+        <input type="text" id="fnote" autoComplete="off" placeholder="Notitie (verplicht)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
         <div className="row" style={{ marginTop: 14 }}>
           <button className="ghost" onClick={onClose}>
             Annuleren

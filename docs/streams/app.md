@@ -177,3 +177,21 @@ Rik: the Tote bag shows in Clothing and Shop; in Quinbook it is ONE item with tw
 | Same cart line from either category? | Cart lines were already keyed by item id (`item:<itemId>`) | Tote tapped in Clothing + Shop merges to one line, qty 3, no problems | test "item in two categories" (quote.test.ts) | Done; one stock check |
 | Code entry / test-item guard | `findVariant(BySku)` take an optional filter: code entry prefers the category on screen, then any allowed one; the test-host guard only blocks an item when all of its categories are Test | 50/50 tests, typecheck clean | `npx vitest run`, `tsc --noEmit` | Done |
 | Demo mirrors this | Demo Tote bag has `categoryIds` Clothing + Shop | Shows in both tabs | demo.ts | Done |
+
+## Simplified interface, 2026-12-09
+
+Rik: "refrain from too much (small) text in the interface. Keep it simple, clear and unambiguous." Mirrors the prototype commit "simplified interface per Rik's mockup" (branch claude/charming-galileo-rdu3mk).
+
+| Change | Where |
+|---|---|
+| Rail top: host name (bold) with "Uitloggen" + icon under it; no "Ingelogd" label, no logout at the bottom | `HostApp` rail, `LogoutIcon` |
+| Rail bottom under a divider: "Payment" (euro icon, opens the free-amount modal) and the cart button | `HostApp` rail, `EuroIcon`, `.railend` |
+| "Vrij bedrag" button removed from Players; error texts now point to "Payment" | `PlayersView`, `problemText` |
+| Page titles in small caps serif | `globals.css` h1 |
+| Vouchers: no subtitle; (i) button opens a modal with 4 bullets, NL/EN | `VouchersView`, `i18n.voucherInfo` |
+| Removed: category subtitles, size hint, Players intro and footnote, free-amount explanation and footnote, "Quinbook mailt..." lines, done-step status lines, "Verkoop op naam van" | `HostApp` |
+| Size buttons: size + "N stuks" / "1 stuk" / "op"; no iSku on the button (the iSku stays on the print card) | `ProductsView` |
+| Sold-out modal: "<item> · <size> is op" + "Melden dat dit op is?" + two buttons | `SoldOutModal` |
+| Errors and failure messages unchanged | |
+
+Verified: typecheck clean, 50/50 tests, local production build, Playwright screenshots of Vouchers, info modal, sizes, sold-out modal, Payment modal and Players. Note: the location ("Beurs") no longer shows in the rail; it still shows on the login screen.
