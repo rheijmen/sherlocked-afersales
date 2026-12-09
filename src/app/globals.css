@@ -11,18 +11,24 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Manrope,system-ui,sans
 button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 button:focus-visible,input:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}
 h1,h2,.amt{font-family:Cinzel,Georgia,serif;letter-spacing:-.01em;line-height:1.05;margin:0}
-h1{font-size:clamp(28px,3.4vw,40px)}
+h1{font-size:clamp(28px,3.4vw,40px);font-variant:small-caps;letter-spacing:.01em}
 h2{font-size:clamp(22px,2.4vw,30px)}
 .app{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%}
 .rail{background:#101114;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px;gap:8px}
 .who{padding:8px 10px 14px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .who small{color:var(--mut);display:block;font-size:13px}
-.who b{font-size:18px}
+.who b{font-size:18px;display:block}
+.who .out{display:inline-flex;align-items:center;gap:6px;padding:0;min-height:36px}.who .out svg{width:16px;height:16px}
+.paybox{margin-top:auto;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding:12px 0 0;background:transparent;text-align:left;border-radius:0}
+.paybox .cartbtn{display:block}.paybox.has .cartbtn,.paybox.on .cartbtn{border-color:var(--gold)}
+.payh{display:flex;align-items:center;gap:10px;padding:0 14px;font-weight:600}.payh svg{width:22px;height:22px}
+.ibtn{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--mut);font:700 15px Georgia,serif;font-variant:normal;vertical-align:top;margin-left:8px}
+.info{font-size:18px;line-height:1.5;padding-left:20px;margin:14px 0}
 .nav{display:flex;align-items:center;gap:10px;min-height:56px;padding:0 14px;border-radius:12px;background:transparent;text-align:left;font-weight:600}
 .nav:hover{background:var(--panel)}
 .nav.on{background:var(--gold);color:#16171a}
 .nav svg{width:22px;height:22px;flex:none}
-.cartbtn{margin-top:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-align:left;min-height:72px}
+.cartbtn{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-align:left;min-height:72px}
 .cartbtn.has{border-color:var(--gold)}
 .cartbtn small{display:block;color:var(--mut);font-size:13px}
 .cartbtn b{font-size:20px}
@@ -117,7 +123,7 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
 .tscroll{max-height:min(60vh,520px);overflow:auto;margin-top:14px;border:1px solid var(--line);border-radius:12px}.ptab table{width:100%;border-collapse:collapse;font-size:16px}.ptab th{position:sticky;top:0;background:var(--tile);text-align:left;padding:10px 12px;color:var(--mut);font-weight:600}.ptab td{padding:10px 12px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.ptab tr.first td{border-top:2px solid var(--line)}.ptab td:first-child{font-weight:800}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#16171a;border-radius:12px;padding:12px 18px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
-@media(max-width:700px){body{overflow:auto}.app{grid-template-columns:1fr;height:auto}.rail{flex-direction:row;flex-wrap:wrap;position:sticky;top:0;z-index:2;padding:10px}.who{border:0;margin:0;padding:4px 8px;width:100%}.nav{min-height:48px}.cartbtn{margin-top:0;min-height:48px;padding:6px 12px}.two{grid-template-columns:1fr}.line{grid-template-columns:minmax(0,1fr) auto auto}.line .lp{display:none}}
+@media(max-width:700px){body{overflow:auto}.app{grid-template-columns:1fr;height:auto}.rail{flex-direction:row;flex-wrap:wrap;position:sticky;top:0;z-index:2;padding:10px}.who{border:0;margin:0;padding:4px 8px;width:100%}.nav{min-height:48px}.paybox{margin-top:0;flex-direction:row;align-items:center;border:0;padding:0}.cartbtn{min-height:48px;padding:6px 12px}.two{grid-template-columns:1fr}.line{grid-template-columns:minmax(0,1fr) auto auto}.line .lp{display:none}}
 
 /* additions for the Next.js app */
 .vgrid{grid-template-columns:repeat(3,minmax(0,1fr));max-width:900px}

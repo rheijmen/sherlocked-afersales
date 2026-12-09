@@ -166,3 +166,55 @@ Live catalogue (read-only) in a cloud session: `DATA_MODE=live NODE_USE_ENV_PROX
 ## Created or changed in Quinbook / SumUp
 
 Nothing. Only `GET /v1/stock/en` and the auth token call.
+
+## One item in several categories (Tote bag), 2026-12-09
+
+Rik: the Tote bag shows in Clothing and Shop; in Quinbook it is ONE item with two categoryIds (one stock, one iSku).
+
+| Question | What was done | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Is an item listed under every app category it belongs to? | `buildCatalogue` no longer skips items already placed in an earlier category; product ids now carry the category (`item:<cat>:<iStockItem>`) so they stay unique | Demo: `item:clothing:900050` and `item:shop:900050`, same itemId and iSku | `/api/catalogue` on a local build; test "item in several categories" | Done |
+| Same cart line from either category? | Cart lines were already keyed by item id (`item:<itemId>`) | Tote tapped in Clothing + Shop merges to one line, qty 3, no problems | test "item in two categories" (quote.test.ts) | Done; one stock check |
+| Code entry / test-item guard | `findVariant(BySku)` take an optional filter: code entry prefers the category on screen, then any allowed one; the test-host guard only blocks an item when all of its categories are Test | 50/50 tests, typecheck clean | `npx vitest run`, `tsc --noEmit` | Done |
+| Demo mirrors this | Demo Tote bag has `categoryIds` Clothing + Shop | Shows in both tabs | demo.ts | Done |
+
+## Simplified interface, 2026-12-09
+
+Rik: "refrain from too much (small) text in the interface. Keep it simple, clear and unambiguous." Mirrors the prototype commit "simplified interface per Rik's mockup" (branch claude/charming-galileo-rdu3mk).
+
+| Change | Where |
+|---|---|
+| Rail top: host name (bold) with "Uitloggen" + icon under it; no "Ingelogd" label, no logout at the bottom | `HostApp` rail, `LogoutIcon` |
+| Rail bottom under a divider: "Payment" (euro icon, opens the free-amount modal) and the cart button | `HostApp` rail, `EuroIcon`, `.railend` |
+| "Vrij bedrag" button removed from Players; error texts now point to "Payment" | `PlayersView`, `problemText` |
+| Page titles in small caps serif | `globals.css` h1 |
+| Vouchers: no subtitle; (i) button opens a modal with 4 bullets, NL/EN | `VouchersView`, `i18n.voucherInfo` |
+| Removed: category subtitles, size hint, Players intro and footnote, free-amount explanation and footnote, "Quinbook mailt..." lines, done-step status lines, "Verkoop op naam van" | `HostApp` |
+| Size buttons: size + "N stuks" / "1 stuk" / "op"; no iSku on the button (the iSku stays on the print card) | `ProductsView` |
+| Sold-out modal: "<item> · <size> is op" + "Melden dat dit op is?" + two buttons | `SoldOutModal` |
+| Errors and failure messages unchanged | |
+
+Verified: typecheck clean, 50/50 tests, local production build, Playwright screenshots of Vouchers, info modal, sizes, sold-out modal, Payment modal and Players. Note: the location ("Beurs") no longer shows in the rail; it still shows on the login screen.
+
+## Correction: Payment block and "Vrij bedrag" in the cart, 2026-12-09
+
+Rik: "Payment" is not the free-amount entry. The "Payment" header plus the cart summary are one tappable block (`.paybox`) that opens the cart / checkout. "Vrij bedrag" is a button top right in the cart screen, with an empty and a filled cart. Error texts now say "Vrij bedrag in de winkelwagen". Verified with a local build and a Playwright screenshot (block opens the cart; the button opens the free-amount modal).
+
+### Free amount: what the order code assumes vs what is proven
+
+How the line is built today (`src/lib/quinbook/orders.ts`, behind ORDERS_ENABLED, never run live): per free line `POST /v2/order/cart/items {iSku: <"Vrij bedrag 9%|21%">, quantity: 1, manualAdjustment: <amount EUR>, manualAdjustmentNotice: <note>}`, then checkout with the note also in `internalInfo`, then `payments` for the SumUp total. The sku is found by exact item name in `/v1/stock/en`.
+
+Proven (quinbook stream, 2026-12-08, cart calculate only, on TEST voucher iSku 238525): manualAdjustment sets the absolute line price (X=0.85 gave 0.85; X=-0.15 gave -0.15), VAT 9% computed on it.
+
+Not proven, assumed by the code:
+1. Same behaviour on a normal (non-voucher) item.
+2. An amount far above the item's base price (e.g. EUR 150 on a EUR 1 item).
+3. The adjusted price surviving checkout into the order and the payment total (only calculate was seen).
+4. 21% VAT on the 21% item (only 9% was observed; depends on the item's tax group).
+5. Two free lines with the same iSku in one cart staying two lines (Quinbook may merge them into quantity 2 and lose one adjustment). Real risk: the cart allows several free lines.
+6. manualAdjustmentNotice accepting a note up to 200 characters.
+7. The items need stock tracking off (or ample stock) so they never block a sale.
+
+## One free amount per cart, 2026-12-09
+
+Until Quinbook is proven to keep two manualAdjustment lines on the same iSku apart (point 5 above), the app allows one free line per cart (orchestrator, 2026-12-09). In the cart, a second tap on "Vrij bedrag" opens the modal prefilled with the existing line, and saving replaces it. The server quote refuses any extra free line (`free_invalid`, field `count`: "maximaal één vrij bedrag per verkoop"). Verified: unit test (51/51) and a Playwright run (EUR 2.50 then EUR 5.00 leaves one line of EUR 5.00).

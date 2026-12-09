@@ -64,7 +64,8 @@ export function demoStock(): QuinbookStockResponse {
     ...sized("T-shirt White", 29.95, { XS: 1, S: 3, M: 5, L: 5, XL: 2, XXL: 0 }),
     ...sized("T-shirt Blue", 29.95, { XS: 0, S: 4, M: 6, L: 6, XL: 3, XXL: 1 }),
     ...sized("Hat", 25, { Blue: 4, Black: 0 }),
-    item({ name: "Tote bag", price: 10, cat: [CAT.clothing], totalStock: 50 }),
+    // One Quinbook item in two categories: shown in Clothing and Shop, one stock (Rik, 2026-12-09).
+    item({ name: "Tote bag", price: 10, cat: [CAT.clothing, CAT.shop], totalStock: 50 }),
     item({ name: "The Emerald Flame<BR>Home mystery", price: 89, cat: [CAT.shop], totalStock: 30 }),
     item({ name: "The Medusa Report<BR>Home mystery", price: 54, cat: [CAT.shop], totalStock: 32 }),
     item({ name: "The Vandermist Dossier<BR>Home mystery", price: 54, cat: [CAT.shop], totalStock: 27 }),

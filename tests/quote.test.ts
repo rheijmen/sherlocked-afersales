@@ -123,3 +123,31 @@ describe("quoteCart: live players quote", () => {
     expect(q.problems[0]).toEqual({ key: "players:qb-1-2", reason: "players_unavailable", message: "uit" });
   });
 });
+
+describe("item in two categories", () => {
+  it("merges Tote bag lines tapped from Clothing and Shop into one line", () => {
+    const cat = buildCatalogue(demoStock(), { source: "demo" });
+    const tote = cat.products.find((p) => p.name === "Tote bag")!.variants[0];
+    const host = HOSTS.find((h) => !h.test)!;
+    const q = quoteCart(cat, [{ itemId: tote.itemId, qty: 1, priceCents: 1000 }, { itemId: tote.itemId, qty: 2, priceCents: 1000 }], host);
+    expect(q.problems).toEqual([]);
+    expect(q.lines).toHaveLength(1);
+    expect(q.lines[0].qty).toBe(3);
+  });
+});
+
+describe("free amount cap", () => {
+  it("refuses a second free line in one cart", () => {
+    const cat = buildCatalogue(demoStock(), { source: "demo" });
+    const host = HOSTS.find((h) => !h.test)!;
+    const q = quoteCart(
+      cat,
+      [
+        { type: "free", id: "a", amountCents: 15000, vat: 9, note: "TEST a" },
+        { type: "free", id: "b", amountCents: 250, vat: 21, note: "TEST b" },
+      ],
+      host,
+    );
+    expect(q.problems).toEqual([{ key: "free:b", reason: "free_invalid", field: "count" }]);
+  });
+});

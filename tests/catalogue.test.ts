@@ -146,3 +146,14 @@ describe("Quinbook 'Aftersale' category prefix", () => {
     expect(c.warnings.filter((w) => w.startsWith("App category"))).toEqual(['App category "Test": none of the Quinbook categories "Test", "Beurs app - Test" exist']);
   });
 });
+
+describe("item in several categories", () => {
+  it("lists the Tote bag under Clothing and Shop as the same item", () => {
+    const c = buildCatalogue(demoStock(), { source: "demo" });
+    const totes = c.products.filter((p) => p.name === "Tote bag");
+    expect(totes.map((p) => p.category).sort()).toEqual(["clothing", "shop"]);
+    expect(new Set(totes.map((p) => p.variants[0].itemId)).size).toBe(1);
+    expect(new Set(totes.map((p) => p.variants[0].sku)).size).toBe(1);
+    expect(new Set(c.products.map((p) => p.id)).size).toBe(c.products.length);
+  });
+});
