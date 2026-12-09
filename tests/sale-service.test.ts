@@ -140,3 +140,31 @@ describe("sale service", () => {
     expect((await b.svc.cancel(r2.sale.id))!.status).toBe("booked");
   });
 });
+
+describe("giveaway (Tote bag promo)", () => {
+  it("books a giveaway-only sale without the card reader", async () => {
+    const { svc, calls } = setup([]);
+    const r = await svc.start({ hostId: host.id, location: "beurs", clientSaleId: "g1", lines: [{ itemId: tote.itemId, qty: 1, priceCents: 0, giveaway: true }] });
+    expect(r.ok && r.sale.status).toBe("booked");
+    expect(calls.started).toBe(0);
+    const booked = calls.booked[0] as { amountCents: number; transactionCode: string | null; lines: { kind: string; priceCents: number }[] };
+    expect(booked.amountCents).toBe(0);
+    expect(booked.transactionCode).toBeNull();
+    expect(booked.lines.map((l) => [l.kind, l.priceCents])).toEqual([["giveaway", 0]]);
+  });
+  it("charges only the paid lines in a mixed cart", async () => {
+    const { svc, calls } = setup([]);
+    const r = await svc.start({
+      hostId: host.id,
+      location: "beurs",
+      clientSaleId: "g2",
+      lines: [
+        { itemId: tote.itemId, qty: 1, priceCents: 1000 },
+        { itemId: tote.itemId, qty: 2, priceCents: 0, giveaway: true },
+      ],
+    });
+    expect(r.ok && r.sale.totalCents).toBe(1000);
+    expect(r.ok && r.sale.status).toBe("paying");
+    expect(calls.started).toBe(1);
+  });
+});

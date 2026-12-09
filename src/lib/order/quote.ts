@@ -6,7 +6,8 @@ import { quotePlayers, type BookingInfo, type PlayersQuote } from "@/lib/players
 // Prices on the tablet may be up to a day old; the server price always wins,
 // and the host sees what changed before the guest pays.
 
-export type ItemLineInput = { type?: "item"; itemId: number; qty: number; priceCents: number };
+/** `giveaway`: the same item given away for free (promo, GIVEAWAY_ITEMS); price must be 0. */
+export type ItemLineInput = { type?: "item"; itemId: number; qty: number; priceCents: number; giveaway?: boolean };
 /** Extra players on an existing booking: one line per booking, `add` players. */
 export type PlayersLineInput = { type: "players"; bookingRef: string; add: number; priceCents: number };
 /**
@@ -23,7 +24,7 @@ export const FREE_NOTE_MIN = 3;
 
 /** Stable key of a cart line, shared by the tablet and the server. */
 export const lineKey = (l: CartLineInput) =>
-  l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : `item:${l.itemId}`;
+  l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
 
 /** Key for a precomputed players quote (server-side Quinbook calculate). */
 export const playersQuoteKey = (bookingRef: string, add: number) => `${bookingRef}:${add}`;
@@ -54,7 +55,7 @@ export type QuotedLine = {
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch" | "players" | "free";
+  kind: "voucher" | "merch" | "players" | "free" | "giveaway";
   name: string;
   size: string | null;
   taxRate: number;
@@ -72,6 +73,8 @@ export type Quote = {
   problems: QuoteProblem[];
   /** Cart-level problems. */
   errors: ("empty" | "below_card_minimum")[];
+  /** Total EUR 0.00 with only giveaway lines: confirmed without the card reader. */
+  noPayment: boolean;
 };
 
 export function quoteCart(
@@ -95,6 +98,10 @@ export function quoteCart(
     else if (prev.type === "players" && l.type === "players") merged.set(key, { ...prev, add: prev.add + l.add, priceCents: prev.priceCents + l.priceCents });
     else if (prev.type !== "players" && prev.type !== "free" && l.type !== "players" && l.type !== "free") merged.set(key, { ...prev, qty: prev.qty + l.qty });
   }
+
+  // Units per item across sold and given-away lines (one shared stock).
+  const itemQty = new Map<number, number>();
+  for (const l of merged.values()) if (l.type !== "players" && l.type !== "free") itemQty.set(l.itemId, (itemQty.get(l.itemId) ?? 0) + l.qty);
 
   // One free line per cart until Quinbook is proven to keep two manualAdjustment lines on the same
   // iSku apart (orchestrator, 2026-12-09). Extra free lines are refused.
@@ -175,6 +182,11 @@ export function quoteCart(
       continue;
     }
     const { product, variant } = found;
+    const giveaway = !!l.giveaway;
+    if (giveaway && !findVariant(catalogue, l.itemId, (p) => !!p.giveaway)) {
+      problems.push({ key, reason: "not_allowed" });
+      continue;
+    }
     // Test items (real EUR 1 payments) can only be sold by a test host. An item in several
     // categories is allowed when any of them is a non-test category.
     const isTest = (p: { category: string }) => CATEGORIES.find((c) => c.id === p.category)?.visibility === "test";
@@ -182,18 +194,21 @@ export function quoteCart(
       problems.push({ key, reason: "not_allowed" });
       continue;
     }
-    if (variant.priceCents !== l.priceCents) problems.push({ key, reason: "price_changed", priceCents: variant.priceCents });
+    const price = giveaway ? 0 : variant.priceCents;
+    if (price !== l.priceCents) problems.push({ key, reason: "price_changed", priceCents: price });
+    // Sold and given-away units of one item share one stock.
+    const wanted = itemQty.get(l.itemId) ?? l.qty;
     const available = availableStock(variant);
     if (available <= 0) problems.push({ key, reason: "out_of_stock" });
-    else if (available < l.qty) problems.push({ key, reason: "insufficient_stock", available });
+    else if (available < wanted) problems.push({ key, reason: "insufficient_stock", available });
     lines.push({
       key,
       itemId: variant.itemId,
       sku: variant.sku,
       qty: l.qty,
-      priceCents: variant.priceCents,
+      priceCents: price,
       creditCents: variant.creditCents,
-      kind: product.kind,
+      kind: giveaway ? "giveaway" : product.kind,
       name: product.name,
       size: variant.size,
       taxRate: variant.taxRate,
@@ -201,8 +216,10 @@ export function quoteCart(
   }
 
   const totalCents = lines.reduce((sum, l) => sum + l.qty * l.priceCents, 0);
+  // Only giveaways: nothing to pay, confirmed without the reader. A mixed cart charges the paid lines.
+  const noPayment = merged.size > 0 && totalCents === 0 && lines.length > 0 && lines.every((l) => l.kind === "giveaway");
   if (!merged.size) errors.push("empty");
-  else if (totalCents < MIN_CARD_AMOUNT_CENTS) errors.push("below_card_minimum");
+  else if (!noPayment && totalCents < MIN_CARD_AMOUNT_CENTS) errors.push("below_card_minimum");
 
   return {
     ok: problems.length === 0 && errors.length === 0,
@@ -211,6 +228,7 @@ export function quoteCart(
     hasVoucher: lines.some((l) => l.kind === "voucher"),
     problems,
     errors,
+    noPayment: noPayment && problems.length === 0,
   };
 }
 

@@ -55,8 +55,9 @@ export type AppCategory = {
 };
 
 export const CATEGORIES: AppCategory[] = [
-  { id: "vouchers", name: "Vouchers", quinbook: ["Vouchers", "Beurs app - Vouchers"], visibility: "all" },
+  // Rail order (Rik, 2026-12-09): Players, Vouchers, Clothing, Shop.
   { id: "players", name: "Players", quinbook: [], visibility: "all", flow: "players" },
+  { id: "vouchers", name: "Vouchers", quinbook: ["Vouchers", "Beurs app - Vouchers"], visibility: "all" },
   { id: "clothing", name: "Clothing", quinbook: ["Clothing", "Beurs app - Clothing"], visibility: "all", sized: true },
   // Was "Home"; renamed to "Shop" by Rik on 2026-12-08.
   { id: "shop", name: "Shop", quinbook: ["Shop", "Beurs app - Shop"], visibility: "all" },
@@ -84,6 +85,14 @@ export const CATALOGUE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Voucher validity in months (Quinbook item setting, Rik 2026-12-08). Display only. */
 export const VOUCHER_VALIDITY_MONTHS = 36;
+
+/**
+ * Items the host may also give away for free (promo; Rik, 2026-12-09). Matched on the start of the
+ * item name, case-insensitive ("Tote bag" matches "Tote bag Black - Print Gold"). Same Quinbook item,
+ * same stock; the giveaway line costs EUR 0.00 and carries no commission.
+ */
+export const GIVEAWAY_ITEMS = ["tote bag"];
+export const allowsGiveaway = (name: string) => GIVEAWAY_ITEMS.some((g) => name.trim().toLowerCase().startsWith(g));
 
 /** SumUp declines card payments under EUR 1.00. */
 export const MIN_CARD_AMOUNT_CENTS = 100;

@@ -151,3 +151,33 @@ describe("free amount cap", () => {
     expect(q.problems).toEqual([{ key: "free:b", reason: "free_invalid", field: "count" }]);
   });
 });
+
+describe("giveaway quote", () => {
+  const cat = buildCatalogue(demoStock(), { source: "demo" });
+  const host = HOSTS.find((h) => !h.test)!;
+  const tote = cat.products.find((p) => p.name === "Tote bag")!;
+  const sweater = cat.products.find((p) => p.sized && !p.giveaway)!.variants.find((v) => (v.stock ?? 0) > 0)!;
+  it("marks only GIVEAWAY_ITEMS as giveaway-able", () => {
+    expect(cat.products.filter((p) => p.giveaway).map((p) => p.name)).toEqual(["Tote bag", "Tote bag"]);
+  });
+  it("gives a giveaway-only cart noPayment and no card-minimum error", () => {
+    const q = quoteCart(cat, [{ itemId: tote.variants[0].itemId, qty: 1, priceCents: 0, giveaway: true }], host);
+    expect(q).toMatchObject({ ok: true, totalCents: 0, noPayment: true, errors: [] });
+  });
+  it("refuses a giveaway of an item that is not on the list", () => {
+    const q = quoteCart(cat, [{ itemId: sweater.itemId, qty: 1, priceCents: 0, giveaway: true }], host);
+    expect(q.problems[0]).toMatchObject({ reason: "not_allowed" });
+  });
+  it("checks sold + given-away units against one stock", () => {
+    const stock = tote.variants[0].stock!;
+    const q = quoteCart(
+      cat,
+      [
+        { itemId: tote.variants[0].itemId, qty: stock, priceCents: 1000 },
+        { itemId: tote.variants[0].itemId, qty: 1, priceCents: 0, giveaway: true },
+      ],
+      host,
+    );
+    expect(q.problems.some((p) => p.reason === "insufficient_stock")).toBe(true);
+  });
+});

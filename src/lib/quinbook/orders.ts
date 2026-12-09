@@ -48,10 +48,14 @@ export const quinbookOrderBooker: OrderBooker = {
     for (const line of input.lines) {
       // Free amount: the line price is set with manualAdjustment (absolute line price, proven
       // 2026-12-08 on a cart: docs/streams/quinbook.md), the host's note as its notice.
+      // Giveaway (promo): same item, line price 0 via manualAdjustment, marked "Giveaway".
+      // UNPROVEN: whether manualAdjustment 0 is applied or read as "no adjustment" (docs/streams/app.md).
       const item =
         line.kind === "free"
           ? { iSku: line.sku, quantity: 1, manualAdjustment: line.priceCents / 100, manualAdjustmentNotice: line.note }
-          : { iSku: line.sku, quantity: line.qty };
+          : line.kind === "giveaway"
+            ? { iSku: line.sku, quantity: line.qty, manualAdjustment: 0, manualAdjustmentNotice: "Giveaway" }
+            : { iSku: line.sku, quantity: line.qty };
       const res: CartResponse = await quinbookWrite<CartResponse>("POST", "/v2/order/cart/items", iCart ? { iCart, ...item } : item);
       iCart = res.iCart;
     }
@@ -64,13 +68,16 @@ export const quinbookOrderBooker: OrderBooker = {
         paymentHandler: "onsite",
         silent: false, // Quinbook mails the confirmation with the voucher PDF
         internalInfo: [
-          `host-app sale=${input.saleId} host=${input.hostId} location=${input.location} sumup=${input.transactionCode}`,
+          `host-app sale=${input.saleId} host=${input.hostId} location=${input.location} sumup=${input.transactionCode ?? "none (EUR 0.00)"}`,
+          ...input.lines.filter((l) => l.kind === "giveaway").map((l) => `Giveaway ${l.qty}x ${l.name} (host ${input.hostId})`),
           ...input.lines.filter((l) => l.kind === "free").map((l) => `Vrij bedrag ${l.taxRate}% EUR ${(l.priceCents / 100).toFixed(2)}: ${l.note} (host ${input.hostId})`),
         ].join("\n"),
       },
       `checkout-${input.saleId}`,
     );
-    await quinbookWrite(
+    // Nothing paid (giveaway only): no payment to record.
+    if (input.amountCents > 0)
+      await quinbookWrite(
       "POST",
       `/v2/order/${checkout.iOrder}/payments`,
       { amount: input.amountCents / 100, paymentHandler: "sumup", reference: input.transactionCode },

@@ -60,7 +60,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         lines: sale.lines,
         recipientEmail: sale.recipientEmail,
         amountCents: sale.totalCents,
-        transactionCode: sale.payment!.transactionCode,
+        transactionCode: sale.payment?.transactionCode ?? null,
       });
       sale.order = order;
       sale.status = "booked";
@@ -117,6 +117,12 @@ export function createSaleService(deps: SaleServiceDeps) {
         lastError: null,
       };
       await deps.log.create(sale);
+      // Giveaway only (EUR 0.00): no card reader, book straight away.
+      if (quote.noPayment) {
+        sale.status = "paid";
+        await deps.log.update(sale);
+        return { ok: true, sale: await book(sale) };
+      }
       return { ok: true, sale: await startAttempt(sale) };
     },
 

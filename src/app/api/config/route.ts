@@ -11,6 +11,7 @@ export async function GET() {
     hosts: HOSTS,
     defaultLocation: env.defaultLocation,
     dataMode: env.dataMode,
+    misconfigured: env.misconfigured,
     ordersEnabled: env.ordersEnabled,
     scanEnabled: env.scanEnabled,
   });

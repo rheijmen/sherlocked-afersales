@@ -243,3 +243,24 @@ Stock fields per Quinbook's public swagger (`/swagger/Public/swagger.json`, `Sto
 - `-1` is not documented. With tracking off, negative `totalStock` is units sold (seen on vouchers, e.g. -468).
 
 Also seen live: the hats are named "Hat Black - Embroidery Gold" / "Hat Blue - Embroidery Gold" (no " | "), so they show as two products, not one hat with two colours.
+
+## Demo marker, rail order, Tote bag giveaway, real photos, 2026-12-09
+
+Root cause of Rik's preview findings (found by the orchestrator): the Vercel preview ran in DEMO mode because QUINBOOK_CLIENT_SECRET was set for Production only.
+
+| # | Change | Verified |
+|---|---|---|
+| 1 | Demo mode shows a red "DEMO" block at the top of the rail; live shows nothing. `DATA_MODE=live` without Quinbook credentials is now an error: `/api/config` returns `misconfigured: true`, `/api/catalogue` returns 503 `live_misconfigured`, every server price/stock check refuses (no demo fallback), and the app shows a full-screen "Quinbook niet gekoppeld" | Local runs: demo (DEMO block), live (no block), live with the secret emptied (503 + error screen) |
+| 2 | Rail order: Players, Vouchers, Clothing, Shop (`CATEGORIES`). The start screen is still Vouchers | Test + screenshot |
+| 3 | Giveaway: `GIVEAWAY_ITEMS` in `src/config/app.ts` (start: "tote bag", matched on the start of the item name). Tapping such an item asks "Verkopen EUR 10,00" / "Weggeven (gratis)". The giveaway is a separate cart line (`giveaway:<itemId>`, price 0) on the same Quinbook item; sold and given-away units are checked against one stock. A cart with only giveaways (EUR 0.00) goes to "Niets te betalen" + "Bevestigen", no card reader; a mixed cart charges only the paid lines. No commission (only vouchers carry commission). The server refuses a giveaway of an item not on the list | Unit tests (quote + sale service, 59/59); Playwright demo run: Tote -> Weggeven -> cart "Gratis", EUR 0.00 -> "Niets te betalen" -> Bevestigen -> "Klaar" |
+| 4 | Real photos from cdn.quinbook.com (now allowed in this environment): 9 of 9 tiles load, through the service worker (page controlled by the worker; `images-v3` cache holds 9 entries) | Playwright, live catalogue, no stubs |
+
+Order route (behind ORDERS_ENABLED, never run live): a giveaway line is added as `POST /v2/order/cart/items {iSku, quantity, manualAdjustment: 0, manualAdjustmentNotice: "Giveaway"}`; checkout `internalInfo` carries "Giveaway <qty>x <name> (host <id>)" and `sumup=none (EUR 0.00)`; for a EUR 0.00 sale no `payments` call is made.
+
+Unproven in Quinbook for a zero-price line (for the quinbook stream's test, together with the free-amount test):
+1. `manualAdjustment: 0` may be read as "no adjustment", so the line keeps its full price (EUR 10).
+2. The same iSku twice in one cart (a sold and a given-away Tote) may merge into one line (quantities added, the adjustment lost or applied to both).
+3. Checkout of an order with total EUR 0.00 and no payment record: does Quinbook accept it and mark it paid/complete, or leave it open? A EUR 0 payment record may be required.
+4. Whether stock is decremented for the giveaway line (assumed yes).
+5. Where `manualAdjustmentNotice` "Giveaway" shows up (order view, reports), so the giveaway is recognisable.
+6. As for every merch-only sale: the order needs a customer; `resolveCustomer` is not implemented yet.

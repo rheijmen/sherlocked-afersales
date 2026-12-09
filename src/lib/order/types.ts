@@ -48,7 +48,8 @@ export type BookOrderInput = {
   lines: QuotedLine[];
   recipientEmail: string | null;
   amountCents: number;
-  transactionCode: string;
+  /** SumUp transaction code; null when nothing was paid (giveaway-only sale, EUR 0.00). */
+  transactionCode: string | null;
 };
 
 export type BookedOrder = { orderId: number; orderNumber: string | null };

@@ -1,4 +1,4 @@
-import { CATEGORIES, ROOMS, type AppCategory } from "@/config/app";
+import { allowsGiveaway, CATEGORIES, ROOMS, type AppCategory } from "@/config/app";
 import type { QuinbookStockItem, QuinbookStockResponse } from "@/lib/quinbook/types";
 import type { Catalogue, Product, RoomPriceRow, Variant } from "./types";
 
@@ -174,6 +174,7 @@ export function buildCatalogue(
         sort,
         sized: !!size,
         variants: [toVariant(item, size, voucher)],
+        giveaway: !voucher && allowsGiveaway(base),
       });
     }
     for (const p of groups.values()) {

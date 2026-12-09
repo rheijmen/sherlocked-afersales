@@ -30,6 +30,8 @@ export type Product = {
   sort: number;
   sized: boolean;
   variants: Variant[];
+  /** May also be given away for free (GIVEAWAY_ITEMS). */
+  giveaway?: boolean;
 };
 
 export type RoomPriceRow = {

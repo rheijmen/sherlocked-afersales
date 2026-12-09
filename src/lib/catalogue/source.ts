@@ -13,7 +13,16 @@ import type { Catalogue } from "./types";
 const SERVER_CACHE_MS = 5 * 60 * 1000;
 let cache: { at: number; catalogue: Catalogue } | null = null;
 
+export class LiveMisconfiguredError extends Error {
+  constructor() {
+    super("DATA_MODE=live but QUINBOOK_CLIENT_ID / QUINBOOK_CLIENT_SECRET are missing");
+    this.name = "LiveMisconfiguredError";
+  }
+}
+
 async function readStock(): Promise<{ stock: QuinbookStockResponse; source: "demo" | "live" }> {
+  // Never fall back to demo data when live was asked for: every price and stock check would be fake.
+  if (serverEnv().misconfigured) throw new LiveMisconfiguredError();
   if (serverEnv().dataMode === "demo") return { stock: demoStock(), source: "demo" };
   return { stock: await quinbookGet<QuinbookStockResponse>("/v1/stock/en"), source: "live" };
 }

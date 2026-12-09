@@ -43,7 +43,7 @@ type CartLine = {
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch" | "players" | "free";
+  kind: "voucher" | "merch" | "players" | "free" | "giveaway";
   label: string;
   detail: string;
 };
@@ -53,7 +53,7 @@ type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email:
 type PaidVoucher = { code: string; creditCents: number; validUntil: string | null };
 type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null };
 
-type Step = null | "guest" | "pay" | "fail" | "done" | "repair";
+type Step = null | "guest" | "pay" | "nopay" | "fail" | "done" | "repair";
 type GuestStage = "mode" | "room" | "pick" | "other" | "confirm";
 type Terms = { itemId: number; creditCents: number; priceCents: number; label: string; step: number };
 
@@ -63,7 +63,7 @@ const toInput = (l: CartLine) =>
     ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
     : l.free
       ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
-      : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents };
+      : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents, ...(l.kind === "giveaway" ? { giveaway: true } : {}) };
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 const validUntilLabel = () => {
   const d = new Date();
@@ -72,7 +72,7 @@ const validUntilLabel = () => {
 };
 const demoCode = () => "DEMO-" + Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[(Math.random() * 32) | 0]).join("");
 
-type Config = { hosts: Host[]; defaultLocation: LocationId; dataMode: "demo" | "live"; ordersEnabled: boolean; scanEnabled?: boolean };
+type Config = { hosts: Host[]; defaultLocation: LocationId; dataMode: "demo" | "live"; misconfigured?: boolean; ordersEnabled: boolean; scanEnabled?: boolean };
 
 function useLocation(defaultLocation: LocationId | undefined): LocationId {
   const [loc, setLoc] = useState<LocationId>("beurs");
@@ -112,6 +112,7 @@ export default function HostApp() {
   const [toast, setToast] = useState<string | null>(null);
   const [quoteProblems, setQuoteProblems] = useState<{ quote: Quote } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [giveawayAsk, setGiveawayAsk] = useState<{ product: Product; variant: Variant } | null>(null);
   const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
   const [scanning, setScanning] = useState(false);
   const [codeEntry, setCodeEntry] = useState(false);
@@ -128,7 +129,7 @@ export default function HostApp() {
 
   // payment
   const [attempt, setAttempt] = useState(1);
-  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean } | null>(null);
+  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null>(null);
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
@@ -199,15 +200,25 @@ export default function HostApp() {
       if (p.sized) return setProd(p.id);
       v = p.variants[0];
     }
+    // Giveaway items (promo, GIVEAWAY_ITEMS): ask "sell or give away" first.
+    if (p.giveaway) return setGiveawayAsk({ product: p, variant: v });
+    addMerch(p, v, false);
+  }
+
+  function addMerch(p: Product, v: Variant, giveaway: boolean) {
+    const name = v.size ? `${p.name} · ${v.size}` : p.name;
     add({
+      // Same Quinbook item, separate line: sold and given-away units are booked apart.
+      key: giveaway ? `giveaway:${v.itemId}` : `item:${v.itemId}`,
       itemId: v.itemId,
-      priceCents: v.priceCents,
+      priceCents: giveaway ? 0 : v.priceCents,
       creditCents: null,
-      kind: "merch",
-      label: v.size ? `${p.name} · ${v.size}` : p.name,
-      detail: p.subtitle ?? "",
+      kind: giveaway ? "giveaway" : "merch",
+      label: giveaway ? `${name} · weggeven` : name,
+      detail: giveaway ? "" : (p.subtitle ?? ""),
     });
     setProd(null);
+    setGiveawayAsk(null);
   }
 
   // Care card code (typed or scanned): look up the exact item (size) by Quinbook iSku in the
@@ -263,6 +274,11 @@ export default function HostApp() {
       const quote = (await res.json()) as Quote;
       if (!quote.ok) return setQuoteProblems({ quote });
       setQuoteProblems(null);
+      // Giveaway only: EUR 0.00, confirmed without the card reader.
+      if (quote.noPayment) {
+        saleRef.current = null;
+        return setStep("nopay");
+      }
       if (hasVoucher) {
         setGs("mode");
         setGmode(null);
@@ -353,7 +369,7 @@ export default function HostApp() {
   }
 
   function finishPaid(vouchers: PaidVoucher[], to: string | null) {
-    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free") });
+    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0 });
     setStep("done");
   }
 
@@ -387,6 +403,16 @@ export default function HostApp() {
   }
 
   // ---- render ----
+  // Live was asked for but Quinbook credentials are missing: never sell from demo data.
+  if (config?.misconfigured)
+    return (
+      <div className="center">
+        <div>
+          <h1 className="bad">Quinbook niet gekoppeld</h1>
+          <p>Live staat aan, maar de Quinbook-sleutels ontbreken op de server. Verkopen kan nu niet.</p>
+        </div>
+      </div>
+    );
   if (!host) {
     return (
       <Login
@@ -432,6 +458,16 @@ export default function HostApp() {
   else if (step === "pay") body = <PayStep total={cartTotal} attempt={attempt} simulate={!config?.ordersEnabled} onPaid={simulatePaid} onDeclined={simulateDeclined} onCancel={cancelPayment} />;
   else if (step === "fail") body = <FailStep onRetry={startPayment} onBack={cancelPayment} />;
   else if (step === "repair") body = <RepairStep onDone={reset} />;
+  else if (step === "nopay")
+    body = (
+      <NoPaymentStep
+        onConfirm={() => (config?.ordersEnabled ? startLiveSale() : simulatePaid())}
+        onBack={() => {
+          setStep(null);
+          setView("cart");
+        }}
+      />
+    );
   else if (step === "done") body = <DoneStep paid={paid} host={host} onDone={reset} />;
   else if (terms)
     body = (
@@ -501,6 +537,7 @@ export default function HostApp() {
     <>
       <div className="app">
         <nav className="rail">
+          {(catalogue?.source === "demo" || config?.dataMode === "demo") && <div className="demotag">DEMO</div>}
           <div className="who">
             <b>{host.name}</b>
             <button className="out" onClick={() => (cart.length && !step ? setConfirmOut(true) : reset())}>
@@ -549,6 +586,25 @@ export default function HostApp() {
       </div>
       {showChat && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
+      {giveawayAsk && (
+        <div className="modal" role="dialog" aria-label={giveawayAsk.product.name}>
+          <div className="panel codepanel">
+            <Swatch p={giveawayAsk.product} src={giveawayAsk.variant.imageUrl ?? giveawayAsk.product.imageUrl} className="pimg big" />
+            <h2 style={{ marginTop: 14 }}>{giveawayAsk.product.name}</h2>
+            <div className="choice2">
+              <button className="go" onClick={() => addMerch(giveawayAsk.product, giveawayAsk.variant, false)}>
+                Verkopen {eur(giveawayAsk.variant.priceCents)}
+              </button>
+              <button className="ghost" onClick={() => addMerch(giveawayAsk.product, giveawayAsk.variant, true)}>
+                Weggeven (gratis)
+              </button>
+            </div>
+            <button className="linkbtn" onClick={() => setGiveawayAsk(null)}>
+              Annuleren
+            </button>
+          </div>
+        </div>
+      )}
       {freeOpen && (
         <FreeAmountModal
           // One free line per cart (until Quinbook proves two stay apart): a second tap edits it.
@@ -1074,7 +1130,7 @@ function CartView(props: {
               </button>
             </div>
             )}
-            <b className="lp">{eur(l.qty * l.priceCents)}</b>
+            <b className="lp">{l.kind === "giveaway" ? "Gratis" : eur(l.qty * l.priceCents)}</b>
             <button className="rm" onClick={() => setCart(cart.filter((_, j) => j !== i))}>
               Verwijder
             </button>
@@ -1361,7 +1417,37 @@ function RepairStep({ onDone }: { onDone: () => void }) {
   );
 }
 
-function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean } | null; host: Host; onDone: () => void }) {
+// Giveaway only (EUR 0.00): nothing on the card reader; the host confirms.
+function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="center">
+      <div>
+        <h1>Niets te betalen</h1>
+        <div className="amt" style={{ margin: "18px 0" }}>
+          {eur(0)}
+        </div>
+        <p className="actions">
+          <button className="ghost" onClick={onBack} disabled={busy}>
+            Terug
+          </button>
+          <button
+            className="go"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              onConfirm();
+            }}
+          >
+            Bevestigen
+          </button>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null; host: Host; onDone: () => void }) {
   const vouchers = paid?.vouchers ?? [];
   return (
     <div className="center">
@@ -1369,7 +1455,7 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
         <div className="okmark">
           <CheckIcon size={52} />
         </div>
-        <h1>Betaald</h1>
+        <h1>{paid?.nothingPaid ? "Klaar" : "Betaald"}</h1>
         {vouchers.length ? (
           <>
             <p className="note">Vouchercode{vouchers.length > 1 ? "s" : ""}, voor als de gast hem op een kaartje wil:</p>

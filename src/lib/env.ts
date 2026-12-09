@@ -18,6 +18,11 @@ export function serverEnv() {
   return {
     dataMode,
     hasQuinbook,
+    /**
+     * Live was asked for but the Quinbook credentials are missing. Shown as an error, never served
+     * as demo data (a preview silently ran on demo data; Rik, 2026-12-09).
+     */
+    misconfigured: requested === "live" && !hasQuinbook,
     // Production host (3 servers). api3.quinbook.com is Quinbook's dev host on the same database;
     // use it only to test against their dev on purpose (booking portal quinbook skill, 2026-08-29).
     quinbookBaseUrl: (process.env.QUINBOOK_BASE_URL || "https://api.quinbook.com").replace(/\/$/, ""),
