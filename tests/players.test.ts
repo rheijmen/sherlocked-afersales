@@ -11,8 +11,8 @@ describe("room policy (same as the booking portal)", () => {
     expect(resolveRoomBounds("The Architect")).toEqual({ min: 2, max: 6 });
     expect(resolveRoomBounds("The Vault")).toEqual({ min: 4, max: 7 });
     expect(resolveRoomBounds("The Alchemist")).toEqual({ min: 4, max: 6 });
-    expect(resolveRoomBounds("Brain Fog")).toBeNull();
-    expect(resolveRoomBounds("Brain Fog", { min: 2, max: 5 })).toEqual({ min: 2, max: 5 });
+    expect(resolveRoomBounds("Sherlock's Brain Fog")).toBeNull();
+    expect(resolveRoomBounds("Sherlock's Brain Fog", { min: 2, max: 5 })).toEqual({ min: 2, max: 5 });
     expect(maxPlayers(rows, "The Vault")).toBe(7);
   });
   it("caps the table preview at the policy max", () => {

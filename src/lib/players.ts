@@ -41,7 +41,7 @@ export function roomPrice(rows: RoomPriceRow[], room: string, players: number, w
 /**
  * Sherlocked player-count policy per room (same as the booking portal's room-policy.ts,
  * Rik 2026-05-10 / 2026-12-08). Wins over Quinbook's technical ticket-pool bounds.
- * Brain Fog has no override: it falls back to Quinbook's bounds (or no price).
+ * Sherlock's Brain Fog has no override: it falls back to Quinbook's bounds (or no price).
  */
 export const ROOM_BOUNDS: Record<string, { min: number; max: number }> = {
   "The Architect": { min: 2, max: 6 },
