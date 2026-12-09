@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { codeFingerprint, cookieOptions, DEVICE_COOKIE, DEVICE_HEADER, gateConfig, signDevice } from "@/lib/device-gate";
+import { codeFingerprint, cookieOptions, DEVICE_COOKIE, deviceFromHeaders, gateConfig, signDevice } from "@/lib/device-gate";
 import { fixedReaders, readerUsedBy, rememberBinding } from "@/lib/device-binding";
 import { isPairedReader } from "@/lib/readers";
 
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   // Gate off (demo): nothing to bind on the server; the tablet keeps its choice locally.
   if (!cfg.enabled) return NextResponse.json({ ok: true, device: null });
 
-  const name = req.headers.get(DEVICE_HEADER);
+  const name = deviceFromHeaders(req.headers);
   const device = cfg.devices.find((d) => d.name === name);
   if (!device) return NextResponse.json({ error: "device_not_enrolled" }, { status: 401 });
   const fixed = fixedReaders().get(device.name);

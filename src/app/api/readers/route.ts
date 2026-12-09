@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { DEVICE_HEADER } from "@/lib/device-gate";
+import { deviceFromHeaders } from "@/lib/device-gate";
 import { usedByMap } from "@/lib/device-binding";
 import { pairedReaders, readerStatus, ReadersError } from "@/lib/readers";
 
@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   try {
     const readers = await pairedReaders();
     const statuses = await Promise.all(readers.map((r) => readerStatus(r.id)));
-    const usedBy = usedByMap(req.headers.get(DEVICE_HEADER) ?? "", readers.map((r) => r.id));
+    const usedBy = usedByMap(deviceFromHeaders(req.headers) ?? "", readers.map((r) => r.id));
     return NextResponse.json(
       { readers: readers.map((r, i) => ({ ...r, live: statuses[i], usedBy: usedBy[r.id] ?? null })) },
       { headers: { "Cache-Control": "no-store" } },

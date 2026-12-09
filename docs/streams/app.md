@@ -405,11 +405,15 @@ Merged `stream/tablets` (817f3e1, no conflicts). Then:
 | Tap targets, safe-area, update on resume | yes | 44 px link buttons, `viewport-fit=cover` + `env(safe-area-inset-*)`, service-worker update on `visibilitychange` (max every 10 min). |
 
 Env names (Rik sets them himself in Vercel, never in the repo):
-- `DEVICE_CODES`: `Beurs 1:<code>,Beurs 2:<code>` (each code at least 16 characters)
+- `DEVICE_CODES`: `Aftersales Shop | Vault Architect:<code>,Aftersales Shop | Alchemist:<code>` (each code at least 16 characters; add `Aftersales Shop | Brain Fog:<code>` when the third tablet arrives)
 - `DEVICE_GATE_SECRET`: at least 32 random characters
 - optional `DEVICE_GATE`: `on` or `off`
-- optional `DEVICE_READERS`: `Beurs 1:<reader id>,Beurs 2:<reader id>`
+- optional `DEVICE_READERS`: `Aftersales Shop | Vault Architect:<reader id>,Aftersales Shop | Alchemist:<reader id>`
 
 Tests: `tests/device-gate.test.ts` (401 on every API route without a cookie, wrong code and backoff, forged/tampered/expired/other-secret cookies, revocation, header stripping, reader binding). Checked locally with Playwright (demo data, gate forced on): 401 without cookie, wrong code message, enrol, then the login screen.
 
 Needs a real iPad: cookie survives in the Home Screen app, safe-area under the status bar, update on resume, Guided Access, the in-use warning with two tablets on the preview.
+
+### Tablet names (Rik, 2026-12-09)
+
+Names are "Aftersales Shop | Vault Architect", "Aftersales Shop | Alchemist", "Aftersales Shop | Brain Fog" (third tablet later). The names may contain spaces and " | "; the separator between name and code is the first ":", so a name must not contain ":". The proxy URI-encodes the name in the internal header (non-ASCII safe). The rail shows the part after the last " | " ("Vault Architect · Solo: X"). The Quinbook internal info quotes the full name: `device="Aftersales Shop | Vault Architect"`. Tests in tests/device-gate.test.ts.

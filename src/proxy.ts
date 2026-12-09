@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { DEVICE_COOKIE, DEVICE_HEADER, DEVICE_READER_HEADER, gateConfig, verifyDevice } from "@/lib/device-gate";
+import { DEVICE_COOKIE, DEVICE_HEADER, DEVICE_READER_HEADER, encodeDeviceHeader, gateConfig, verifyDevice } from "@/lib/device-gate";
 
 // One central check in front of every /api/* route (Next.js 16 "proxy" file convention).
 // Only enrolled iPads pass; POST /api/enrol is the one open route. Device identity is handed to
@@ -20,7 +20,7 @@ export async function proxy(request: NextRequest) {
   const device = await verifyDevice(request.cookies.get(DEVICE_COOKIE)?.value, cfg);
   if (!device) return NextResponse.json({ error: "device_not_enrolled" }, { status: 401 });
 
-  headers.set(DEVICE_HEADER, device.d);
+  headers.set(DEVICE_HEADER, encodeDeviceHeader(device.d));
   if (device.r) headers.set(DEVICE_READER_HEADER, device.r);
   return NextResponse.next({ request: { headers } });
 }

@@ -34,3 +34,9 @@ export function titleLines(name: string): [string, string | null] {
   const i = name.indexOf(" - ");
   return i < 0 ? [name, null] : [name.slice(0, i), name.slice(i + 3)];
 }
+
+/** Short label for narrow UI: the part after the last " | " ("Aftersales Shop | Alchemist" -> "Alchemist"). */
+export function shortDeviceName(name: string): string {
+  const i = name.lastIndexOf(" | ");
+  return i < 0 ? name : name.slice(i + 3).trim() || name;
+}

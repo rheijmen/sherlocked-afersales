@@ -80,7 +80,7 @@ describe("device gate", () => {
     expect(setCookie).not.toContain(CODE1);
     const res = await callProxy("/api/config", { cookie: cookieFrom(ok) });
     expect(passed(res)).toBe(true);
-    expect(forwarded(res, DEVICE_HEADER)).toBe("Beurs 1");
+    expect(decodeURIComponent(forwarded(res, DEVICE_HEADER) ?? "")).toBe("Beurs 1");
   });
 
   it("refuses forged, tampered, revoked and expired cookies", async () => {
@@ -133,5 +133,30 @@ describe("tablet -> Solo binding", () => {
     expect(await clash.json()).toEqual({ error: "reader_in_use", usedBy: "Beurs 1" });
     expect((await bind("Beurs 2", "rdr_AAAA1111", true)).status).toBe(200); // confirmed on purpose
     expect((await bind("Beurs 2", "nope")).status).toBe(400);
+  });
+});
+
+describe("device names with spaces and ' | ' (Rik, 2026-12-09)", () => {
+  const names = ["Aftersales Shop | Vault Architect", "Aftersales Shop | Alchemist", "Aftersales Shop | Brain Fog"];
+  it("parse in DEVICE_CODES and DEVICE_READERS", async () => {
+    const { parseDeviceCodes } = await import("@/lib/device-gate");
+    const { fixedReaders } = await import("@/lib/device-binding");
+    const codes = parseDeviceCodes(names.map((n, i) => ` ${n} : code-${i}-aaaaaaaaaaaaaaaa `).join(","));
+    expect(codes.map((d) => d.name)).toEqual(names);
+    expect(codes[2].code).toBe("code-2-aaaaaaaaaaaaaaaa");
+    const readers = fixedReaders(names.map((n, i) => `${n}:rdr_${i}`).join(", "));
+    expect(readers.get("Aftersales Shop | Alchemist")).toBe("rdr_1");
+  });
+  it("survive the proxy header round trip, also non-ASCII", async () => {
+    const { encodeDeviceHeader, deviceFromHeaders } = await import("@/lib/device-gate");
+    for (const n of [...names, "Café | Één"]) {
+      const h = new Headers({ "x-aftersales-device": encodeDeviceHeader(n) });
+      expect(deviceFromHeaders(h)).toBe(n);
+    }
+  });
+  it("short label for the rail", async () => {
+    const { shortDeviceName } = await import("@/lib/format");
+    expect(names.map(shortDeviceName)).toEqual(["Vault Architect", "Alchemist", "Brain Fog"]);
+    expect(shortDeviceName("Beurs 1")).toBe("Beurs 1");
   });
 });

@@ -111,3 +111,19 @@ export function cookieOptions(secure: boolean) {
 // Headers the proxy sets for route handlers after a successful check (incoming copies are stripped).
 export const DEVICE_HEADER = "x-aftersales-device";
 export const DEVICE_READER_HEADER = "x-aftersales-device-reader";
+
+/** Device names may contain spaces, " | " or non-ASCII; the proxy URI-encodes them in the header. */
+export function encodeDeviceHeader(name: string): string {
+  return encodeURIComponent(name);
+}
+
+export function deviceFromHeaders(headers: Headers): string | null {
+  const raw = headers.get(DEVICE_HEADER);
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+

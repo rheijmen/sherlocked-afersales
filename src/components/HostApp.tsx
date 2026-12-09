@@ -17,7 +17,7 @@ import { availableStock, findVariantBySku, productInStock } from "@/lib/catalogu
 import { parseScanCode } from "@/lib/scan";
 import dynamic from "next/dynamic";
 import { isSize } from "@/lib/catalogue/build";
-import { eur, eurShort, maskEmail, titleLines } from "@/lib/format";
+import { eur, eurShort, maskEmail, shortDeviceName, titleLines } from "@/lib/format";
 import { TEXT, type Lang } from "@/lib/i18n";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
@@ -674,7 +674,7 @@ export default function HostApp() {
               Uitloggen <LogoutIcon />
             </button>
             <button className={`readerbtn ${reader ? "" : "none"}`} onClick={() => setReaderModal("show")}>
-              {deviceName ? `${deviceName} · ` : ""}
+              {deviceName ? `${shortDeviceName(deviceName)} · ` : ""}
               {reader ? `Solo: ${reader.name}` : "Geen pinapparaat"}
             </button>
           </div>

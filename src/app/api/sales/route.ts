@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { serverEnv } from "@/lib/env";
-import { DEVICE_HEADER, DEVICE_READER_HEADER, gateConfig } from "@/lib/device-gate";
+import { deviceFromHeaders, DEVICE_READER_HEADER, gateConfig } from "@/lib/device-gate";
 import { fixedReaders } from "@/lib/device-binding";
 import { saleService } from "@/lib/order/runtime";
 import { sanitizeLines } from "@/lib/order/lines";
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   // With the device gate on, the server decides the reader: the enrolled iPad's bound Solo (fixed
   // binding or the one in its signed cookie). Whatever reader the browser sent is ignored.
   if (gateConfig(process.env).enabled) {
-    const device = req.headers.get(DEVICE_HEADER);
+    const device = deviceFromHeaders(req.headers);
     const reader = (device && fixedReaders().get(device)) || req.headers.get(DEVICE_READER_HEADER) || undefined;
     body = { ...body, readerId: reader, deviceName: device ?? undefined };
   } else {
