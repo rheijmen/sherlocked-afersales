@@ -13,7 +13,7 @@ Items, categories and stock can only be made in the Quinbook backend (no API). T
    - Premium Sweater: EUR 65, XS to XXL (6 items).
    - T-shirt White, T-shirt Blue: EUR 29.95, XS to XXL (12 items). SumUp has White and Blue, Quinbook has Black and White: which is current?
    - Hat: EUR 25, `Hat | Blue`, `Hat | Black`.
-   - Tote bag: EUR 10, one item (Clothing or Shop?).
+   - Tote bag: EUR 10, one item, in both categories Clothing and Shop (Rik, 2026-12-09). One Quinbook item with two categories, so one stock.
 4. Shop, tax "Products" (21%) unless noted: The Emerald Flame 89, The Medusa Report 54, The Vandermist Dossier 54, Mug 15, Mary's Dream Journal 12.50 at 9% (fix item 40290 or retire it).
 4b. Two items for the escape hatch "Vrij bedrag": `Vrij bedrag 9%` (tax In Person Players) and `Vrij bedrag 21%` (tax Products), price EUR 1.00, not visible online; the app sets the line price per sale and puts the note in internalInfo.
 5. Hide the old size-less clothing items (visible offline and online off) once the per-size items exist.
