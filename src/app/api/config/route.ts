@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { HOSTS } from "@/config/app";
 import { serverEnv } from "@/lib/env";
+import { getHosts } from "@/lib/hosts";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const env = serverEnv();
   return NextResponse.json({
-    hosts: HOSTS,
+    hosts: await getHosts(),
     defaultLocation: env.defaultLocation,
     dataMode: env.dataMode,
     ordersEnabled: env.ordersEnabled,

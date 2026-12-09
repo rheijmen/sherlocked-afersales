@@ -15,6 +15,8 @@ export type Host = {
   name: string;
   /** Sees the Test category (and Specials everywhere). Test sales use TEST- items only. */
   test?: boolean;
+  /** Rostered in L1NDA today (shown first). */
+  today?: boolean;
 };
 
 // PLACEHOLDER names (same fake names as the prototype). Rik supplies the real list.

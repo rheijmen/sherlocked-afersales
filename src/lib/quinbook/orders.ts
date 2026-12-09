@@ -38,7 +38,7 @@ const TEST_CUSTOMER_ID = Number(process.env.QUINBOOK_TEST_CUSTOMER_ID ?? 6736797
 
 async function resolveCustomer(_email: string, hostId: string): Promise<number> {
   // Sales by the test host always go to the test contact, so a test never mails a real guest.
-  if (HOSTS.find((h) => h.id === hostId)?.test) return TEST_CUSTOMER_ID;
+  if (HOSTS.some((h) => h.test && h.id === hostId)) return TEST_CUSTOMER_ID;
   // To do (quinbook stream): find the customer by email, or create one, without mailing them.
   throw new CustomerResolutionNotImplemented();
 }

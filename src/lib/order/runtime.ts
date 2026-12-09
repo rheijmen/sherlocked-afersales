@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { getFreshCatalogue } from "@/lib/catalogue/source";
 import { bookingByRef, guestDirectory } from "@/lib/guests";
 import { sumupProvider } from "@/lib/payment/sumup";
+import { findHost } from "@/lib/hosts";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
 import { playersQuotesFor } from "./pricing";
 import { createSaleService } from "./service";
@@ -39,4 +40,5 @@ export const saleService = createSaleService({
   bookings: bookingByRef,
   playersQuotes: playersQuotesFor,
   newId: () => randomUUID(),
+  findHost,
 });

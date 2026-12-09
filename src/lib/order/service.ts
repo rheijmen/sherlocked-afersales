@@ -1,4 +1,4 @@
-import { HOSTS, MAX_PAYMENT_ATTEMPTS } from "@/config/app";
+import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host } from "@/config/app";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
@@ -27,6 +27,8 @@ export type SaleServiceDeps = {
   /** Live players prices (Quinbook cart calculate); empty in demo, where the price table is used. */
   playersQuotes?: (lines: SaleRequest["lines"]) => Promise<Record<string, PlayersQuote>>;
   newId: () => string;
+  /** Host lookup (L1NDA in production). Defaults to the placeholder list. */
+  findHost?: (id: string) => Promise<Host | null>;
   now?: () => Date;
 };
 
@@ -78,7 +80,7 @@ export function createSaleService(deps: SaleServiceDeps) {
       const existing = await deps.log.findByClientSaleId(req.clientSaleId);
       if (existing) return { ok: true, sale: existing };
 
-      const host = HOSTS.find((h) => h.id === req.hostId) ?? null;
+      const host = deps.findHost ? await deps.findHost(req.hostId) : (HOSTS.find((h) => h.id === req.hostId) ?? null);
       if (!host) return { ok: false, error: "unknown_host" };
 
       const refs = bookingRefs(req.lines);
