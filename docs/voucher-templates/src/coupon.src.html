@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Sherlocked voucher</title>
+<!--
+  Sherlocked value voucher, A4 portrait, {{VARIANT_NAME}} variant.
+  Paste into Quinbook: item > tab "Coupon template".
+  Placeholders used (all from Quinbook's example coupon template):
+  [DISCOUNT] [CODE] [QRIMAGE] [VALIDTHRU] [ORDER_ID] [ORDER_AT]
+  Generated from docs/voucher-templates/src/coupon.src.html. Do not edit by hand; edit the source and rebuild.
+-->
+<style>
+  @page { size: A4 portrait; margin: 10mm; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background-color: #ffffff;
+    color: {{TEXT}};
+    font-family: Georgia, 'Times New Roman', Times, serif;
+    font-size: 11pt;
+    line-height: 1.45;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  table { border-collapse: separate; border-spacing: 0; }
+  td { padding: 0; vertical-align: top; }
+  img { border: 0; }
+
+  .frame-outer { width: 100%; page-break-inside: avoid; border: 1.5pt solid {{GOLD_LINE}}; background-color: {{PAGE_BG}}; }
+  .frame-outer-cell { padding: 1.5mm; }
+  .frame-inner { width: 100%; border: 0.5pt solid {{GOLD_LINE}}; background-color: {{PAGE_BG}}; }
+  .frame-inner-cell { padding: 5mm 13mm 5mm 13mm; text-align: center; }
+
+  .brand { font-size: 12pt; letter-spacing: 1.5pt; color: {{GOLD_TEXT}}; margin: 1mm 0 0 0; }
+  .rule { width: 100%; border-top: 0.75pt solid {{GOLD_LINE}}; font-size: 1pt; line-height: 1pt; height: 1pt; }
+
+  .title { font-size: 30pt; line-height: 1.15; font-weight: normal; color: {{HEADING}}; margin: 4mm 0 3mm 0; }
+
+  .plaque-outer { width: 62%; margin: 0 auto; border: 1.5pt solid {{GOLD_LINE}}; background-color: {{PAGE_BG}}; }
+  .plaque-outer-cell { padding: 1.2mm; }
+  .plaque-inner { width: 100%; border: 0.75pt solid {{GOLD_LINE}}; background-color: #ffffff; }
+  .plaque-inner-cell { padding: 5mm 4mm; text-align: center; font-size: 32pt; line-height: 1.1; font-weight: bold; color: #000000; background-color: #ffffff; }
+
+  .cols { width: 100%; margin: 5mm 0 0 0; }
+  .col-left { width: 60%; padding: 0 6mm 0 0; text-align: center; vertical-align: middle; }
+  .col-right { width: 40%; text-align: center; vertical-align: middle; }
+
+  .label { font-size: 14pt; color: {{HEADING}}; margin: 0 0 2mm 0; }
+  .label-second { margin-top: 4mm; }
+  .box { width: 100%; border: 1pt solid {{GOLD_LINE}}; background-color: #ffffff; }
+  .box-cell { padding: 3.5mm 3mm; text-align: center; color: #000000; background-color: #ffffff; }
+  .code { font-family: 'Courier New', Courier, monospace; font-size: 19pt; line-height: 1.2; font-weight: bold; letter-spacing: 1pt; word-wrap: break-word; }
+  .date { font-size: 15pt; line-height: 1.2; font-weight: bold; }
+
+  .qr-box { margin: 0 auto; border: 1pt solid {{GOLD_LINE}}; background-color: #ffffff; }
+  .qr-cell { padding: 5mm; background-color: #ffffff; text-align: center; }
+
+  .howto-title { font-size: 14pt; color: {{HEADING}}; margin: 4mm 0 2mm 0; }
+  .howto { font-size: 11.5pt; line-height: 1.5; color: {{BODY}}; margin: 0; }
+  .hl { color: {{HIGHLIGHT}}; font-weight: {{HIGHLIGHT_WEIGHT}}; }
+
+  .conditions { font-size: 9pt; line-height: 1.45; color: {{MUTED}}; margin: 4mm 6mm 0 6mm; }
+  .contact { font-size: 11pt; color: {{BODY}}; margin: 4mm 0 0 0; }
+  .ref { font-size: 8pt; color: {{MUTED}}; margin: 3mm 0 0 0; }
+</style>
+</head>
+<body>
+<table class="frame-outer" cellpadding="0" cellspacing="0">
+  <tr>
+    <td class="frame-outer-cell">
+      <table class="frame-inner" cellpadding="0" cellspacing="0">
+        <tr>
+          <td class="frame-inner-cell">
+
+            <!-- LOGO START (if the logo does not show in the Quinbook PDF, delete from here to LOGO END) -->
+            <img src="{{LOGO_DATA_URI}}" width="98" height="113" style="width: 26mm; height: 30mm;" alt="Sherlocked" />
+            <!-- LOGO END -->
+            <p class="brand">Sherlocked Escape Rooms</p>
+            <table class="rule" cellpadding="0" cellspacing="0" style="margin-top: 3mm;"><tr><td>&nbsp;</td></tr></table>
+
+            <h1 class="title">Voucher value</h1>
+
+            <table class="plaque-outer" align="center" cellpadding="0" cellspacing="0">
+              <tr>
+                <td class="plaque-outer-cell">
+                  <table class="plaque-inner" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td class="plaque-inner-cell">[DISCOUNT]</td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+
+            <table class="cols" cellpadding="0" cellspacing="0">
+              <tr>
+                <td class="col-left">
+                  <p class="label">Use this code:</p>
+                  <table class="box" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td class="box-cell code">[CODE]</td>
+                    </tr>
+                  </table>
+                  <p class="label label-second">Valid Until:</p>
+                  <table class="box" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td class="box-cell date">[VALIDTHRU]</td>
+                    </tr>
+                  </table>
+                </td>
+                <td class="col-right">
+                  <table class="qr-box" align="center" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td class="qr-cell">
+                        <img src="[QRIMAGE]" width="125" height="125" style="width: 33mm; height: 33mm;" alt="QR code" />
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+
+            <table class="rule" cellpadding="0" cellspacing="0" style="margin-top: 5mm;"><tr><td>&nbsp;</td></tr></table>
+
+            <p class="howto-title">How to use your Sherlocked voucher</p>
+            <p class="howto">
+              Go to <span class="hl">Sherlocked.nl/book</span><br />
+              Pick your room, date and time.<br />
+              At checkout, <span class="hl">enter your code</span> in the field<br />
+              <span class="hl">&quot;Voucher code?&quot;</span> and click <span class="hl">Redeem</span>.<br />
+              The <span class="hl">value is deducted</span> from your total amount.<br />
+              You <span class="hl">pay only the difference</span> - if any.
+            </p>
+
+            <p class="conditions">
+              Valid for 36 months from purchase. Valid only for The Architect, The Vault, The Alchemist
+              and Sherlock's Brain Fog in Amsterdam; not for games or merchandise.
+              Cannot be combined with other vouchers. Single use: any unused value expires
+              and cannot be refunded or exchanged for cash.
+            </p>
+
+            <p class="contact">Email to <span class="hl">hello@sherlocked.nl</span> in case of a problem.</p>
+
+            <p class="ref">Order [ORDER_ID] &middot; purchased [ORDER_AT]</p>
+
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

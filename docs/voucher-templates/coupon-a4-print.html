@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Sherlocked voucher</title>
+<!--
+  Sherlocked value voucher, A4 portrait, print-friendly (white page, low ink) variant.
+  Paste into Quinbook: item > tab "Coupon template".
+  Placeholders used (all from Quinbook's example coupon template):
+  [DISCOUNT] [CODE] [QRIMAGE] [VALIDTHRU] [ORDER_ID] [ORDER_AT]
+  Generated from docs/voucher-templates/src/coupon.src.html. Do not edit by hand; edit the source and rebuild.
+-->
+<style>
+  @page { size: A4 portrait; margin: 10mm; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background-color: #ffffff;
+    color: #111111;
+    font-family: Georgia, 'Times New Roman', Times, serif;
+    font-size: 11pt;
+    line-height: 1.45;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  table { border-collapse: separate; border-spacing: 0; }
+  td { padding: 0; vertical-align: top; }
+  img { border: 0; }
+
+  .frame-outer { width: 100%; page-break-inside: avoid; border: 1.5pt solid #c79a2e; background-color: #ffffff; }
+  .frame-outer-cell { padding: 1.5mm; }
+  .frame-inner { width: 100%; border: 0.5pt solid #c79a2e; background-color: #ffffff; }
+  .frame-inner-cell { padding: 5mm 13mm 5mm 13mm; text-align: center; }
+
+  .brand { font-size: 12pt; letter-spacing: 1.5pt; color: #8a6410; margin: 1mm 0 0 0; }
+  .rule { width: 100%; border-top: 0.75pt solid #c79a2e; font-size: 1pt; line-height: 1pt; height: 1pt; }
+
+  .title { font-size: 30pt; line-height: 1.15; font-weight: normal; color: #111111; margin: 4mm 0 3mm 0; }
+
+  .plaque-outer { width: 62%; margin: 0 auto; border: 1.5pt solid #c79a2e; background-color: #ffffff; }
+  .plaque-outer-cell { padding: 1.2mm; }
+  .plaque-inner { width: 100%; border: 0.75pt solid #c79a2e; background-color: #ffffff; }
+  .plaque-inner-cell { padding: 5mm 4mm; text-align: center; font-size: 32pt; line-height: 1.1; font-weight: bold; color: #000000; background-color: #ffffff; }
+
+  .cols { width: 100%; margin: 5mm 0 0 0; }
+  .col-left { width: 60%; padding: 0 6mm 0 0; text-align: center; vertical-align: middle; }
+  .col-right { width: 40%; text-align: center; vertical-align: middle; }
+
+  .label { font-size: 14pt; color: #111111; margin: 0 0 2mm 0; }
+  .label-second { margin-top: 4mm; }
+  .box { width: 100%; border: 1pt solid #c79a2e; background-color: #ffffff; }
+  .box-cell { padding: 3.5mm 3mm; text-align: center; color: #000000; background-color: #ffffff; }
+  .code { font-family: 'Courier New', Courier, monospace; font-size: 19pt; line-height: 1.2; font-weight: bold; letter-spacing: 1pt; word-wrap: break-word; }
+  .date { font-size: 15pt; line-height: 1.2; font-weight: bold; }
+
+  .qr-box { margin: 0 auto; border: 1pt solid #c79a2e; background-color: #ffffff; }
+  .qr-cell { padding: 5mm; background-color: #ffffff; text-align: center; }
+
+  .howto-title { font-size: 14pt; color: #111111; margin: 4mm 0 2mm 0; }
+  .howto { font-size: 11.5pt; line-height: 1.5; color: #222222; margin: 0; }
+  .hl { color: #000000; font-weight: bold; }
+
+  .conditions { font-size: 9pt; line-height: 1.45; color: #444444; margin: 4mm 6mm 0 6mm; }
+  .contact { font-size: 11pt; color: #222222; margin: 4mm 0 0 0; }
+  .ref { font-size: 8pt; color: #444444; margin: 3mm 0 0 0; }
+</style>
+</head>
+<body>
+<table class="frame-outer" cellpadding="0" cellspacing="0">
+  <tr>
+    <td class="frame-outer-cell">
+      <table class="frame-inner" cellpadding="0" cellspacing="0">
+        <tr>
+          <td class="frame-inner-cell">
+
+            <!-- LOGO START (if the logo does not show in the Quinbook PDF, delete from here to LOGO END) -->
+            <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbDpzcGFjZT0icHJlc2VydmUiIHN0eWxlPSJmaWxsLXJ1bGU6ZXZlbm9kZDtjbGlwLXJ1bGU6ZXZlbm9kZDtzdHJva2UtbGluZWpvaW46cm91bmQ7c3Ryb2tlLW1pdGVybGltaXQ6MiIgdmlld0JveD0iMzQwIDI0MCAxMzY4IDE1ODAiPjxwYXRoIGQ9Ik0wIDBoMjA0OHYyMDQ4SDB6IiBzdHlsZT0iZmlsbDpub25lIi8+PHBhdGggZD0iTTEyNiA3MTcuNkg5MC44di0zMC4yaC0xNXY4NS4yaDE1di00MEgxMjZ2NDBoMTV2LTg1LjJoLTE1em0yOC4xIDU1aDU1LjF2LTE1aC00MC4xdi0yNS4xaDIwdi0xNWgtMjB2LTE1LjFoNDAuMXYtMTVoLTU1ek0zMTYgNjg3LjRoLTE1djg1LjJoNDUuMnYtMTVIMzE2em0xNzEuOCAxNWM3LjQgMCAxNC40IDIuOSAxOS43IDguMmwxLjYgMS41IDExLjYtOS4yLTEuOC0yYTQyLjcgNDIuNyAwIDEgMCAwIDU4LjNsMS44LTJMNTA5IDc0OGwtMS42IDEuNmEyNy42IDI3LjYgMCAxIDEtMTkuNi00Ny4xbTk1LTE1LjFMNTQ3LjcgNzQxdi01My42aC0xNXY4NS4yaDE1di0xMi45bDI1LjMgMTNoMjIuOGwxLjEtNC43LTM2LjgtMTguOSA0MC41LTYxLjd6bTI2LjMgODUuMmg1NS4xdi0xNWgtNDAuMXYtMjUuMWgyMHYtMTVoLTIwdi0xNS4xaDQwLjF2LTE1aC01NXpNMzkyIDc1Ny41Yy0yMS44IDAtMjcuNi0xNy4zLTI3LjYtMjcuNWEyNy41IDI3LjUgMCAxIDEgMjcuNSAyNy41bTAtNzAuMWE0Mi43IDQyLjcgMCAwIDAtNDIuNyA0Mi42YzAgMjAuNSAxMy4zIDQyLjYgNDIuNiA0Mi42YTQyLjcgNDIuNyAwIDAgMCAwLTg1LjJNNzEwIDc1Ny43aC0xNy42di01NS40aDE2bDEuNC4xaC4yYTI3LjcgMjcuNyAwIDAgMSAwIDU1LjNtMC03MC4zaC0zMi42djg1LjJINzEwYTQyLjcgNDIuNyAwIDAgMCAwLTg1LjJtLTQ3Mi42IDUwLjJ2LTM1LjJIMjU1YTE3LjYgMTcuNiAwIDAgMSAwIDM1LjJ6bTUwLTE3LjZjMC0xOC0xNC43LTMyLjYtMzIuNi0zMi42aC0zMi40djg1LjJoMTV2LTEyLjlsMjUuMyAxM2gyMi44bDEuMS00LjctMzAuMi0xNS41YzE3LjItLjggMzEtMTUgMzEtMzIuNU0zNi45IDcwNy42Yy0yLjYtLjgtNi4yLTItNi45LTIuOHEuMy0yLjMgMi42LTIuNGM2IDAgOC42IDMuNiA5LjkgNS40bC44IDEgMS43IDEuN3ptOC40IDMgOC43LTEwLjQtLjgtMS41YTIyIDIyIDAgMCAwLTIwLjYtMTEuM2MtOS43IDAtMTcuNSA3LjgtMTcuNSAxNy41IDAgMTEgOS4zIDE0LjIgMTcuNSAxNyA5IDMuMiAxNy43IDYuMiAxNy43IDE4LjF2LjRjMCA5LjUtNy45IDE3LjItMTcuNiAxNy4yYTE4IDE4IDAgMCAxLTE0LjctOCAxNyAxNyAwIDAgMS0xLjgtMTUuN2wxLTIuNC0xNC40LTQuOS0uOSAyLjNhMzIuNiAzMi42IDAgMSAwIDYzLjIgMTEuNGMwLTE4LTEwLjItMjUuNS0xOS44LTI5LjZtNTkuOSAxMTAuNlY4NTJoLTQuN3YtMzcuMWg0LjdsMTYuMSAxMy45IDE2LjMtMTRoNC43Vjg1MmgtNC42di0zMC44bC0xNC41IDEyLjJoLTMuOHptMzkuNC02LjRoNS4xbDEwLjcgMjMuMyAxMC0yMy4zaDUuMUwxNTkuNiA4NTJoLTVsMy4zLTcuOHptNDEuNCAzMi41YzUgMCA5LjMtNC4xIDkuMy05LjF2LS4yYzAtMTEuOS0xNi4zLTcuMi0xNi4zLTE2LjNhNyA3IDAgMCAxIDctN2M0LjggMCA3LjMgMi42IDguNSA0LjdsLTIuOCAzLjRjLS40LS40LTEuOC0zLjQtNS44LTMuNC0xLjIgMC0yLjMgMS0yLjMgMi4zIDAgMy4zIDE2LjMgMS43IDE2LjMgMTYuNGExNCAxNCAwIDAgMS0yNy45LS4yYzAtNC41IDItOS42IDcuNS05LjYgNS4yIDAgOC43IDUuOSA2IDEwLjRsLTQuMS0ycS4zLS42LjQtMS40YzAtMi4yLTMuMy0zLjMtNC4zLTEtMyA2LjEgMi4yIDEzIDguNSAxM20xMi43LTMyLjVoMjMuMnY0LjZoLTkuM1Y4NTJIMjA4di0zMi41aC05LjN6bTI3LjggMGgyMy4ydjQuNmgtMTguNXY5LjNoOS4zdjQuNmgtOS4zdjE0aDE4LjV2NC42aC0yMy4yem00MS44IDIzLjFhOS4zIDkuMyAwIDAgMCAwLTE4LjVIMjU5djE4LjZ6bS00IDQuNyAxOCA5LjNoLTEwLjJsLTEzLTYuN3Y2LjdoLTQuN3YtMzcuMWgxMy44YTEzLjkgMTMuOSAwIDAgMSAwIDI3Ljh6bTE2LjktMjcuOGg1LjFsMTAuNyAyMy4zIDEwLTIzLjNoNS4xTDI5Ni4zIDg1MmgtNWwzLjItNy44em01NC4xIDBoMjMuMnY0LjZIMzQwdjkuM2g5LjJ2NC42SDM0MHYxNGgxOC41djQuNmgtMjMuMnptMzEuNSAwIDEyIDE0LjkgMTItMTVoNmwtMTUgMTguNyAxNSAxOC41aC02LjFsLTEyLTE0LjhMMzY3IDg1MmgtNmwxNC45LTE4LjUtMTUtMTguNnpNNDEzIDgzOGE5LjMgOS4zIDAgMCAwIDAtMTguNWgtOS4zdjE4LjZ6bS0xNC0yM2gxNGExMy45IDEzLjkgMCAwIDEgMCAyNy44aC05LjJ2OS4zSDM5OXptMzEuMy0uMWgyMy4ydjQuNmgtMTguNnY5LjNoOS4zdjQuNmgtOS4zdjE0aDE4LjZ2NC42aC0yMy4yek00NzIgODM4YTkuMyA5LjMgMCAwIDAgMC0xOC41aC05LjN2MTguNnptLTQgNC43IDE4IDkuM2gtMTBsLTEzLjItNi43djYuN2gtNC42di0zNy4xSDQ3MmExMy45IDEzLjkgMCAwIDEgLjEgMjcuOHptMjEuNi0yNy44aDQuNlY4NTJoLTQuNnptOS4zIDBINTIydjQuNmgtMTguNnY5LjNoOS4zdjQuNmgtOS4zdjE0SDUyMnY0LjZoLTIzLjJ6bTI3LjggMGg0LjZsMjMuNyAyOS40di0yOS40aDQuNlY4NTJoLTQuNGwtMjMuOS0yOS43Vjg1MmgtNC42em01NSAzMi41YzMuOCAwIDcuNC0xLjYgOS45LTQuMmwzLjYgM2ExOC41IDE4LjUgMCAxIDEgMC0yNS40bC0zLjYgMi45YTE0IDE0IDAgMSAwLTEwIDIzLjdtMTguMy0zMi41SDYyM3Y0LjZoLTE4LjZ2OS4zaDkuM3Y0LjZoLTkuM3YxNEg2MjN2NC42aC0yMy4yem0zOC4zIDMyLjVjNSAwIDkuMy00LjEgOS4zLTkuMXYtLjJjMC0xMS45LTE2LjMtNy4yLTE2LjMtMTYuM2E3IDcgMCAwIDEgNy03YzQuOCAwIDcuMyAyLjYgOC41IDQuN2wtMi44IDMuNGMtLjQtLjQtMS44LTMuNC01LjgtMy40cS0yLjEuMi0yLjMgMi4zYzAgMy4zIDE2LjIgMS43IDE2LjIgMTYuNGExMy45IDEzLjkgMCAwIDEtMjcuOCAwYzAtNC43IDItOS44IDcuNC05LjggNS4yIDAgOC44IDUuOSA2LjIgMTAuNGwtNC4zLTJxLjUtLjYuNS0xLjRjMC0yLjItMy4zLTMuMy00LjMtMS0zIDYuMSAyLjIgMTMgOC41IDEzbS03Ny40LTcwNy43LTMuNy0xMC45IDcyLjYtNzIuNSAxMC45IDMuNnpNNjc1LjMgMTYwbDEzLjItMTMuMy0xMy0xMi44IDMwLjYtMzAuNi01Mi41LTUyLjUtMTAyIDEwMkw2MTcgMjE4bDEzLTEyLjktMzYuNy0zNi42IDQ1LjMtNDUuM3oiIHN0eWxlPSJmaWxsOiNlM2IwMzE7ZmlsbC1ydWxlOm5vbnplcm8iIHRyYW5zZm9ybT0idHJhbnNsYXRlKDQyNy4yIDM0Ny43KXNjYWxlKDEuNTg2MDIpIi8+PHBhdGggZD0ibTY5My4zIDEyMC4xIDEwLjkgMTAuOSAxNC44LTE0LjgtMTAuOS0xMC45em0tNTguNSA1OC41IDEwLjkgMTAuOSAxMy43LTEzLjctMTAuOC0xMXptLTM3LjUtMTAgMjEuOCAyMS43IDI3LjQtMjcuNC0yMS43LTIxLjh6TTIxMS40IDQzNGwyOC41LTI4LjZDMTk2IDI5OC44IDU5LjMgMzI3IDM2LjMgNDE2LjZhOTIgOTIgMCAwIDEgMTc1IDE3LjQiIHN0eWxlPSJmaWxsOiNlM2IwMzE7ZmlsbC1ydWxlOm5vbnplcm8iIHRyYW5zZm9ybT0idHJhbnNsYXRlKDQyNy4yIDM0Ny43KXNjYWxlKDEuNTg2MDIpIi8+PHBhdGggZD0ibTEzMCA1MTUuMy0yOC41IDI4LjZDLTUxIDQ3Ni40IDc1LjcgMjk5IDE4MSAzODZjLTk0LjQtNTktMTc2LjQgOTQuMS01MSAxMjkuM204My4zLTc5LjMgMjguNi0yOC42YzEwNi43IDQ0LjEgNzguNiAxODAuNy0xMS4yIDIwMy43YTkyIDkyIDAgMCAwLTE3LjQtMTc1IiBzdHlsZT0iZmlsbDojZTNiMDMxO2ZpbGwtcnVsZTpub256ZXJvIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg0MjcuMiAzNDcuNylzY2FsZSgxLjU4NjAyKSIvPjxwYXRoIGQ9Im0xMzIgNTE3LjMtMjguNSAyOC42YzY3LjQgMTUyLjQgMjQ0LjggMjUuOCAxNTcuOC03OS42IDU5IDk0LjUtOTQgMTc2LjUtMTI5LjIgNTEiIHN0eWxlPSJmaWxsOiNlM2IwMzE7ZmlsbC1ydWxlOm5vbnplcm8iIHRyYW5zZm9ybT0idHJhbnNsYXRlKDQyNy4yIDM0Ny43KXNjYWxlKDEuNTg2MDIpIi8+PHBhdGggZD0iTTEwMC44IDU0Ni42Yy04LjUtNC0yOS41LTEyLjUtNDkuMS0zMy44YTIxNiAyMTYgMCAwIDAgODIuOSA4Mi45Yy0yMS4zLTE5LjYtMjkuOC00MC42LTMzLjgtNDlNMjk0LjQgMzgxbC0yOC0yOGExOC42IDE4LjYgMCAxIDEgMjYuMy0yNi40bDI4LjEgMjhhMTguNiAxOC42IDAgMSAxLTI2LjQgMjYuNG0tMzAtMjZxLTEuNy0xLjgtMy0zLjdMMjMwLjkgMzgyYTEyNyAxMjcgMCAwIDEgMTEuMyAyMS4zbDM1LjMtMzUuM3ptMjggMjgtMTMtMTMtMzUuMyAzNS4zYzQuNyAyIDE0IDYuMiAyMS4zIDExLjNsMzAuNy0zMC43cS0yLTEuMi0zLjctMi45bTQwLTQwLjctMTMuNy0xMy43LTEzLjYtMTMuNmMtNy44LTcuOC0yMS44LTktMTcuMiA0LjlxMy44IDEuNSA2LjkgNC42bDE0IDE0IDE0IDE0cTMuMiAzLjIgNC43IDdjMTMuOSA0LjYgMTIuNi05LjUgNC45LTE3LjJNMTkxLjggMTM5LjdsMy43LTEwLjktNzIuNi03Mi41LTEwLjkgMy42ek03Ny4zIDE2MGwtMTMuMi0xMy4zIDEzLTEyLjgtMzAuNi0zMC42IDUyLjQtNTIuNSAxMDIgMTAyLTY1LjQgNjUuMy0xMi45LTEyLjkgMzYuNy0zNi42LTQ1LjMtNDUuM3oiIHN0eWxlPSJmaWxsOiNlM2IwMzE7ZmlsbC1ydWxlOm5vbnplcm8iIHRyYW5zZm9ybT0idHJhbnNsYXRlKDQyNy4yIDM0Ny43KXNjYWxlKDEuNTg2MDIpIi8+PHBhdGggZD0iTTU5LjMgMTIwLjEgNDguNCAxMzFsLTE0LjgtMTQuOCAxMC45LTEwLjl6bTU4LjUgNTguNS0xMSAxMC45LTEzLjYtMTMuNyAxMC44LTExem0zNy41LTEwLTIxLjggMjEuN0wxMDYgMTYzbDIxLjgtMjEuOHpNNTQxLjIgNDM0bC0yOC41LTI4LjZjNDQtMTA2LjYgMTgwLjYtNzguNSAyMDMuNiAxMS4yYTkyIDkyIDAgMCAwLTE3NSAxNy40IiBzdHlsZT0iZmlsbDojZTNiMDMxO2ZpbGwtcnVsZTpub256ZXJvIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg0MjcuMiAzNDcuNylzY2FsZSgxLjU4NjAyKSIvPjxwYXRoIGQ9Im02MjIuNSA1MTUuMyAyOC42IDI4LjZDODAzLjYgNDc2LjQgNjc2LjkgMjk5IDU3MS42IDM4NmM5NC40LTU5IDE3Ni40IDk0LjEgNTEgMTI5LjNNNTM5LjIgNDM2bC0yOC41LTI4LjZDNDA0IDQ1MS41IDQzMiA1ODguMSA1MjEuOCA2MTEuMWE5MiA5MiAwIDAgMSAxNy40LTE3NSIgc3R5bGU9ImZpbGw6I2UzYjAzMTtmaWxsLXJ1bGU6bm9uemVybyIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDI3LjIgMzQ3Ljcpc2NhbGUoMS41ODYwMikiLz48cGF0aCBkPSJtNjIwLjUgNTE3LjMgMjguNiAyOC42Yy02Ny40IDE1Mi40LTI0NC44IDI1LjgtMTU3LjgtNzkuNi01OSA5NC41IDk0IDE3Ni41IDEyOS4yIDUxIiBzdHlsZT0iZmlsbDojZTNiMDMxO2ZpbGwtcnVsZTpub256ZXJvIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg0MjcuMiAzNDcuNylzY2FsZSgxLjU4NjAyKSIvPjxwYXRoIGQ9Ik02NTEuOCA1NDYuNmM4LjUtNCAyOS41LTEyLjUgNDktMzMuOGEyMTYgMjE2IDAgMCAxLTgyLjggODIuOWMyMS4zLTE5LjYgMjkuOC00MC42IDMzLjgtNDlNNDU4LjIgMzgxbDI4LTI4YTE4LjYgMTguNiAwIDEgMC0yNi4zLTI2LjRsLTI4LjEgMjhhMTguNiAxOC42IDAgMCAwIDI2LjQgMjYuNG0zMC0yNnExLjctMS44IDMtMy43bDMwLjYgMzAuN2ExMjcgMTI3IDAgMCAwLTExLjMgMjEuM0w0NzUuMiAzNjh6bS0yOCAyOCAxMy0xMyAzNS4zIDM1LjNjLTQuNyAyLTE0IDYuMi0yMS4zIDExLjNsLTMwLjctMzAuN3EyLTEuMiAzLjctMi45bS00MC00MC43IDEzLjctMTMuNyAxMy42LTEzLjZjNy44LTcuOCAyMS44LTkgMTcuMiA0LjlxLTMuOCAxLjUtNi45IDQuNmwtMjggMjhxLTMuMiAzLjItNC43IDdjLTEzLjkgNC42LTEyLjYtOS41LTQuOS0xNy4ybS0yLTJhMjQgMjQgMCAwIDAtMy4yIDRMMTA5LjQgMzguOWMtNS45LTUuOS00LTE4LjQgNC44LTI3LjhsMzE2LjcgMzE2LjZ6TTMzOS43IDI3MyAzMDMgMzA5LjlxMi4zIDEuNCA0IDMuMmwxMi43IDEyLjcgMzYuMy0zNi4zem0xMDUuOCA0MEw0MzMgMzI1LjcgMTE2LjIgOWM5LjQtOC44IDIyLTEwLjcgMjcuOC00LjhsMzA1LjYgMzA1LjZxLTIuMyAxLjQtNCAzLjJtLTUxLTYyLjJMNjM2LjQgOWMtOS40LTguOC0yMi0xMC43LTI3LjktNC44TDM3OC4zIDIzNC41ek02MzguNCAxMSAzOTYuNiAyNTIuOGwxNi4zIDE2LjNMNjQzLjIgMzguOGM1LjktNS45IDQtMTguNC00LjgtMjcuOE0zNTggMjkxLjRsLTM2LjMgMzYuMiAxMi43IDEyLjdxMS44IDEuOSAzLjIgNGwzNi43LTM2LjZ6IiBzdHlsZT0iZmlsbDojZTNiMDMxO2ZpbGwtcnVsZTpub256ZXJvIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg0MjcuMiAzNDcuNylzY2FsZSgxLjU4NjAyKSIvPjwvc3ZnPg==" width="98" height="113" style="width: 26mm; height: 30mm;" alt="Sherlocked" />
+            <!-- LOGO END -->
+            <p class="brand">Sherlocked Escape Rooms</p>
+            <table class="rule" cellpadding="0" cellspacing="0" style="margin-top: 3mm;"><tr><td>&nbsp;</td></tr></table>
+
+            <h1 class="title">Voucher value</h1>
+
+            <table class="plaque-outer" align="center" cellpadding="0" cellspacing="0">
+              <tr>
+                <td class="plaque-outer-cell">
+                  <table class="plaque-inner" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td class="plaque-inner-cell">[DISCOUNT]</td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+
+            <table class="cols" cellpadding="0" cellspacing="0">
+              <tr>
+                <td class="col-left">
+                  <p class="label">Use this code:</p>
+                  <table class="box" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td class="box-cell code">[CODE]</td>
+                    </tr>
+                  </table>
+                  <p class="label label-second">Valid Until:</p>
+                  <table class="box" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td class="box-cell date">[VALIDTHRU]</td>
+                    </tr>
+                  </table>
+                </td>
+                <td class="col-right">
+                  <table class="qr-box" align="center" cellpadding="0" cellspacing="0">
+                    <tr>
+                      <td class="qr-cell">
+                        <img src="[QRIMAGE]" width="125" height="125" style="width: 33mm; height: 33mm;" alt="QR code" />
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+
+            <table class="rule" cellpadding="0" cellspacing="0" style="margin-top: 5mm;"><tr><td>&nbsp;</td></tr></table>
+
+            <p class="howto-title">How to use your Sherlocked voucher</p>
+            <p class="howto">
+              Go to <span class="hl">Sherlocked.nl/book</span><br />
+              Pick your room, date and time.<br />
+              At checkout, <span class="hl">enter your code</span> in the field<br />
+              <span class="hl">&quot;Voucher code?&quot;</span> and click <span class="hl">Redeem</span>.<br />
+              The <span class="hl">value is deducted</span> from your total amount.<br />
+              You <span class="hl">pay only the difference</span> - if any.
+            </p>
+
+            <p class="conditions">
+              Valid for 36 months from purchase. Valid only for The Architect, The Vault, The Alchemist
+              and Sherlock's Brain Fog in Amsterdam; not for games or merchandise.
+              Cannot be combined with other vouchers. Single use: any unused value expires
+              and cannot be refunded or exchanged for cash.
+            </p>
+
+            <p class="contact">Email to <span class="hl">hello@sherlocked.nl</span> in case of a problem.</p>
+
+            <p class="ref">Order [ORDER_ID] &middot; purchased [ORDER_AT]</p>
+
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

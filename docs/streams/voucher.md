@@ -1,0 +1,72 @@
+# Stream: voucher (Quinbook voucher PDF and confirmation mail)
+
+Branch `stream/voucher`. Started 2026-12-09. Files only: no Quinbook API calls, nothing changed in Quinbook, no test data created.
+
+## Delivered
+
+| File | What |
+|---|---|
+| `docs/voucher-templates/coupon-a4-print.html` | Coupon template, white page with gold accents. **Recommended.** |
+| `docs/voucher-templates/coupon-a4-dark.html` | Coupon template, black with gold, close to the printed gift card |
+| `docs/voucher-templates/voucher-confirmation-email.html` | Purchase confirmation mail for a voucher order |
+| `docs/voucher-templates/README.md` | Paste instructions for Rik (Dutch) |
+| `docs/voucher-templates/preview/` | The three files filled with made-up sample values; coupon PDF and PNG (A4, 150 dpi); mail PNG at 650 px and at phone width (390 px) |
+| `docs/voucher-templates/src/`, `scripts/voucher-templates/build.mjs` | Single source for both coupon variants, and the build that regenerates variants and previews |
+
+## Findings
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Which placeholders may the coupon template use? | Read `input/quinbook-coupon-template-example.html` | 15 placeholders in `[NAME]` syntax | The example file; same list in `docs/streams/quinbook.md` | Used: `[DISCOUNT]` `[CODE]` `[QRIMAGE]` `[VALIDTHRU]` `[ORDER_ID]` `[ORDER_AT]`. Not used: `[PUBLIC_DESCRIPTION]` `[REC_*]` `[CREATED_AT]` `[DATE]` (a voucher is often a gift, so no buyer name or address on it). |
+| Which merge tags may the mail use? | Read `input/quinbook-order-confirmation-example.html` | 10 tags in `*\|NAME\|*` syntax | The example file | Used: `FIRSTNAME` `LASTNAME` `ORDERID` `ORDERTABLE` `CUSTOMER_INFO` `VENDORNAME` `COMPANY.INFO_PHONE1` `COMPANY.INFO_EMAIL1` `ORDER.I_ORDER`. Not used: `CUSTOMER.EMAIL_ADDRESS` (only needed for the booking-portal link). |
+| Is there a merge tag that carries the voucher value in the mail? | Context7 (`Quinbook`); public API docs `GET https://api3.quinbook.com/v1/doc/structure` (94 endpoints, searched for template, merge, placeholder); pages Introduction and Changelog; one web search on the tag names | Nothing found | Context7: "No libraries found"; no endpoint or page documents mail templates or tags; web search returned no Quinbook result. `quinbook.com` itself is not reachable from this session (proxy 403) | **Not proven, so not used.** The mail carries the credit as fixed text instead (see below). |
+| Does `[DISCOUNT]` show the credit, and in what format? | Desk only | Unknown format | Example shows `Rabatt / Wert: <b>[DISCOUNT]</b>` with no currency sign next to it; quinbook stream noted the "Discount" variable is off on the current items | Template prints `[DISCOUNT]` bare, no hardcoded euro sign. Rik must switch on "Discount" per item. Format to be read from a test PDF. |
+| Which HTML-to-PDF engine does Quinbook use? | Not testable without Quinbook | Unknown | None | Written conservatively: tables, one style block, no flex/grid/JS, sizes in mm/pt, `@page` A4 with 10 mm margin, serif stack Georgia / Times New Roman / Times / serif. Preview rendered with Chromium and Liberation Serif, which stands in for a server without Georgia. |
+| Does the coupon fit one A4? | `build.mjs` renders to PDF and fails if the page count is not 1 | 1 page, about 28 mm spare at the bottom | `preview/coupon-a4-*.pdf`, `pdfinfo` Pages: 1 | Fits with room for a wider font. Confirm on the real engine. |
+| Frame and corner keys of the gift card | CSS only | Double gold line (1.5 pt outer, 0.5 pt inner) from nested tables | Previews | No keys or sunburst: they need SVG, and SVG support is the least certain part of an unknown engine. Can be added once a test PDF shows the logo renders. |
+| Logo | `assets/brand/LogoWithText-Gold.svg` minified with svgo (24 KB to 6 KB), viewBox cropped, embedded as a base64 data URI in an `<img>` | Renders in Chromium | Previews | Only image in the template besides the QR. If Quinbook strips or fails it, the block between `LOGO START` and `LOGO END` can be deleted; the text line "Sherlocked Escape Rooms" stays. |
+| QR and code scannable | Black on white box with 5 mm white padding in both variants; code in bold monospace on white | As designed | Previews | Holds even if the engine drops background colours. What the QR encodes is Quinbook's choice; unknown. |
+| Logo in the mail | Looked for a hosted logo URL in the repo and inputs | None | The current mail template has no image either | Text wordmark "SHERLOCKED ESCAPE ROOMS". No invented URL. Mail clients (Gmail, Outlook) do not show SVG, so a hosted PNG is needed if a logo is wanted. |
+| Booking-portal card in the mail | Judged | Removed | A voucher order has no booking to reschedule; the portal link would lead nowhere useful | Replaced by a "How to use your Sherlocked voucher" card with a "Book your room" button. |
+| Internal-reference block in the mail | Judged | Kept, smaller and greyer | It is in the current template and lets staff open the order from a guest's reply; uses a proven tag | Marked `INTERNAL REFERENCE START/END` so it is easy to delete. |
+
+## The credit in the mail: options
+
+| Option | How | Risk | Verdict |
+|---|---|---|---|
+| 1. Fixed text and table | Sentence "you paid 85% of its value" plus a table of all six price/value pairs, and "the exact value is printed on the voucher" | None; goes stale only if the amounts change | **In the template now.** |
+| 2. Value in the item name | Name the items e.g. "Sherlocked voucher - value EUR 150"; `*\|ORDERTABLE\|*` lists the item name (seen in the 2026-12-06 test mail) | The host app reads item names; coordinate with the app stream | **Recommended on top of 1.** After that the fixed table can go (`VALUE TABLE START/END`). |
+| 3. One mail per item with the value typed in | Six templates | Only works if Quinbook can attach a mail template to an item. Not known. | Ask Quinbook. |
+| 4. A real merge tag | Ask Quinbook support for the full tag list | None | Ask Quinbook; swap in when proven. |
+
+## Differences from the printed gift card
+
+- Room order: the card says The Vault, The Architect, The Alchemist; the templates use Rik's order (2026-12-08): The Architect, The Vault, The Alchemist, Sherlock's Brain Fog. **The printed card still has the old order.**
+- Conditions: added "only" and "not for games or merchandise" to match the decided facts. The rest of the wording is the card's.
+- "Valid Until" is one box, not Day / Month / Year: `[VALIDTHRU]` is one value in a format Quinbook decides.
+- Portrait A4 in one frame instead of two landscape panels.
+- Logo added at the top; the card has only the text line.
+- A small line "Order [ORDER_ID] · purchased [ORDER_AT]" at the bottom, for support.
+
+## Assumptions only a real Quinbook test PDF or test mail can confirm
+
+1. `[DISCOUNT]` prints the credit (not the price paid) and its format.
+2. The engine honours `@page` size and margin, prints background colours (dark variant depends on it) and table borders.
+3. A data-URI SVG `<img>` renders, and the template field accepts about 15 KB of HTML.
+4. `[QRIMAGE]` is a URL or data URI that works in an `<img src>`, as in Quinbook's example.
+5. Date format of `[VALIDTHRU]` and `[ORDER_AT]`; whether `[ORDER_ID]` is the guest-facing order number.
+6. The voucher PDF reaches the guest as an attachment or as a download link (the mail says "comes with this email as a PDF").
+7. Quinbook's mail editor keeps the pasted HTML intact (the current template shows the editor rewrites markup).
+8. `https://sherlocked.nl/book` is the right booking link (taken from the gift card; the host is not reachable from this session).
+
+## Open questions for Rik
+
+1. Is there a separate mail template for voucher or item purchases, or one confirmation for all orders? This mail is voucher-only and must not replace the booking confirmation.
+2. White or black variant? Recommendation: white (ink, and safe if the engine drops backgrounds).
+3. Dutch version wanted, of the voucher, the mail or both?
+4. Rename the six items so the value is in the name (option 2)?
+5. "Single use: any unused value expires" is on the card and in both templates, but Quinbook's real behaviour on a partly used voucher was never tested (PLAN check 2, "Not run"). If Quinbook keeps the balance, text and system disagree.
+6. Keep the "For Internal Reference Only" link in a guest mail?
+7. Is there a hosted PNG of the logo for the mail?
+8. Should the printed gift card get the new room order too?
+9. Ask Quinbook: the full list of mail merge tags (is there one for the voucher value?), and which PDF engine renders coupon templates.
