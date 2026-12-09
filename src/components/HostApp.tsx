@@ -22,7 +22,7 @@ import { TEXT, type Lang } from "@/lib/i18n";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
-import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, KeysIcon, LogoutIcon, ScanIcon } from "./icons";
+import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, LogoutIcon, ScanIcon } from "./icons";
 
 // Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
 const Scanner = dynamic(() => import("./Scanner"), { ssr: false });
@@ -831,19 +831,20 @@ function Login(props: {
   const have = new Set(hosts.map((h) => surname(h.name)[0].toUpperCase()));
   const footer = (
     <p className="note" style={{ marginTop: 28 }}>
-      {LOCATIONS[props.location].name} · catalogus {(ci.source ?? props.dataMode) === "demo" ? "DEMO" : (ci.source ?? props.dataMode) === "live" ? "Quinbook" : "…"}
-      {ci.fetchedAt ? `, bijgewerkt ${new Date(ci.fetchedAt).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
-      {ci.error ? ` · fout: ${ci.error}` : ""}{" "}
+      {LOCATIONS[props.location].name} · {(ci.source ?? props.dataMode) === "demo" ? "DEMO" : (ci.source ?? props.dataMode) === "live" ? "Quinbook" : "…"}
+      {ci.fetchedAt ? ` · ${new Date(ci.fetchedAt).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+      {ci.error ? ` · Error | Fout` : ""}{" "}
       <button className="linkbtn" onClick={ci.refresh} disabled={ci.loading}>
-        {ci.loading ? "laden…" : "vernieuwen"}
+        {ci.loading ? "…" : "Refresh | Vernieuwen"}
       </button>
     </p>
   );
   if (!letter) {
     return (
       <div className="login">
-        <KeysIcon />
-        <h1>Wie verkoopt?</h1>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="loginlogo" src="/logo.svg" alt="Sherlocked" />
+        <h1>Who is selling? | Wie verkoopt?</h1>
         {hosts.some((h) => h.today) && (
           <div className="names today">
             {hosts
@@ -855,7 +856,7 @@ function Login(props: {
               ))}
           </div>
         )}
-        <p className="note">Tik de eerste letter van je achternaam</p>
+        <p className="note">First letter of your last name | Eerste letter van je achternaam</p>
         <div className="letters">
           {"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => (
             <button key={l} disabled={!have.has(l)} onClick={() => setLetter(l)}>
@@ -870,7 +871,8 @@ function Login(props: {
   const list = hosts.filter((h) => surname(h.name)[0].toUpperCase() === letter);
   return (
     <div className="login">
-      <KeysIcon />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="loginlogo small" src="/logo.svg" alt="Sherlocked" />
       <h1>{letter}</h1>
       <div className="names">
         {list.map((h) => (
@@ -881,7 +883,7 @@ function Login(props: {
       </div>
       <p style={{ marginTop: 24 }}>
         <button className="back" onClick={() => setLetter(null)}>
-          Andere letter
+          Back | Terug
         </button>
       </p>
     </div>
@@ -1045,7 +1047,13 @@ function Swatch({ p, src, className }: { p: Product; src?: string | null; classN
     // eslint-disable-next-line @next/next/no-img-element
     return <img className={className ?? "pimg"} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />;
   }
-  return <div className={`sw ${className ?? ""}`}>SHERLOCKED</div>;
+  return (
+    <div className={`sw ${className ?? ""}`}>
+      {/* No product photo: the Sherlocked mark (the full logo is unreadable this small). */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logo-mark.svg" alt="" />
+    </div>
+  );
 }
 
 const allSizes = (p: Product) => p.variants.every((v) => isSize(v.size));

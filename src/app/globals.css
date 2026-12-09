@@ -201,3 +201,6 @@ input.codedisplay::placeholder{color:var(--line)}
 .choice2{display:grid;gap:10px;margin:16px 0 12px}.choice2 button{min-height:60px;font-size:18px}
 .names.today{margin:18px auto 22px}.names.today button{border-color:var(--gold)}
 .readerbtn{display:block;background:none;padding:0;margin-top:2px;font-size:12px;color:var(--mut);text-align:left}.readerbtn.none{color:#e07a6b;font-weight:700}
+/* Sherlocked logo (Rik, 2026-12-09) */
+.loginlogo{width:220px;height:220px;display:block;margin:0 auto 4px}.loginlogo.small{width:120px;height:120px}
+.sw img{height:70%;width:auto;max-width:80%;opacity:.9}

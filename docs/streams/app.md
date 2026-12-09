@@ -310,3 +310,12 @@ Quinbook token requests from this sandbox are frozen (old secret); nothing below
 | Provider | `src/lib/payment/sumup.ts` here is still the stub. stream/sumup's provider uses one global `SUMUP_READER_ID`; it must use `req.readerId` and keep the reader in its checkoutId for getResult/cancel | | | For the sumup stream / merge |
 | Sandbox note | Next's server fetch reaches api.sumup.com here only with `NODE_USE_ENV_PROXY=1` (proxy quirk of this sandbox). Not needed on Vercel | | | |
 | Vercel env | `SUMUP_MERCHANT_CODE` (else looked up via /v0.1/me), `SUMUP_API_KEY` | | | Rik sets them |
+
+## Merge of stream/sumup, logo, bilingual login, 2026-12-09
+
+| Item | What | Verified |
+|---|---|---|
+| Merge | `origin/stream/sumup` (up to 1532a69) merged into stream/app (merge commit 71b5980). Kept from sumup: `src/lib/sumup/*`, the real provider `src/lib/payment/sumup.ts` (req.readerId, attempt id `readerId~clientTransactionId~checkoutId`, cap `SUMUP_MAX_AMOUNT_CENTS`), test-host orders to the TEST contact, orderNumber read-back. Kept from app: UI, sale service with required `readerId` (paired-reader check), giveaway/free-amount order lines, and the app's L1nda host list (room-layer metrics, names only) instead of sumup's `/api/employees` version (that endpoint returns full staff records; same id scheme `l1nda-<id>`, so ids match). `CheckoutRequest.readerId` is required on the app side; the provider keeps its single-reader fallback | All tests of both sides: 92/92; production build OK |
+| Host list switch | `HOST_LIST` in `src/config/app.ts`: "recent" (default, confirmed by Rik: "Alle hosts" = everyone with a host-layer shift in the last 31 days, today's roster first) or "today" | tests/hosts.test.ts (stubbed L1nda; also asserts `/api/employees` is never called) |
+| Logo | Rik's `LogoWithText-Gold.svg` as `public/logo.svg` (login screen) and a mark-only crop `public/logo-mark.svg` (no-photo tiles). PWA icons (192, 512, maskable 512) and the Apple touch icon regenerated from the mark; service worker v4 precaches both logos | Screenshots |
+| Login language | Login flow bilingual, short "EN | NL": "Who is selling? | Wie verkoopt?", "First letter of your last name | Eerste letter van je achternaam", "Back | Terug", "Refresh | Vernieuwen". After login unchanged | Playwright |
