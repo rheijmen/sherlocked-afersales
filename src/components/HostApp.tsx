@@ -92,8 +92,8 @@ function useLocation(defaultLocation: LocationId | undefined): LocationId {
 }
 
 export default function HostApp() {
-  const { catalogue, fetchedAt, error: catError, loading, refresh } = useCatalogue();
   const [config, setConfig] = useState<Config | null>(null);
+  const { catalogue, fetchedAt, error: catError, errorKind: catErrorKind, loading, refresh } = useCatalogue(config?.dataMode ?? null);
   const location = useLocation(config?.defaultLocation);
 
   const [host, setHost] = useState<Host | null>(null);
@@ -410,6 +410,29 @@ export default function HostApp() {
         <div>
           <h1 className="bad">Quinbook niet gekoppeld</h1>
           <p>Live staat aan, maar de Quinbook-sleutels ontbreken op de server. Verkopen kan nu niet.</p>
+        </div>
+      </div>
+    );
+  // No usable catalogue and the fetch failed: a clear full-screen error instead of (stale) products.
+  if (!catalogue && catErrorKind && !loading)
+    return (
+      <div className="center">
+        <div>
+          <h1 className="bad">
+            {catErrorKind === "auth" ? "Quinbook login geweigerd" : catErrorKind === "misconfigured" ? "Quinbook niet gekoppeld" : "Quinbook niet bereikbaar"}
+          </h1>
+          <p>
+            {catErrorKind === "auth"
+              ? "De Quinbook-sleutel klopt niet. Verkopen kan nu niet."
+              : catErrorKind === "misconfigured"
+                ? "De Quinbook-sleutels ontbreken op de server. Verkopen kan nu niet."
+                : "De catalogus kon niet geladen worden. Verkopen kan nu niet."}
+          </p>
+          <p className="actions">
+            <button className="go" onClick={refresh}>
+              Opnieuw
+            </button>
+          </p>
         </div>
       </div>
     );

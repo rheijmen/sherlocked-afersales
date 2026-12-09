@@ -16,6 +16,8 @@ export class QuinbookError extends Error {
     public status: number,
     public requestId: string | null,
     public body: unknown,
+    /** "auth": the token request failed (credentials refused); "api": a data call failed. */
+    public stage: "auth" | "api" = "api",
   ) {
     super(message);
     this.name = "QuinbookError";
@@ -45,7 +47,7 @@ async function fetchToken(): Promise<Token> {
   if (!res.ok) {
     // OAuth error bodies ({ error, error_description }) carry no secrets.
     const text = await res.text().catch(() => "");
-    throw new QuinbookError(`Quinbook auth failed (HTTP ${res.status})`, res.status, requestId, text.slice(0, 300));
+    throw new QuinbookError(`Quinbook auth failed (HTTP ${res.status})`, res.status, requestId, text.slice(0, 300), "auth");
   }
   const json = (await res.json()) as { access_token: string; expires_in?: number };
   return { accessToken: json.access_token, expiresAt: Date.now() + (json.expires_in ?? 3600) * 1000 };

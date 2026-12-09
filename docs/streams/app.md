@@ -264,3 +264,18 @@ Unproven in Quinbook for a zero-price line (for the quinbook stream's test, toge
 4. Whether stock is decremented for the giveaway line (assumed yes).
 5. Where `manualAdjustmentNotice` "Giveaway" shows up (order view, reports), so the giveaway is recognisable.
 6. As for every merch-only sale: the order needs a customer; `resolveCustomer` is not implemented yet.
+
+## Live catalogue errors and stale demo copies, 2026-12-09
+
+Preview (95def60, env vars on Preview): `/api/config` live, `/api/catalogue` 502 with upstream 400 ("Invalid Credentials / Inactive user"); the tablet kept showing its stored DEMO catalogue.
+
+| # | Change | Verified |
+|---|---|---|
+| 1 | `useCatalogue(serverMode)`: a stored copy whose `source` differs from the server's data mode is dropped (localStorage cleared), so a live tablet never shows demo data | Playwright, persistent browser profile: demo server stores a demo copy; after switching to live (failing) the copy is gone and no DEMO marker shows |
+| 2 | No usable catalogue + failed fetch shows a full-screen error with "Opnieuw": "Quinbook login geweigerd" (`stage: "auth"`, the token request failed), "Quinbook niet bereikbaar" (`stage: "stock"`, any other failure, or no connection), "Quinbook niet gekoppeld" (misconfigured). `/api/catalogue` returns `stage`; no secret or token is in any response. A valid live copy keeps working when a refresh fails (offline start) | Live with a wrong secret: 502 `stage: "auth"`, x-request-id 003dfdd0-73b7-4cd4-ac2f-3fade445e87d. Playwright with stubbed responses: live ok (copy stored), auth fails with a live copy (copy still used), no copy + stock fails (error screen) |
+| 3 | `QUINBOOK_CLIENT_ID` / `QUINBOOK_CLIENT_SECRET` are trimmed when read | Live: secret with a trailing newline gave 200 |
+| 4 | Token request compared with `scripts/phase0/lib.mjs`: identical format (JSON body with grant_type, client_id, client_secret, device_type, device_info; only the device_type/device_info values differ: "server" vs "script"). Not the cause | Live: the app's own `/api/catalogue` returned 200 with the sandbox credentials before the incident below |
+
+Incident: after a few deliberate wrong-secret token requests (my error-path tests, about 3-5, plus the orchestrator's one), the sandbox's real credentials also started getting 400 "Invalid Credentials / Inactive user" (x-request-id 7c8c39f5-b49b-4128-8840-9b8f97889c4a). Either Quinbook deactivated the API user after failed logins, or the secret was changed in Quinbook meanwhile. No further token requests made. To check in the Quinbook backend: is the API user active, and was its secret regenerated?
+
+Also seen live (before the incident): the "Vrij bedrag" items exist: `freeAmountSkus` 9% = 238996, 21% = 238993.

@@ -10,8 +10,11 @@ function flag(name: string): boolean {
   return /^(1|true|on|yes)$/i.test(process.env[name] ?? "");
 }
 
+/** Env value with surrounding whitespace/newlines removed (values pasted into Vercel often end in a newline). */
+const clean = (name: string) => (process.env[name] ?? "").trim();
+
 export function serverEnv() {
-  const hasQuinbook = !!(process.env.QUINBOOK_CLIENT_ID && process.env.QUINBOOK_CLIENT_SECRET);
+  const hasQuinbook = !!(clean("QUINBOOK_CLIENT_ID") && clean("QUINBOOK_CLIENT_SECRET"));
   const requested = (process.env.DATA_MODE ?? "").toLowerCase();
   // Demo unless live is asked for explicitly AND credentials exist.
   const dataMode: DataMode = requested === "live" && hasQuinbook ? "live" : "demo";
@@ -38,8 +41,8 @@ export function serverEnv() {
 }
 
 export function quinbookCredentials() {
-  const id = process.env.QUINBOOK_CLIENT_ID;
-  const secret = process.env.QUINBOOK_CLIENT_SECRET;
+  const id = clean("QUINBOOK_CLIENT_ID");
+  const secret = clean("QUINBOOK_CLIENT_SECRET");
   if (!id || !secret) throw new Error("Quinbook credentials missing (QUINBOOK_CLIENT_ID / QUINBOOK_CLIENT_SECRET)");
   return { id, secret };
 }

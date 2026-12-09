@@ -29,11 +29,27 @@ function writeStored(s: Stored) {
   }
 }
 
-export function useCatalogue() {
-  const [state, setState] = useState<{ catalogue: Catalogue | null; fetchedAt: number | null; error: string | null; loading: boolean }>({
+/** Why the catalogue could not be loaded: Quinbook refused the login, Quinbook unreachable, or live misconfigured. */
+export type CatalogueErrorKind = "auth" | "stock" | "misconfigured" | "network";
+
+function dropStored() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * `serverMode`: the server's data mode from /api/config. A stored copy from the other mode is
+ * dropped, so a live tablet never shows a stored demo catalogue (Rik, 2026-12-09).
+ */
+export function useCatalogue(serverMode: "demo" | "live" | null = null) {
+  const [state, setState] = useState<{ catalogue: Catalogue | null; fetchedAt: number | null; error: string | null; errorKind: CatalogueErrorKind | null; loading: boolean }>({
     catalogue: null,
     fetchedAt: null,
     error: null,
+    errorKind: null,
     loading: true,
   });
 
@@ -41,19 +57,24 @@ export function useCatalogue() {
     setState((s) => ({ ...s, loading: true }));
     try {
       const res = await fetch("/api/catalogue", { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string; stage?: string };
+        const kind: CatalogueErrorKind = body.error === "live_misconfigured" ? "misconfigured" : body.stage === "auth" ? "auth" : "stock";
+        setState((s) => ({ ...s, loading: false, error: `HTTP ${res.status}`, errorKind: kind }));
+        return;
+      }
       const catalogue = (await res.json()) as Catalogue;
       const stored = { fetchedAt: Date.now(), catalogue };
       writeStored(stored);
-      setState({ catalogue, fetchedAt: stored.fetchedAt, error: null, loading: false });
+      setState({ catalogue, fetchedAt: stored.fetchedAt, error: null, errorKind: null, loading: false });
     } catch (e) {
-      setState((s) => ({ ...s, loading: false, error: e instanceof Error ? e.message : String(e) }));
+      setState((s) => ({ ...s, loading: false, error: e instanceof Error ? e.message : String(e), errorKind: "network" }));
     }
   }, []);
 
   useEffect(() => {
     const stored = readStored();
-    if (stored) setState({ catalogue: stored.catalogue, fetchedAt: stored.fetchedAt, error: null, loading: false });
+    if (stored) setState((s) => ({ ...s, catalogue: stored.catalogue, fetchedAt: stored.fetchedAt, loading: false }));
     // Show the stored copy at once (offline start), but always fetch a fresh one on start: a copy
     // kept for up to a day hid catalogue changes (new items, stock, demo -> live; Rik, 2026-12-09).
     void refresh();
@@ -64,6 +85,13 @@ export function useCatalogue() {
     }, 60 * 60 * 1000);
     return () => clearInterval(t);
   }, [refresh]);
+
+  // Never show a copy from the other data mode (e.g. a stored demo catalogue on a live server).
+  useEffect(() => {
+    if (!serverMode || !state.catalogue || state.catalogue.source === serverMode) return;
+    dropStored();
+    setState((s) => ({ ...s, catalogue: null, fetchedAt: null }));
+  }, [serverMode, state.catalogue]);
 
   return { ...state, refresh };
 }
