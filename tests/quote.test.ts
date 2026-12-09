@@ -135,3 +135,19 @@ describe("item in two categories", () => {
     expect(q.lines[0].qty).toBe(3);
   });
 });
+
+describe("free amount cap", () => {
+  it("refuses a second free line in one cart", () => {
+    const cat = buildCatalogue(demoStock(), { source: "demo" });
+    const host = HOSTS.find((h) => !h.test)!;
+    const q = quoteCart(
+      cat,
+      [
+        { type: "free", id: "a", amountCents: 15000, vat: 9, note: "TEST a" },
+        { type: "free", id: "b", amountCents: 250, vat: 21, note: "TEST b" },
+      ],
+      host,
+    );
+    expect(q.problems).toEqual([{ key: "free:b", reason: "free_invalid", field: "count" }]);
+  });
+});

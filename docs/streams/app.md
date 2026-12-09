@@ -214,3 +214,7 @@ Not proven, assumed by the code:
 5. Two free lines with the same iSku in one cart staying two lines (Quinbook may merge them into quantity 2 and lose one adjustment). Real risk: the cart allows several free lines.
 6. manualAdjustmentNotice accepting a note up to 200 characters.
 7. The items need stock tracking off (or ample stock) so they never block a sale.
+
+## One free amount per cart, 2026-12-09
+
+Until Quinbook is proven to keep two manualAdjustment lines on the same iSku apart (point 5 above), the app allows one free line per cart (orchestrator, 2026-12-09). In the cart, a second tap on "Vrij bedrag" opens the modal prefilled with the existing line, and saving replaces it. The server quote refuses any extra free line (`free_invalid`, field `count`: "maximaal één vrij bedrag per verkoop"). Verified: unit test (51/51) and a Playwright run (EUR 2.50 then EUR 5.00 leaves one line of EUR 5.00).

@@ -484,6 +484,7 @@ export default function HostApp() {
       />
     );
 
+  const freeLine = cart.find((l) => l.kind === "free") ?? null;
   const showChat = !step && (terms || view === "vouchers");
 
   return (
@@ -540,11 +541,14 @@ export default function HostApp() {
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
       {freeOpen && (
         <FreeAmountModal
+          // One free line per cart (until Quinbook proves two stay apart): a second tap edits it.
+          initial={freeLine?.free ? { amountCents: freeLine.priceCents, vat: freeLine.free.vat, note: freeLine.free.note } : undefined}
           onClose={() => setFreeOpen(false)}
           onAdd={(amountCents, vat, note) => {
             setFreeOpen(false);
-            add({
-              key: `free:${crypto.randomUUID()}`,
+            const line: CartLine = {
+              key: freeLine?.key ?? `free:${crypto.randomUUID()}`,
+              qty: 1,
               itemId: 0,
               free: { vat, note },
               priceCents: amountCents,
@@ -552,7 +556,11 @@ export default function HostApp() {
               kind: "free",
               label: `Vrij bedrag · ${vat}% btw`,
               detail: note,
-            });
+            };
+            if (freeLine) {
+              setCart(cart.map((l) => (l.key === freeLine.key ? line : l)));
+              setQuoteProblems(null);
+            } else add(line);
           }}
         />
       )}
@@ -957,7 +965,7 @@ function problemText(p: QuoteProblem): string {
     case "players_unavailable":
       return p.message ? `prijs niet beschikbaar (${p.message})` : "prijs niet beschikbaar";
     case "free_invalid":
-      return p.field === "note" ? "notitie ontbreekt" : p.field === "vat" ? "ongeldig btw-tarief" : "ongeldig bedrag";
+      return p.field === "count" ? "maximaal één vrij bedrag per verkoop" : p.field === "note" ? "notitie ontbreekt" : p.field === "vat" ? "ongeldig btw-tarief" : "ongeldig bedrag";
     case "players_no_price":
       return "geen prijs voor dit aantal spelers in Quinbook";
   }
@@ -1845,10 +1853,18 @@ function CodeEntryModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: 
 // Escape hatch for exceptions (e.g. a booking on another day): amount in cents on a keypad,
 // VAT 9% or 21%, mandatory note. Booked on Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%"
 // with the line price via manualAdjustment; the note goes in internalInfo with the host. No commission.
-function FreeAmountModal({ onClose, onAdd }: { onClose: () => void; onAdd: (amountCents: number, vat: 9 | 21, note: string) => void }) {
-  const [digits, setDigits] = useState("");
-  const [vat, setVat] = useState<9 | 21>(9);
-  const [note, setNote] = useState("");
+function FreeAmountModal({
+  onClose,
+  onAdd,
+  initial,
+}: {
+  onClose: () => void;
+  onAdd: (amountCents: number, vat: 9 | 21, note: string) => void;
+  initial?: { amountCents: number; vat: 9 | 21; note: string };
+}) {
+  const [digits, setDigits] = useState(initial ? String(initial.amountCents) : "");
+  const [vat, setVat] = useState<9 | 21>(initial?.vat ?? 9);
+  const [note, setNote] = useState(initial?.note ?? "");
   const cents = Number(digits || "0");
   const ok = cents >= 100 && note.trim().length >= 3;
   const press = (k: string) => {

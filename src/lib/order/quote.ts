@@ -43,7 +43,7 @@ export type QuoteProblem = { key: string } & (
   | { reason: "players_no_payment" }
   /** Delta EUR 0.01-0.99: below SumUp's card minimum; rounding up is not allowed (Rik, 2026-12-08). */
   | { reason: "players_below_card_minimum"; priceCents: number }
-  | { reason: "free_invalid"; field: "amount" | "vat" | "note" }
+  | { reason: "free_invalid"; field: "amount" | "vat" | "note" | "count" }
 );
 
 export type QuotedLine = {
@@ -96,7 +96,14 @@ export function quoteCart(
     else if (prev.type !== "players" && prev.type !== "free" && l.type !== "players" && l.type !== "free") merged.set(key, { ...prev, qty: prev.qty + l.qty });
   }
 
+  // One free line per cart until Quinbook is proven to keep two manualAdjustment lines on the same
+  // iSku apart (orchestrator, 2026-12-09). Extra free lines are refused.
+  let freeSeen = 0;
   for (const [key, l] of merged) {
+    if (l.type === "free" && ++freeSeen > 1) {
+      problems.push({ key, reason: "free_invalid", field: "count" });
+      continue;
+    }
     if (l.type === "free") {
       const amountOk = Number.isInteger(l.amountCents) && l.amountCents >= FREE_MIN_CENTS && l.amountCents <= FREE_MAX_CENTS;
       const note = (l.note ?? "").trim();
