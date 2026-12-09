@@ -313,7 +313,7 @@ What held:
 | Attack | Tried | Result | Conclusion |
 |--------|-------|--------|------------|
 | Every route without a cookie | 15 routes, plus `/api`, an unknown route, OPTIONS, HEAD, PUT | 401 on all. `GET /api/enrol` 405 | Holds |
-| Path tricks | `/api//config`, `/api\\config`, trailing slash, `%63onfig`, `/api/enrol/../config`, `%2f..%2f`, `;/../`, `/api/enrol/config`, `%00`, `.json`, `/_next/data/...` | 401, or 308 to `/api/config` which is then 401. `/API/config` 404 | Holds; the open path matches only exactly `/api/enrol` |
+| Path tricks | `/api//config`, `/api\config`, trailing slash, `%63onfig`, `/api/enrol/../config`, `%2f..%2f`, `;/../`, `/api/enrol/config`, `%00`, `.json`, `/_next/data/...` | 401, or 308 to `/api/config` which is then 401. `/API/config` 404 | Holds; the open path matches only exactly `/api/enrol` |
 | Header tricks | `x-middleware-subrequest` (three spellings), spoofed `x-aftersales-device` and `-reader`, `x-forwarded-host`, `x-rewrite-url`, `x-original-url`, `x-invoke-path`, `x-matched-path`, RSC headers | 401 on all | Holds. With a valid cookie for Beurs 1, a spoofed `x-aftersales-device: Beurs 2` is dropped: `/api/device` answers Beurs 1 |
 | Forged and tampered cookies | Garbage, empty parts, a self-made payload with no, short or wrong signature, a JWT-style "alg none" value, 6000 characters, a real cookie with the device name changed, signature with one character added or removed, padded body | 401 on all | Holds |
 | Leaks before enrolment | `/`, `/print`, `/manifest.webmanifest`, `/sw.js` and all of `.next/static` searched for host names, reader ids, the merchant code, guest emails, the test codes and secret, env variable names | Nothing found | Holds. The page shell is public but empty of data |
