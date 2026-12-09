@@ -435,3 +435,17 @@ Names are "Aftersales Shop | Vault Architect", "Aftersales Shop | Alchemist", "A
 ### Start-up check of DEVICE_CODES / DEVICE_READERS
 
 Any problem closes the gate (503 on every API route) instead of silently dropping a tablet, and is logged once per server instance as `[device-gate] misconfigured ...` (Vercel runtime logs). Checked: secret length, a name with "," (entry without ":"), a name with ":" (second ":"), empty entries, codes shorter than 16, duplicate names, a code reused by two devices (case-insensitive), `DEVICE_READERS` entries without ":" or naming a device not in `DEVICE_CODES`. Messages name the entry and device, never a code or the secret. Non-ASCII names are allowed (the header is URI-encoded, eb1ddf3); tablets review G11/G12 (header encoding, machine-readable order note) are covered by eb1ddf3.
+
+## Experiment: build target Safari 15 for the iPad mini 4 (2026-12-09)
+
+Rik's first iPad is an iPad mini 4 (A1550): highest iPadOS 15.8.x, Safari 15.6. Next.js 16 officially supports Safari 16.4+. One separate commit adds `"browserslist": ["chrome 111", "edge 111", "firefox 111", "safari 15", "ios_saf 15"]` to package.json (findings in docs/streams/tablets.md section 8).
+
+This is an experiment, unsupported by Next.js 16. Revert that commit if the real-device test on the mini 4 fails, or once newer iPads arrive.
+
+| Check | Before | After |
+|---|---|---|
+| Syntax above Safari 15 in `.next/static/chunks` (acorn scan: class static blocks, regex `v` flag, import attributes) | 1 chunk with a class static block | none |
+| Client chunks, raw bytes | 748,103 | 750,599 (+2.5 KB) |
+| Build, tsc, tests | OK, 119/119 | OK, 119/119 |
+
+Not covered by a syntax scan: runtime APIs newer than Safari 15.0 in client code. Our own client code uses none of `.at()`, `structuredClone`, `Object.hasOwn`, `findLast`, `toSorted` (`structuredClone` is used on the server only). Whether React/Next use them in the browser only shows on the device.
