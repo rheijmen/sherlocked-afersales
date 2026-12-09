@@ -31,3 +31,5 @@
 - 2026-12-09: Rail bottom is one block: "Payment" header plus the cart; the whole block opens the cart and checkout. "Vrij bedrag" is a button top right in the cart screen (replaces "Payment = free amount" from the earlier entry).
 - 2026-12-09: Rail order: Players first, then Vouchers, Clothing, Shop.
 - 2026-12-09: Tote bag giveaway (promo): tapping the Tote bag offers "sell" and "give away (free)". Same Quinbook item and stock; the giveaway line is EUR 0.00. No commission. Zero-price order line in Quinbook still to be proven.
+- 2026-12-09: Host login list: all hosts from L1nda (everyone with a room shift in the last 31 days, today's roster first), plus the Test Account.
+- 2026-12-09: The app uses the real Sherlocked logo (assets/brand/LogoWithText-Gold.svg, supplied by Rik).
