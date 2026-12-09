@@ -33,3 +33,4 @@
 - 2026-12-09: Tote bag giveaway (promo): tapping the Tote bag offers "sell" and "give away (free)". Same Quinbook item and stock; the giveaway line is EUR 0.00. No commission. Zero-price order line in Quinbook still to be proven.
 - 2026-12-09: Host login list: all hosts from L1nda (everyone with a room shift in the last 31 days, today's roster first), plus the Test Account.
 - 2026-12-09: The app uses the real Sherlocked logo (assets/brand/LogoWithText-Gold.svg, supplied by Rik).
+- 2026-12-09 (Rik, in the quinbook session): Vouchers are valid 36 months (already set in Quinbook), no end-of-year expiry. Vouchers are sold only by hosts (offline/POS), not online. The host name may go in the order internalInfo. Host commission must be reportable in Sherlocked OS for certain roles only, with a CSV download.
