@@ -1,4 +1,5 @@
 import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host } from "@/config/app";
+import { DuplicateSaleError } from "./types";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
@@ -33,6 +34,8 @@ export type SaleServiceDeps = {
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
   findHost?: (id: string) => Promise<Host | null>;
 };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createSaleService(deps: SaleServiceDeps) {
   const now = () => (deps.now ? deps.now() : new Date());
@@ -114,10 +117,14 @@ export function createSaleService(deps: SaleServiceDeps) {
       }
 
       const sale: Sale = {
-        id: deps.newId(),
+        // The tablet's per-checkout UUID doubles as the sale id, so two near-simultaneous taps
+        // collide on the OS primary key instead of starting two sales.
+        id: UUID_RE.test(req.clientSaleId) ? req.clientSaleId.toLowerCase() : deps.newId(),
         clientSaleId: req.clientSaleId,
         createdAt: now().toISOString(),
         hostId: host.id,
+        hostName: host.name,
+        testHost: !!host.test,
         location: req.location,
         lines: quote.lines,
         totalCents: quote.totalCents,
@@ -131,10 +138,19 @@ export function createSaleService(deps: SaleServiceDeps) {
         vouchers: [],
         lastError: null,
       };
-      await deps.log.create(sale);
+      try {
+        await deps.log.create(sale);
+      } catch (e) {
+        if (e instanceof DuplicateSaleError) {
+          const first = await deps.log.findByClientSaleId(req.clientSaleId);
+          return first ? { ok: true, sale: first } : { ok: false, error: "duplicate_request" };
+        }
+        throw e;
+      }
       // Giveaway only (EUR 0.00): no card reader, book straight away.
       if (quote.noPayment) {
         sale.status = "paid";
+        sale.paidAt = now().toISOString();
         await deps.log.update(sale);
         return { ok: true, sale: await book(sale) };
       }
@@ -162,6 +178,7 @@ export function createSaleService(deps: SaleServiceDeps) {
           return sale;
         }
         sale.status = "paid";
+        sale.paidAt = now().toISOString();
         await deps.log.update(sale);
       } else if (result.status === "failed") {
         sale.lastError = sale.cancelRequested ? "cancelled" : result.reason;

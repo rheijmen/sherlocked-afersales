@@ -34,6 +34,11 @@ export function serverEnv() {
      * OFF by default. Turning it on creates live orders: needs Rik's OK.
      */
     ordersEnabled: flag("ORDERS_ENABLED"),
+    /**
+     * Write the sale log + in-flight state to the Sherlocked OS database (DATABASE_URL). OFF by
+     * default: then no connection is opened and the in-memory log is used.
+     */
+    osSalesLog: flag("OS_SALES_LOG_ENABLED"),
     /** QR scanning of care cards: an extra after launch (Rik, 2026-12-08). Off by default; code entry is primary. */
     scanEnabled: flag("QR_SCAN_ENABLED"),
     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,

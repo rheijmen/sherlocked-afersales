@@ -358,3 +358,24 @@ Contract: docs/streams/os.md on stream/os ("Write contract", "Commission plan", 
 ### Env and flag
 
 `DATABASE_URL` (same value as OS, Rik sets it), `OS_SALES_LOG_ENABLED` (off by default: no connection opened, in-memory log as now). Failure policy: pending insert fails -> sale does not start; later updates retried on the next poll and flagged; payment never blocked after the card was charged.
+
+## Sale log in the OS database: built behind the flag, 2026-12-09
+
+Rik decided the in-flight state goes in `aftersales_app_sessions` (OS migration 0016). Built everything that needs no database; no connection to the OS database was made (table does not exist, DATABASE_URL not set).
+
+| Item | Status | Where / evidence |
+|---|---|---|
+| Report category on every quoted line | Done: vouchers, players, clothing, shop, specials, free_amount, test. Tote bag fixed to "shop" via `FIXED_REPORT_CATEGORY` (proposal, Rik has not confirmed) | `src/config/app.ts`, `src/lib/order/quote.ts` |
+| Host name snapshot, test-host flag, payment time | Done: `Sale.hostName`, `Sale.testHost`, `Sale.paidAt` | `src/lib/order/types.ts`, `service.ts` |
+| OS writer | Done: pending insert (`sold_at` = creation time, channel sumup/none), lines (free amount as "Vrij bedrag", players as `booking:<ref>`, test host as `test-account` + category test), paid (payment time + SumUp code), booked (Quinbook order; giveaway-only straight from pending), failed. ON CONFLICT DO NOTHING; updates guarded by previous status, booked never touched | `src/lib/order/os-log.ts` |
+| Durable state store | Done against the agreed shape (`sale_id` pk, `state` jsonb, `updated_at`); purge of finished sales after 7 days | `createSessionStore` in os-log.ts |
+| Double tap | The tablet's per-checkout UUID is the sale id, so simultaneous taps collide on the OS primary key: one sale, one row, one payment (`DuplicateSaleError` -> existing sale or `duplicate_request`); the in-memory log does the same | tests |
+| Flag | `OS_SALES_LOG_ENABLED` (off): the in-memory log is used and the `postgres` driver is not even loaded. On: requires `DATABASE_URL`; postgres.js with `prepare: false`, pool of 3 | `src/lib/order/runtime.ts`, `src/lib/env.ts` |
+| Failure policy | Pending insert fails -> sale does not start. Later sync fails -> logged, retried on the next poll/read; never blocks a charged sale | tests |
+| Tests | Fake SQL client with the OS constraints (PKs, unique line, FK sessions -> sales): mapping, full lifecycle, simultaneous double tap, concurrent polls, no downgrade after booked, insert failure, sync retry, giveaway-only path. 102/102 | `tests/os-log.test.ts` |
+
+Still needs the real database (after Rik's OK and OS migration 0016):
+1. OS migration 0016 creating `aftersales_app_sessions` (os stream) and the OS follow-up release (players/free_amount columns, giveaways, test-host filter).
+2. `DATABASE_URL` on the app's Vercel project (Rik), optionally a DB user limited to the four `aftersales_*` tables.
+3. One check against a real (preview/branch) Postgres: the SQL as written (casts, `returning`, `state->>'clientSaleId'` lookup, interval purge) and the FK order.
+4. Then `OS_SALES_LOG_ENABLED` on, and only after that `ORDERS_ENABLED`.

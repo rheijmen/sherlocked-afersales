@@ -119,6 +119,19 @@ export const VOUCHER_VALIDITY_MONTHS = 36;
 export const GIVEAWAY_ITEMS = ["tote bag"];
 export const allowsGiveaway = (name: string) => GIVEAWAY_ITEMS.some((g) => name.trim().toLowerCase().startsWith(g));
 
+/** Report category of a sale line in Sherlocked OS (fixed list agreed with the os stream, 2026-12-09). */
+export type ReportCategory = "vouchers" | "players" | "clothing" | "shop" | "specials" | "free_amount" | "test";
+/**
+ * Items in more than one app category always report under one fixed category, so counts do not
+ * split (Tote bag: "shop" is a PROPOSAL, Rik has not confirmed). Matched on the start of the name.
+ */
+export const FIXED_REPORT_CATEGORY: Record<string, ReportCategory> = { "tote bag": "shop" };
+export function reportCategoryFor(name: string, appCategory: AppCategoryId): ReportCategory {
+  const n = name.trim().toLowerCase();
+  for (const [prefix, cat] of Object.entries(FIXED_REPORT_CATEGORY)) if (n.startsWith(prefix)) return cat;
+  return appCategory === "players" ? "players" : appCategory;
+}
+
 /** SumUp declines card payments under EUR 1.00. */
 export const MIN_CARD_AMOUNT_CENTS = 100;
 

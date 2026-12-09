@@ -28,6 +28,10 @@ export type Sale = {
   clientSaleId: string;
   createdAt: string;
   hostId: string;
+  /** Host name at the time of sale (snapshot for reports; a renamed host keeps old rows readable). */
+  hostName: string;
+  /** Test Account sale: logged in OS as host "test-account", every line category "test". */
+  testHost: boolean;
   location: LocationId;
   lines: QuotedLine[];
   totalCents: number;
@@ -40,10 +44,20 @@ export type Sale = {
   /** Host tapped Annuleer: a FAILED result after this is the cancel, never a decline to retry. */
   cancelRequested?: boolean;
   payment: { transactionCode: string; transactionId: string; tipCents: number } | null;
+  /** When the payment was confirmed (OS sold_at). */
+  paidAt?: string | null;
   order: { orderId: number; orderNumber: string | null } | null;
   vouchers: IssuedVoucher[];
   lastError: string | null;
 };
+
+/** Thrown by SaleLog.create when this sale id already exists (a second, simultaneous tap). */
+export class DuplicateSaleError extends Error {
+  constructor(saleId: string) {
+    super(`sale ${saleId} already exists`);
+    this.name = "DuplicateSaleError";
+  }
+}
 
 export type IssuedVoucher = { code: string; creditCents: number; validUntil: string | null };
 
@@ -80,4 +94,4 @@ export interface GuestDirectory {
 
 export type StartSaleResult =
   | { ok: true; sale: Sale }
-  | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "unknown_guest" | "quote_failed" | "reader_required" | "unknown_reader"; problems?: QuoteProblem[] };
+  | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "unknown_guest" | "quote_failed" | "reader_required" | "unknown_reader" | "duplicate_request"; problems?: QuoteProblem[] };

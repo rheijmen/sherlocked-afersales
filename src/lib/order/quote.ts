@@ -1,4 +1,4 @@
-import { CATEGORIES, MIN_CARD_AMOUNT_CENTS, type Host } from "@/config/app";
+import { CATEGORIES, MIN_CARD_AMOUNT_CENTS, reportCategoryFor, type Host, type ReportCategory } from "@/config/app";
 import { availableStock, findVariant, type Catalogue } from "@/lib/catalogue/types";
 import { quotePlayers, type BookingInfo, type PlayersQuote } from "@/lib/players";
 
@@ -56,6 +56,8 @@ export type QuotedLine = {
   priceCents: number;
   creditCents: number | null;
   kind: "voucher" | "merch" | "players" | "free" | "giveaway";
+  /** Report category in Sherlocked OS (test-host override happens when the log is written). */
+  category: ReportCategory;
   name: string;
   size: string | null;
   taxRate: number;
@@ -126,6 +128,7 @@ export function quoteCart(
           priceCents: l.amountCents,
           creditCents: null,
           kind: "free",
+          category: "free_amount",
           name: `Vrij bedrag ${l.vat}%`,
           size: null,
           taxRate: l.vat,
@@ -164,6 +167,7 @@ export function quoteCart(
         priceCents: q.diffCents,
         creditCents: null,
         kind: "players",
+        category: "players",
         name: `+${l.add} ${l.add > 1 ? "players" : "player"} ${b.room}`,
         size: null,
         taxRate: 9,
@@ -209,6 +213,7 @@ export function quoteCart(
       priceCents: price,
       creditCents: variant.creditCents,
       kind: giveaway ? "giveaway" : product.kind,
+      category: reportCategoryFor(product.name, product.category),
       name: product.name,
       size: variant.size,
       taxRate: variant.taxRate,
