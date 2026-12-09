@@ -166,3 +166,19 @@ describe("images", () => {
     expect(imageOf({ imageMediumUrl: null })).toBeNull();
   });
 });
+
+describe("hats renamed to 'Hat | Black' / 'Hat | Blue' (Rik, 2026-12-09)", () => {
+  it("group into one Hat with two colours, each with its own code", () => {
+    const stock = {
+      categories: [{ iStockCategory: 5542, name: "Aftersale Clothing", sort: 0, visibleOffline: true }],
+      items: [
+        { ...base, iStockItem: 51325, iSku: 238759, name: "Hat | Black", price: 25, categoryIds: "5542", categorySorts: "5542:0" },
+        { ...base, iStockItem: 51322, iSku: 238753, name: "Hat | Blue", price: 25, categoryIds: "5542", categorySorts: "5542:0" },
+      ],
+    };
+    const hats = buildCatalogue(stock, { source: "live" }).products;
+    expect(hats).toHaveLength(1);
+    expect(hats[0]).toMatchObject({ name: "Hat", sized: true });
+    expect(hats[0].variants.map((v) => [v.size, v.sku])).toEqual([["Black", 238759], ["Blue", 238753]]);
+  });
+});
