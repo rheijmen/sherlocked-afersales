@@ -229,3 +229,9 @@ Local dev server, `DATA_MODE=live`, `ORDERS_ENABLED=true`, `SUMUP_MAX_AMOUNT_CEN
 - Endpoints unchanged: the same reader-scoped calls already proven live on 2026-12-08/09 (`POST .../readers/{id}/checkout`, `GET .../readers/{id}/checkout/{checkout_id}`, `POST .../readers/{id}/terminate`, `GET /v2.1/.../transactions`).
 - Paired now (read-only `GET /readers`, 2026-12-09): one reader, `rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF` "TEST-beurs-solo", status paired, model solo. The second Solo still has to be paired.
 - Tests: 80 pass (two new provider tests: per-tablet reader routing incl. malformed id, env fallback and loud failure without it). tsc clean. No checkout was made for this change.
+
+### Vercel env check (2026-12-09, names only, no values read)
+
+Project `sherlocked-aftersales` (prj_WvyRzG2RrPJXbMW8z4DS0Lrh42aF), env list via Vercel API without decrypt. Present as type "sensitive" on production + preview: SUMUP_API_KEY, SUMUP_MERCHANT_CODE, SUMUP_AFFILIATE_APP_ID, SUMUP_AFFILIATE_KEY, L1NDA_API_KEY, QUINBOOK_CLIENT_ID, QUINBOOK_CLIENT_SECRET, APP_LOCATION, DATA_MODE.
+Not present: SUMUP_READER_ID (needed on Preview until the app passes a readerId per tablet), ORDERS_ENABLED (only with Rik's OK), SUMUP_MAX_AMOUNT_CENTS (code default 100 = EUR 1.00, fine for tests).
+The client sends the key as `Authorization: Bearer <key>` (src/lib/sumup/client.ts). Whether the stored value works is only provable after a preview deploy with a read-only call (reader status).
