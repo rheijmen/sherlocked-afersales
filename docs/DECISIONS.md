@@ -39,3 +39,4 @@
 - 2026-12-09 (Rik, in the app session): the host login list is everyone with a recent room shift in L1nda (now 21), not all active employees (42). This choice (recent shifts / today's roster only) must become a setting in Sherlocked OS.
 - 2026-12-09: In-flight sale state of the host app is stored in a new table in the Sherlocked OS database (aftersales_app_sessions, OS migration 0017, additive), not in a separate store. Running the migration and the production deploy still need Rik's OK at that moment.
 - 2026-12-09: The room is called "Sherlock's Brain Fog" everywhere (app, voucher texts, docs), matching the Quinbook name.
+- 2026-12-09: The iPads reach the host app on the fixed hostname aftersalesshop.sherlocked.nl. It must not serve live data before the per-device gate is on; pointing it at production still needs Rik's OK.
