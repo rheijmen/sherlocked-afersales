@@ -1,4 +1,4 @@
-import { HOSTS, MAX_PAYMENT_ATTEMPTS } from "@/config/app";
+import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host } from "@/config/app";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
@@ -28,6 +28,10 @@ export type SaleServiceDeps = {
   playersQuotes?: (lines: SaleRequest["lines"]) => Promise<Record<string, PlayersQuote>>;
   newId: () => string;
   now?: () => Date;
+  /** Is this a paired reader? Defaults to "any non-empty id" (tests, demo). */
+  isReader?: (id: string) => Promise<boolean>;
+  /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
+  findHost?: (id: string) => Promise<Host | null>;
 };
 
 export function createSaleService(deps: SaleServiceDeps) {
@@ -41,6 +45,7 @@ export function createSaleService(deps: SaleServiceDeps) {
       attempt: sale.attempt,
       amountCents: sale.totalCents,
       currency: "EUR",
+      readerId: sale.readerId!,
       description: `Sherlocked ${sale.lines.map((l) => `${l.qty}x ${l.name}${l.size ? ` ${l.size}` : ""}`).join(", ")}`.slice(0, 120),
       hostId: sale.hostId,
       location: sale.location,
@@ -78,7 +83,7 @@ export function createSaleService(deps: SaleServiceDeps) {
       const existing = await deps.log.findByClientSaleId(req.clientSaleId);
       if (existing) return { ok: true, sale: existing };
 
-      const host = HOSTS.find((h) => h.id === req.hostId) ?? null;
+      const host = deps.findHost ? await deps.findHost(req.hostId) : (HOSTS.find((h) => h.id === req.hostId) ?? null);
       if (!host) return { ok: false, error: "unknown_host" };
 
       const refs = bookingRefs(req.lines);
@@ -86,6 +91,15 @@ export function createSaleService(deps: SaleServiceDeps) {
       const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};
       const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes);
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
+
+      // Something to pay: it goes to this tablet's own reader, which must be a paired one.
+      let readerId: string | null = null;
+      if (!quote.noPayment) {
+        if (!req.readerId) return { ok: false, error: "reader_required" };
+        const known = deps.isReader ? await deps.isReader(req.readerId) : true;
+        if (!known) return { ok: false, error: "unknown_reader" };
+        readerId = req.readerId;
+      }
 
       let recipientEmail: string | null = null;
       if (quote.hasVoucher) {
@@ -110,6 +124,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         recipientEmail,
         status: "paying",
         attempt: 0,
+        readerId,
         checkoutId: null,
         payment: null,
         order: null,

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { HOSTS } from "@/config/app";
+import { findHost } from "@/lib/hosts";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,13 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "bad_json" }, { status: 400 });
   }
-  if (!b.name || !HOSTS.some((h) => h.id === b.hostId)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  let host;
+  try {
+    host = await findHost(b.hostId);
+  } catch {
+    return NextResponse.json({ error: "hosts_unavailable" }, { status: 503 });
+  }
+  if (!b.name || !host) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   console.info("stock report", { at: new Date().toISOString(), hostId: b.hostId, location: b.location, itemId: b.itemId, name: b.name, variant: b.variant ?? null });
   return NextResponse.json({ ok: true, delivered: false }, { status: 202 });
 }

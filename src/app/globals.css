@@ -199,3 +199,5 @@ input.codedisplay::placeholder{color:var(--line)}
 .demotag{background:#c0392b;color:#fff;font-weight:800;font-size:20px;letter-spacing:.2em;text-align:center;border-radius:10px;padding:8px 0;margin-bottom:6px}
 /* Giveaway question: sell or give away */
 .choice2{display:grid;gap:10px;margin:16px 0 12px}.choice2 button{min-height:60px;font-size:18px}
+.names.today{margin:18px auto 22px}.names.today button{border-color:var(--gold)}
+.readerbtn{display:block;background:none;padding:0;margin-top:2px;font-size:12px;color:var(--mut);text-align:left}.readerbtn.none{color:#e07a6b;font-weight:700}

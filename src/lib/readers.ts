@@ -1,0 +1,72 @@
+import "server-only";
+import { serverEnv } from "@/lib/env";
+
+// Paired SumUp Solo readers, for the tablet's one-time "which reader is mine" choice.
+// Read-only: GET /v0.1/merchants/{merchant_code}/readers (SumUp Cloud API, "List Readers";
+// documented in developer.sumup.com openapi.json, used by the sumup stream's SumUpClient.listReaders).
+// Verified 2026-12-09 (read-only): one reader "TEST-beurs-solo", status "paired", device.model "solo".
+// Only id, name, status and model leave the server.
+
+export type PairedReader = { id: string; name: string; status: string; model: string | null };
+
+export class ReadersError extends Error {
+  constructor(
+    message: string,
+    public kind: "not_configured" | "unreachable",
+  ) {
+    super(message);
+    this.name = "ReadersError";
+  }
+}
+
+const SUMUP = "https://api.sumup.com";
+const DEMO_READERS: PairedReader[] = [
+  { id: "demo-solo-1", name: "DEMO Solo 1", status: "paired", model: "solo" },
+  { id: "demo-solo-2", name: "DEMO Solo 2", status: "paired", model: "solo" },
+];
+
+const headers = () => ({
+  Accept: "application/json",
+  "User-Agent": "sherlocked-aftersales",
+  // In the cloud sandbox a proxy injects the real key; on Vercel SUMUP_API_KEY is required.
+  Authorization: `Bearer ${(process.env.SUMUP_API_KEY ?? "").trim() || "injected-by-proxy"}`,
+});
+
+let merchantCache: string | null = null;
+async function merchantCode(): Promise<string> {
+  const fromEnv = (process.env.SUMUP_MERCHANT_CODE ?? "").trim();
+  if (fromEnv) return fromEnv;
+  if (merchantCache) return merchantCache;
+  const r = await fetch(`${SUMUP}/v0.1/me`, { headers: headers(), cache: "no-store" });
+  if (!r.ok) throw new ReadersError(`SumUp /v0.1/me HTTP ${r.status}`, r.status === 401 ? "not_configured" : "unreachable");
+  const code = ((await r.json()) as { merchant_profile?: { merchant_code?: string } }).merchant_profile?.merchant_code;
+  if (!code) throw new ReadersError("SumUp merchant code not found", "not_configured");
+  merchantCache = code;
+  return code;
+}
+
+const usesSumUp = () => serverEnv().dataMode === "live" || !!process.env.SUMUP_MERCHANT_CODE || !!process.env.SUMUP_API_KEY;
+
+/** Readers a tablet may pick. Demo mode without SumUp settings: two demo readers. */
+export async function pairedReaders(): Promise<PairedReader[]> {
+  if (!usesSumUp()) return DEMO_READERS;
+  let res: Response;
+  try {
+    res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers`, { headers: headers(), cache: "no-store" });
+  } catch (e) {
+    if (e instanceof ReadersError) throw e;
+    throw new ReadersError(`SumUp not reachable: ${e instanceof Error ? e.message : String(e)}`, "unreachable");
+  }
+  if (res.status === 401 || res.status === 403) throw new ReadersError(`SumUp refused the key (HTTP ${res.status})`, "not_configured");
+  if (!res.ok) throw new ReadersError(`SumUp readers HTTP ${res.status}`, "unreachable");
+  const body = (await res.json()) as { items?: { id: string; name?: string; status?: string; device?: { model?: string } }[] };
+  return (body.items ?? [])
+    .filter((r) => r.status === "paired")
+    .map((r) => ({ id: r.id, name: r.name ?? r.id, status: r.status ?? "unknown", model: r.device?.model ?? null }));
+}
+
+/** True when `id` is one of the paired readers (checked server-side before every payment). */
+export async function isPairedReader(id: unknown): Promise<boolean> {
+  if (typeof id !== "string" || !id) return false;
+  return (await pairedReaders()).some((r) => r.id === id);
+}

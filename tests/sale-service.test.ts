@@ -53,6 +53,7 @@ const voucherReq = (extra: object = {}) => ({
   clientSaleId: "c1",
   lines: [{ itemId: v150.itemId, qty: 1, priceCents: 12750 }],
   recipient: { type: "guest" as const, guestRef: "g1" },
+  readerId: "rdr-1",
   ...extra,
 });
 const ok = { status: "successful" as const, transactionCode: "TX1", transactionId: "id1", amountCents: 12750, tipCents: 0 };
@@ -115,8 +116,15 @@ describe("sale service", () => {
     expect(await svc.start(voucherReq({ recipient: undefined }))).toEqual({ ok: false, error: "recipient_required" });
     expect(await svc.start(voucherReq({ recipient: { type: "email", email: "nope" } }))).toEqual({ ok: false, error: "invalid_email" });
     expect(await svc.start(voucherReq({ recipient: { type: "guest", guestRef: "zz" } }))).toEqual({ ok: false, error: "unknown_guest" });
-    const merch = await svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c2", lines: [{ itemId: tote.itemId, qty: 1, priceCents: 1000 }] });
+    const merch = await svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c2", readerId: "rdr-1", lines: [{ itemId: tote.itemId, qty: 1, priceCents: 1000 }] });
     expect(merch.ok).toBe(true);
+  });
+
+  it("sends every payment to the tablet's own reader, and refuses without one", async () => {
+    const { svc } = setup([]);
+    expect(await svc.start(voucherReq({ readerId: undefined }))).toEqual({ ok: false, error: "reader_required" });
+    const r = await svc.start(voucherReq({ readerId: "rdr-tablet-2" }));
+    expect(r.ok && r.sale.readerId).toBe("rdr-tablet-2");
   });
 
   it("rejects unknown hosts and stale prices before any payment", async () => {
@@ -158,6 +166,7 @@ describe("giveaway (Tote bag promo)", () => {
       hostId: host.id,
       location: "beurs",
       clientSaleId: "g2",
+      readerId: "rdr-1",
       lines: [
         { itemId: tote.itemId, qty: 1, priceCents: 1000 },
         { itemId: tote.itemId, qty: 2, priceCents: 0, giveaway: true },

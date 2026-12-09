@@ -15,11 +15,28 @@ export type Host = {
   name: string;
   /** Sees the Test category (and Specials everywhere). Test sales use TEST- items only. */
   test?: boolean;
+  /** On today's L1nda roster at this location (shown first on the login screen). */
+  today?: boolean;
 };
 
-// PLACEHOLDER names (same fake names as the prototype). Rik supplies the real list.
+/**
+ * L1nda layers (rooms) whose people are hosts. In live mode the login list is everyone with a
+ * shift on one of these layers in the last 31 days, plus the Test Account (Rik, 2026-12-09;
+ * the choice between this and "only today's roster" is open). Matched on the start of the name.
+ */
+export const L1NDA_HOST_LAYERS = ["Architect", "Vault", "Sherlock's Brain Fog", "Alchemist", "Parlay", "Reset Shifts"];
+/** Layers that count as "today at this location". */
+export const L1NDA_LOCATION_LAYERS: Record<LocationId, string[]> = {
+  beurs: ["Architect", "Vault", "Sherlock's Brain Fog", "Parlay"],
+  alchemist: ["Alchemist"],
+};
+
+/** The test host: always present (EUR 1 tests), also in live mode. */
+export const TEST_HOST: Host = { id: "test", name: "Test Account", test: true };
+
+// Demo mode only: PLACEHOLDER names (same fake names as the prototype). Live mode reads L1nda.
 export const HOSTS: Host[] = [
-  { id: "test", name: "Test Account", test: true },
+  TEST_HOST,
   { id: "h-anouk-bakker", name: "Anouk Bakker" },
   { id: "h-jesse-bos", name: "Jesse Bos" },
   { id: "h-mila-brouwer", name: "Mila Brouwer" },

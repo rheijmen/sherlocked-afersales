@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { HOSTS } from "@/config/app";
+import { findHost } from "@/lib/hosts";
 import { getFreshCatalogue } from "@/lib/catalogue/source";
 import { sanitizeLines } from "@/lib/order/lines";
 import { playersQuotesFor, resolveBookings } from "@/lib/order/pricing";
@@ -18,8 +18,8 @@ export async function POST(req: Request) {
   }
   if (!Array.isArray(body.lines)) return NextResponse.json({ error: "lines_required" }, { status: 400 });
   const lines = sanitizeLines(body.lines);
-  const host = HOSTS.find((h) => h.id === body.hostId) ?? null;
   try {
+    const host = await findHost(body.hostId);
     const [catalogue, bookings, playersQuotes] = await Promise.all([getFreshCatalogue(), resolveBookings(lines), playersQuotesFor(lines)]);
     return NextResponse.json(quoteCart(catalogue, lines, host, bookings, playersQuotes));
   } catch (e) {

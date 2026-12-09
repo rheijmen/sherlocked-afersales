@@ -5,6 +5,8 @@ import { bookingByRef, guestDirectory } from "@/lib/guests";
 import { sumupProvider } from "@/lib/payment/sumup";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
 import { playersQuotesFor } from "./pricing";
+import { findHost } from "@/lib/hosts";
+import { isPairedReader } from "@/lib/readers";
 import { createSaleService } from "./service";
 import type { Sale, SaleLog } from "./types";
 
@@ -32,6 +34,8 @@ export const memorySaleLog: SaleLog = {
 
 export const saleService = createSaleService({
   freshCatalogue: getFreshCatalogue,
+  findHost: (id) => findHost(id),
+  isReader: (id) => isPairedReader(id),
   payment: sumupProvider,
   orders: quinbookOrderBooker,
   log: memorySaleLog,

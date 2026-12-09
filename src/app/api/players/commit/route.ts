@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { HOSTS } from "@/config/app";
+import { findHost } from "@/lib/hosts";
 import { getCatalogue } from "@/lib/catalogue/source";
 import { serverEnv } from "@/lib/env";
 import { bookingByRef } from "@/lib/guests";
@@ -20,7 +20,12 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "bad_json" }, { status: 400 });
   }
-  const host = HOSTS.find((h) => h.id === b.hostId);
+  let host;
+  try {
+    host = await findHost(b.hostId);
+  } catch {
+    return NextResponse.json({ error: "hosts_unavailable" }, { status: 503 });
+  }
   const add = Number(b.add);
   const ref = String(b.bookingRef ?? "");
   if (!host || !Number.isInteger(add) || add < 1) return NextResponse.json({ error: "bad_request" }, { status: 400 });

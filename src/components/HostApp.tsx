@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  HOSTS,
   LOCATIONS,
   MAX_PAYMENT_ATTEMPTS,
   ROOMS,
@@ -72,7 +71,29 @@ const validUntilLabel = () => {
 };
 const demoCode = () => "DEMO-" + Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[(Math.random() * 32) | 0]).join("");
 
-type Config = { hosts: Host[]; defaultLocation: LocationId; dataMode: "demo" | "live"; misconfigured?: boolean; ordersEnabled: boolean; scanEnabled?: boolean };
+type Config = {
+  hosts: Host[];
+  /** Live: L1nda could not give the hosts (never replaced by demo names). */
+  hostsError?: "l1nda_missing_key" | "l1nda_auth" | "l1nda_unreachable" | null;
+  defaultLocation: LocationId;
+  dataMode: "demo" | "live";
+  misconfigured?: boolean;
+  ordersEnabled: boolean;
+  scanEnabled?: boolean;
+};
+const CONFIG_KEY = "aftersales:config:v1";
+/** This tablet's SumUp Solo, chosen once per device (two tablets, two readers; Rik, 2026-12-09). */
+const READER_KEY = "aftersales:reader:v1";
+type ChosenReader = { id: string; name: string };
+type PairedReader = { id: string; name: string; status: string; model: string | null };
+function readStoredReader(): ChosenReader | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(READER_KEY) ?? "null");
+    return r && typeof r.id === "string" ? r : null;
+  } catch {
+    return null;
+  }
+}
 
 function useLocation(defaultLocation: LocationId | undefined): LocationId {
   const [loc, setLoc] = useState<LocationId>("beurs");
@@ -112,6 +133,9 @@ export default function HostApp() {
   const [toast, setToast] = useState<string | null>(null);
   const [quoteProblems, setQuoteProblems] = useState<{ quote: Quote } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [reader, setReader] = useState<ChosenReader | null>(null);
+  const [readerModal, setReaderModal] = useState<null | "show" | "required">(null);
+  useEffect(() => setReader(readStoredReader()), []);
   const [giveawayAsk, setGiveawayAsk] = useState<{ product: Product; variant: Variant } | null>(null);
   const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -133,14 +157,32 @@ export default function HostApp() {
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
-    fetch("/api/config")
+    // Keep the last good config on the device, so an offline start still has the host list.
+    // No connection and nothing stored: an error, never the demo names.
+    fetch("/api/config", { cache: "no-store" })
       .then((r) => r.json())
-      .then(setConfig)
-      .catch(() => setConfig({ hosts: HOSTS, defaultLocation: "beurs", dataMode: "demo", ordersEnabled: false }));
+      .then((c: Config) => {
+        setConfig(c);
+        if (!c.hostsError)
+          try {
+            localStorage.setItem(CONFIG_KEY, JSON.stringify(c));
+          } catch {
+            /* ignore */
+          }
+      })
+      .catch(() => {
+        let stored: Config | null = null;
+        try {
+          stored = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? "null");
+        } catch {
+          /* ignore */
+        }
+        setConfig(stored ?? { hosts: [], hostsError: "l1nda_unreachable", defaultLocation: "beurs", dataMode: "live", ordersEnabled: false });
+      });
   }, []);
 
   const T = TEXT[lang];
-  const hosts = config?.hosts ?? HOSTS;
+  const hosts = config?.hosts ?? [];
   const cats = useMemo(() => visibleCategories(host, location), [host, location]);
   const cartCount = cart.reduce((a, l) => a + l.qty, 0);
   const cartTotal = cart.reduce((a, l) => a + l.qty * l.priceCents, 0);
@@ -279,6 +321,8 @@ export default function HostApp() {
         saleRef.current = null;
         return setStep("nopay");
       }
+      // Something to pay: this tablet must have its own reader.
+      if (!reader) return setReaderModal("required");
       if (hasVoucher) {
         setGs("mode");
         setGmode(null);
@@ -330,6 +374,7 @@ export default function HostApp() {
       hostId: host!.id,
       location,
       lines: cart.map(toInput),
+      readerId: reader?.id,
       recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email }) : undefined,
     };
     try {
@@ -410,6 +455,27 @@ export default function HostApp() {
         <div>
           <h1 className="bad">Quinbook niet gekoppeld</h1>
           <p>Live staat aan, maar de Quinbook-sleutels ontbreken op de server. Verkopen kan nu niet.</p>
+        </div>
+      </div>
+    );
+  // Live: no host list from L1nda. Show why; never fall back to demo names.
+  if (config?.hostsError && !host)
+    return (
+      <div className="center">
+        <div>
+          <h1 className="bad">{config.hostsError === "l1nda_auth" ? "L1nda login geweigerd" : config.hostsError === "l1nda_missing_key" ? "L1nda niet gekoppeld" : "L1nda niet bereikbaar"}</h1>
+          <p>
+            {config.hostsError === "l1nda_auth"
+              ? "De L1nda-sleutel klopt niet. De hostlijst kan niet geladen worden."
+              : config.hostsError === "l1nda_missing_key"
+                ? "De L1nda-sleutel ontbreekt op de server. De hostlijst kan niet geladen worden."
+                : "De hostlijst kan niet geladen worden."}
+          </p>
+          <p className="actions">
+            <button className="go" onClick={() => window.location.reload()}>
+              Opnieuw
+            </button>
+          </p>
         </div>
       </div>
     );
@@ -566,6 +632,9 @@ export default function HostApp() {
             <button className="out" onClick={() => (cart.length && !step ? setConfirmOut(true) : reset())}>
               Uitloggen <LogoutIcon />
             </button>
+            <button className={`readerbtn ${reader ? "" : "none"}`} onClick={() => setReaderModal("show")}>
+              {reader ? `Solo: ${reader.name}` : "Geen pinapparaat"}
+            </button>
           </div>
           {cats.map((c) => (
             <button
@@ -609,6 +678,23 @@ export default function HostApp() {
       </div>
       {showChat && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
+      {readerModal && (
+        <ReaderModal
+          current={reader}
+          required={readerModal === "required"}
+          onClose={() => setReaderModal(null)}
+          onChoose={(r) => {
+            try {
+              localStorage.setItem(READER_KEY, JSON.stringify(r));
+            } catch {
+              /* stays in memory for this session */
+            }
+            setReader(r);
+            setReaderModal(null);
+            flash(`Pinapparaat: ${r.name}`);
+          }}
+        />
+      )}
       {giveawayAsk && (
         <div className="modal" role="dialog" aria-label={giveawayAsk.product.name}>
           <div className="panel codepanel">
@@ -758,6 +844,17 @@ function Login(props: {
       <div className="login">
         <KeysIcon />
         <h1>Wie verkoopt?</h1>
+        {hosts.some((h) => h.today) && (
+          <div className="names today">
+            {hosts
+              .filter((h) => h.today)
+              .map((h) => (
+                <button key={h.id} onClick={() => onHost(h)}>
+                  {h.name}
+                </button>
+              ))}
+          </div>
+        )}
         <p className="note">Tik de eerste letter van je achternaam</p>
         <div className="letters">
           {"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => (
@@ -1455,6 +1552,70 @@ function RepairStep({ onDone }: { onDone: () => void }) {
             Begrepen, uitloggen
           </button>
         </p>
+      </div>
+    </div>
+  );
+}
+
+// This tablet's reader: chosen once from the paired Solos, changed only on purpose.
+function ReaderModal({
+  current,
+  required,
+  onClose,
+  onChoose,
+}: {
+  current: ChosenReader | null;
+  required: boolean;
+  onClose: () => void;
+  onChoose: (r: ChosenReader) => void;
+}) {
+  const [picking, setPicking] = useState(!current);
+  const [readers, setReaders] = useState<PairedReader[] | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!picking) return;
+    fetch("/api/readers", { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        setReaders(((await r.json()) as { readers: PairedReader[] }).readers);
+      })
+      .catch(() => setError(true));
+  }, [picking]);
+  return (
+    <div className="modal" role="dialog" aria-label="Pinapparaat">
+      <div className="panel codepanel">
+        <h2>{required ? "Kies eerst een pinapparaat" : "Pinapparaat"}</h2>
+        {!picking && current ? (
+          <>
+            <p className="found">
+              <b>{current.name}</b>
+            </p>
+            <div className="row">
+              <button className="ghost" onClick={onClose}>
+                Sluiten
+              </button>
+              <button className="ghost" onClick={() => setPicking(true)}>
+                Wijzigen
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {error && <p className="bad">Pinapparaten konden niet geladen worden.</p>}
+            {!error && readers === null && <p>Laden…</p>}
+            {readers && !readers.length && <p className="bad">Geen gekoppeld pinapparaat gevonden.</p>}
+            <div className="choice2">
+              {readers?.map((r) => (
+                <button key={r.id} className={current?.id === r.id ? "go" : "ghost"} onClick={() => onChoose({ id: r.id, name: r.name })}>
+                  {r.name}
+                </button>
+              ))}
+            </div>
+            <button className="linkbtn" onClick={onClose}>
+              Annuleren
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

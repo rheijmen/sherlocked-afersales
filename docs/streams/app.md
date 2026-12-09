@@ -283,3 +283,30 @@ Also seen live (before the incident): the "Vrij bedrag" items exist: `freeAmount
 ## Product titles on two lines, 2026-12-09
 
 Rik: the first " - " in a product name is a line break and is not shown ("Sweater Black - Embroidery Gold" shows as "Sweater Black" / "Embroidery Gold"). Applied to product titles: tile, size picker heading, code-entry preview, giveaway question. The cart keeps one line with the dash. Split happens after the " | size/colour" part is stripped; text stays as in Quinbook (`titleLines` in `src/lib/format.ts`). Verified: unit test (60/60) and a Playwright run with a stubbed catalogue using live names (no Quinbook calls; token requests are frozen until the API user is checked).
+
+## Hosts from L1nda, and one reader per tablet, 2026-12-09
+
+Quinbook token requests from this sandbox are frozen (old secret); nothing below calls Quinbook. L1nda and SumUp: GET only.
+
+### A. Hosts from L1nda
+
+| Question | What was done | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| What is known about L1nda? | os.md / DECISIONS: nothing. Read rheijmen/sherlocked-hostcockpit (`docs/spike-findings.md` test 3, `docs/vendor/l1nda-public-api.yaml`) | Header `Authorization: ApiKey <key>`, env `L1NDA_API_KEY`; rooms are layers; `GET /api/metrics/layers/{pk}/employees/?from&to&include_shifts=true`, max 31 days | spike findings + spec | Reuse that route |
+| Does it work from here? | GET `/api/layers/` and the metrics call per room layer | 200. Layers: Alchemist, Architect, Vault, Parlay, Reset Shifts, Sherlock's Brain Fog (+ Agenda, Beschikbaar, Onbeschikbaar, Holidays). Employee fields: id, first/middle/last name (+ role, contract, number: dropped). Today 8 unique people on room layers, 21 in the last 31 days | live GET | Works |
+| Build | `src/lib/l1nda.ts` (one metrics call per host layer for today-30..today; keeps id + full name only), `src/lib/hosts.ts` (directory, 15 min cache, Test Account always first). `/api/config` returns hosts (id, name, today) and `hostsError`. All routes and the sale service check hostId against this directory (no hard-coded list in live) | Live: 22 hosts (Test + 21), ids `l1nda-<id>`, 6 marked today (Beurs layers), no other fields. Login shows today's roster as direct buttons above the letters | curl `/api/config` (counts only), Playwright login (no demo names) | Done |
+| L1nda down / key missing in live | `hostsError` `l1nda_missing_key` / `l1nda_auth` / `l1nda_unreachable`; the tablet shows a full-screen error, never demo names. Last good config is kept on the device for an offline start | No key: `hostsError l1nda_missing_key`, 0 hosts | curl | Done |
+| Vercel env | `L1NDA_API_KEY` (same name as the host cockpit); optional `L1NDA_BASE_URL` (default https://sherlocked.l1nda.nl) | | | Rik sets it |
+| Open for Rik | Login list = everyone with a shift on a host layer in the last 31 days (`L1NDA_HOST_LAYERS`), or only today's roster? Today's roster is shown first either way | | | Decision |
+| Privacy | The key can read `/api/employees` (addresses, phones, contracts) and has write endpoints; we never call them. Logs carry the host id only | | | Ask L1nda for a narrower key |
+
+### B. One SumUp Solo per tablet
+
+| Question | What was done | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Paired readers | `GET /v0.1/me` (merchant code) + `GET /v0.1/merchants/{code}/readers` (documented; the sumup stream's `listReaders`) | 200, one reader "TEST-beurs-solo", status paired, model solo | live GET | Works |
+| Build | `src/lib/readers.ts` + `GET /api/readers` (id, name, status, model; paired only; demo mode without SumUp settings: two demo readers). The tablet stores its reader in localStorage, shows "Solo: <name>" small under the host name (red "Geen pinapparaat" when none), change via tap -> "Wijzigen" -> pick | Demo run: no reader -> "Afrekenen" opens "Kies eerst een pinapparaat"; after picking, payment step opens; choice survives a reload; changing needs the extra "Wijzigen" tap | Playwright | Done |
+| Payment goes to that reader | `SaleRequest.readerId` -> server checks it is a paired reader (`isPairedReader`) -> `Sale.readerId` -> `CheckoutRequest.readerId`. No reader: `reader_required`; unknown: `unknown_reader`. EUR 0.00 sales need no reader | Unit tests (61/61) | tests/sale-service.test.ts | Done; real checkout still behind ORDERS_ENABLED (off) |
+| Provider | `src/lib/payment/sumup.ts` here is still the stub. stream/sumup's provider uses one global `SUMUP_READER_ID`; it must use `req.readerId` and keep the reader in its checkoutId for getResult/cancel | | | For the sumup stream / merge |
+| Sandbox note | Next's server fetch reaches api.sumup.com here only with `NODE_USE_ENV_PROXY=1` (proxy quirk of this sandbox). Not needed on Vercel | | | |
+| Vercel env | `SUMUP_MERCHANT_CODE` (else looked up via /v0.1/me), `SUMUP_API_KEY` | | | Rik sets them |

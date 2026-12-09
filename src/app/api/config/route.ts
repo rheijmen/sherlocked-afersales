@@ -1,14 +1,27 @@
 import { NextResponse } from "next/server";
-import { HOSTS } from "@/config/app";
 import { serverEnv } from "@/lib/env";
+import { hostDirectory, L1ndaError } from "@/lib/hosts";
 
 export const dynamic = "force-dynamic";
 
-// GET /api/config: non-secret runtime config for the tablet.
-export async function GET() {
+// GET /api/config: non-secret runtime config for the tablet. Hosts carry id + name only
+// (live: from L1nda; no emails, phones or other personal data).
+export async function GET(req: Request) {
   const env = serverEnv();
+  const loc = new URL(req.url).searchParams.get("location");
+  const location = loc === "alchemist" || loc === "beurs" ? loc : env.defaultLocation;
+  let hosts: Awaited<ReturnType<typeof hostDirectory>> = [];
+  let hostsError: "l1nda_missing_key" | "l1nda_auth" | "l1nda_unreachable" | null = null;
+  try {
+    hosts = await hostDirectory(location);
+  } catch (e) {
+    const kind = e instanceof L1ndaError ? e.kind : "unreachable";
+    hostsError = kind === "missing_key" ? "l1nda_missing_key" : kind === "auth" ? "l1nda_auth" : "l1nda_unreachable";
+    console.error("hosts failed", { kind, message: e instanceof Error ? e.message : String(e) });
+  }
   return NextResponse.json({
-    hosts: HOSTS,
+    hosts,
+    hostsError,
     defaultLocation: env.defaultLocation,
     dataMode: env.dataMode,
     misconfigured: env.misconfigured,

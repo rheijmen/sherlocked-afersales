@@ -12,6 +12,8 @@ export type SaleRequest = {
   recipient?: Recipient;
   /** Idempotency: the tablet generates one id per checkout, so a double tap never charges twice. */
   clientSaleId: string;
+  /** The tablet's own SumUp Solo (chosen once per device). Required when there is something to pay. */
+  readerId?: string;
 };
 
 export type SaleStatus =
@@ -32,6 +34,8 @@ export type Sale = {
   recipientEmail: string | null;
   status: SaleStatus;
   attempt: number;
+  /** SumUp reader this sale is paid on (the tablet's reader); null for a EUR 0.00 sale. */
+  readerId: string | null;
   checkoutId: string | null;
   payment: { transactionCode: string; transactionId: string; tipCents: number } | null;
   order: { orderId: number; orderNumber: string | null } | null;
@@ -74,4 +78,4 @@ export interface GuestDirectory {
 
 export type StartSaleResult =
   | { ok: true; sale: Sale }
-  | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "unknown_guest" | "quote_failed"; problems?: QuoteProblem[] };
+  | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "unknown_guest" | "quote_failed" | "reader_required" | "unknown_reader"; problems?: QuoteProblem[] };

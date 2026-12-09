@@ -14,6 +14,8 @@ export type CheckoutRequest = {
   description: string;
   hostId: string;
   location: string;
+  /** The tablet's SumUp Solo: every payment goes to the reader of the tablet that started it. */
+  readerId: string;
   /** Ask for a tip on the reader. Off for vouchers (Rik: annoying at every sale). */
   tips: boolean;
 };
