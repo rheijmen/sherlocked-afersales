@@ -6,7 +6,8 @@
 export type CategoryId = string;
 
 /** How the payment was confirmed. 'manual' is the host's "Paid" fallback tap and is flagged in reports. */
-export type PaymentChannel = 'sumup' | 'stripe' | 'manual';
+/** 'none': nothing to pay, e.g. a sale of giveaway lines only (EUR 0.00). */
+export type PaymentChannel = 'sumup' | 'stripe' | 'manual' | 'none';
 
 /**
  * Lifecycle of a sale log entry.

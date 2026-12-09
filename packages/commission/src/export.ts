@@ -20,10 +20,12 @@ export interface Table {
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
+  players: 'Players',
   vouchers: 'Vouchers',
   clothing: 'Clothing',
   shop: 'Shop',
   specials: 'Specials',
+  free_amount: 'Free amount',
 };
 
 function categoryLabel(c: CategoryId): string {
@@ -56,6 +58,7 @@ export function summaryTable(
     { header: 'Host ID', type: 'text' },
     { header: 'Host', type: 'text' },
     ...cats.map((c): Column => ({ header: `${categoryLabel(c)} (units)`, type: 'int' })),
+    ...(report.separateGiveaways ? [{ header: 'Given away (units)', type: 'int' } as Column] : []),
     { header: 'Sales incl. VAT (EUR)', type: 'money' },
     ...(withCommission ? [{ header: 'Commission gross (EUR)', type: 'money' } as Column] : []),
     { header: 'Manual payments', type: 'int' },
@@ -66,6 +69,7 @@ export function summaryTable(
     h.hostId,
     h.hostName,
     ...cats.map((c) => h.unitsByCategory[c] ?? 0),
+    ...(report.separateGiveaways ? [h.givenAwayUnits] : []),
     h.amountPaidCents,
     ...(withCommission ? [h.commissionCents] : []),
     h.manualPaymentCount,
@@ -76,6 +80,7 @@ export function summaryTable(
     null,
     'TOTAL',
     ...cats.map((c) => report.hosts.reduce((s, h) => s + (h.unitsByCategory[c] ?? 0), 0)),
+    ...(report.separateGiveaways ? [report.hosts.reduce((s, h) => s + h.givenAwayUnits, 0)] : []),
     report.totals.amountPaidCents,
     ...(withCommission ? [report.totals.commissionCents] : []),
     report.hosts.reduce((s, h) => s + h.manualPaymentCount, 0),

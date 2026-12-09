@@ -16,6 +16,37 @@ Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 202
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
 | Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
 
+## Follow-up release prepared (2026-12-09)
+
+Rik decided (2026-12-09, orchestrator session): in-flight sale state as a table in the OS database. Draft PR: SherlockedTeam/sherlocked-crm-portal#32, branch `stream/os-followup`. Not merged, not migrated, not deployed.
+
+| Item | Done in PR #32 |
+|---|---|
+| Migration 0017 `aftersales_app_sessions` | New table only. 0016 (`notice_rules`, Host Cockpit) already ran on production on 2026-12-09, so the migration workflow will apply 0017 only |
+| Giveaways | EUR 0.00 lines: no commission, separate "Given away" column (screen and CSV), flag `giveaway`; switch `SHOW_GIVEAWAYS_SEPARATELY` (open for Rik, proposal yes) |
+| Categories | Players, Vouchers, Clothing, Shop, Specials, Free amount (rail order); Players and Free amount without commission |
+| Test accounts | Hosts whose id starts with `test` left out, with their refunds |
+| `payment_channel` `none` | Allowed, never flagged as manual payment |
+| Who can log in | Settings radio "Recent shifts" (default) / "Today's roster only", stored in `app_settings` key `aftersales`, `json.hostListMode` |
+| Tote bag category | Open for Rik (proposal Shop); the host app logs one fixed category, nothing in OS depends on it |
+
+Table definition for the app stream (from `drizzle/0017_aftersales_app_sessions.sql`):
+
+```sql
+CREATE TABLE "aftersales_app_sessions" (
+  "sale_id" text PRIMARY KEY NOT NULL,          -- = aftersales_sales.sale_id, insert the sale row first
+  "state" jsonb NOT NULL,                        -- in-flight state; clear within 7 days after booked/failed
+  "updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE "aftersales_app_sessions" ADD CONSTRAINT "aftersales_app_sessions_sale_id_aftersales_sales_sale_id_fk"
+  FOREIGN KEY ("sale_id") REFERENCES "public"."aftersales_sales"("sale_id") ON DELETE cascade;
+CREATE INDEX "aftersales_app_sessions_updated" ON "aftersales_app_sessions" USING btree ("updated_at");
+```
+
+Steps that need Rik's OK, in this order: (1) merge PR #32 to `main`; (2) run "Database migratie (handmatig)" (applies 0017); (3) run "Vercel Deploy (handmatig)" with `migrated` ticked.
+
+Checks: OS `tsc` clean, vitest 810/811 (the `ladder.test.ts` failure is also on `main`), `next build` passes; `packages/commission` here 37/37 and in sync with the OS copy. Not tested against a database or in a browser.
+
 ## Commission plan for the orchestrator (2026-12-09)
 
 Answer to the orchestrator's request of 2026-12-09 (relayed by the quinbook stream). Most of this is already live in OS since 2026-12-08 with Rik's OK (see "Live in OS"); the rows marked **gap** need a small follow-up release, which waits for Rik's OK.
@@ -52,10 +83,10 @@ This goes into the same follow-up release (gap rows above plus this setting). St
 | c | `product_id` for players lines | `booking:<ref>` is fine (text), category `players`. | No |
 | d | Test host | `host_id = "test-account"` and every line in category `test`: agreed. The follow-up release also hides any `host_id` starting with `test` as a safety net. | No |
 | e | Free-amount note (host free text, may hold a guest name) | Keep it out of OS. `product_name` = fixed "Vrij bedrag"; the note stays only on the Quinbook order. OS holds no guest data (rule since phase 0). | No |
-| f | Durable store for in-flight sale state | Agree with the app stream: one extra table in the OS database, owned by OS migrations, e.g. `aftersales_app_sessions (sale_id text primary key references aftersales_sales on delete cascade, state jsonb not null, updated_at timestamptz not null default now())`. See below. | **Yes: one new migration (0016, additive, new table only)** |
+| f | Durable store for in-flight sale state | Agree with the app stream: one extra table in the OS database, owned by OS migrations, e.g. `aftersales_app_sessions (sale_id text primary key references aftersales_sales on delete cascade, state jsonb not null, updated_at timestamptz not null default now())`. See below. | **Yes: one new migration (0017, additive, new table only; 0016 is Host Cockpit notice_rules, already on production)** |
 | - | `needs_repair` (paid, Quinbook failed) | Confirmed: stays `paid`, earns nothing, and shows in the "Needs attention" warning on After Sales until it is `booked` or `failed`. The warning is not limited to the selected period, so nothing gets lost. | No |
 
-**Consequence for the follow-up release:** with (f) it is no longer migration-free. It needs migration 0016: a new table only, no change to existing tables or data, run with the "Database migratie (handmatig)" workflow before the deploy, as on 2026-12-08. Rik must OK this explicitly. Without (f) the rest stays migration-free.
+**Consequence for the follow-up release:** with (f) it is no longer migration-free. It needs migration 0017: a new table only, no change to existing tables or data, run with the "Database migratie (handmatig)" workflow before the deploy, as on 2026-12-08. Rik must OK this explicitly. Without (f) the rest stays migration-free.
 
 **(f) details**
 - Why the OS database: same connection the app already uses for the sale log, transactions across sale and state, no extra service to pay for or secure. A separate store (e.g. Vercel KV/Upstash) is the alternative if Rik wants the app's working data apart from OS.
@@ -75,7 +106,7 @@ This goes into the same follow-up release (gap rows above plus this setting). St
 1. Fixed category for the Tote bag in the report: Clothing or Shop?
 2. Should giveaways show as a separate "Given away" count per host (recommended), or not at all?
 3. Payout period and refunds after payout (still open from 2026-12-08): calendar month, minus in the next month?
-4. OK for the follow-up release in OS (the three **gap** rows: test host filter, giveaways, Players and free amount columns, plus the "Wie mag inloggen" setting). With the app's in-flight table (answer f) the release needs **one additive migration (0016)**. Same route as on 2026-12-08: draft PR, merge, migration workflow (only if 0016 is in), deploy via the workflow.
+4. OK for the follow-up release in OS (the three **gap** rows: test host filter, giveaways, Players and free amount columns, plus the "Wie mag inloggen" setting). With the app's in-flight table (answer f) the release needs **one additive migration (0017)**. Same route as on 2026-12-08: draft PR, merge, migration workflow (only if 0017 is in), deploy via the workflow.
 5. Is "Get paid agent" in OS where host payouts will go later?
 
 ## Live in OS (2026-12-08)

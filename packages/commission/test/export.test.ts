@@ -43,10 +43,10 @@ test('summary CSV per host with a total row', () => {
   assert.equal(
     csv,
     [
-      'Period from,Period to,Host ID,Host,Vouchers (units),Clothing (units),Shop (units),Sales incl. VAT (EUR),Commission gross (EUR),Manual payments',
-      '2027-01-01,2027-01-31,a,Host A,1,1,0,151.25,10.00,0',
-      '2027-01-01,2027-01-31,b,Host B,0,0,0,0.00,0.00,0',
-      '2027-01-01,2027-01-31,,TOTAL,1,1,0,151.25,10.00,0',
+      'Period from,Period to,Host ID,Host,Vouchers (units),Clothing (units),Shop (units),Given away (units),Sales incl. VAT (EUR),Commission gross (EUR),Manual payments',
+      '2027-01-01,2027-01-31,a,Host A,1,1,0,0,151.25,10.00,0',
+      '2027-01-01,2027-01-31,b,Host B,0,0,0,0,0.00,0.00,0',
+      '2027-01-01,2027-01-31,,TOTAL,1,1,0,0,151.25,10.00,0',
       '',
     ].join('\r\n'),
   );
@@ -73,7 +73,7 @@ test('detail CSV has one row per line and per reversal', () => {
 test('Dutch Excel preset: BOM, semicolons, comma decimals', () => {
   const csv = toCsv(summaryTable(report(), ['vouchers']), CSV_EXCEL_NL);
   assert.ok(csv.startsWith('﻿Period from;'));
-  assert.match(csv, /;Host A;1;151,25;10,00;0\r\n/);
+  assert.match(csv, /;Host A;1;0;151,25;10,00;0\r\n/);
 });
 
 test('quoting and formula injection protection', () => {
@@ -108,7 +108,7 @@ test('includeCommission false leaves out every commission column (OS: no pay dat
   assert.doesNotMatch(summary + detail, /Commission|Rule|r-vouchers-1/);
   assert.equal(
     summary.split('\r\n')[1],
-    '2027-01-01,2027-01-31,a,Host A,1,151.25,0',
+    '2027-01-01,2027-01-31,a,Host A,1,0,151.25,0',
   );
   assert.equal(detailTable(r, { includeCommission: false }).columns.length, 15);
 });

@@ -171,3 +171,32 @@ test('duplicate saleId is counted once', () => {
   assert.equal(r.totals.commissionCents, 1000);
   assert.match(r.warnings.join(), /Duplicate saleId/);
 });
+
+test('giveaways (EUR 0.00 lines) earn no commission and are counted apart', () => {
+  const rules = [...RULES_TODAY, rule('r-shop-10', 'shop', 'amount', 500, '2026-12-01')];
+  const s = sale('a', '2027-01-05T14:00:00Z', [
+    { ...merchLine('1', 'shop', 0, 2), productName: 'TEST- Tote bag' },
+    voucherLine('2', 100),
+    { ...voucherLine('3', 100), unitPricePaidCents: 0 },
+  ], { paymentChannel: 'none', paymentReference: null });
+  const r = buildCommissionReport([s], [], rules, { period: JAN });
+  assert.equal(r.totals.commissionCents, 1000);
+  assert.deepEqual(r.hosts[0]!.unitsByCategory, { vouchers: 1 });
+  assert.equal(r.hosts[0]!.givenAwayUnits, 3);
+  assert.equal(r.hosts[0]!.manualPaymentCount, 0);
+  assert.deepEqual(r.entries.map((e) => e.flags), [['giveaway'], [], ['giveaway']]);
+  const together = buildCommissionReport([s], [], rules, { period: JAN, separateGiveaways: false });
+  assert.deepEqual(together.hosts[0]!.unitsByCategory, { shop: 2, vouchers: 2 });
+  assert.equal(together.totals.commissionCents, 1000);
+});
+
+test('hosts whose id starts with test are left out, with their reversals', () => {
+  const t = sale('test-account', '2027-01-05T14:00:00Z', [voucherLine('1', 100)]);
+  const T = sale('TEST-2', '2027-01-05T15:00:00Z', [voucherLine('1', 100)]);
+  const real = sale('l1nda-42', '2027-01-05T16:00:00Z', [voucherLine('1', 100)]);
+  const r = buildCommissionReport([t, T, real], [reversal(t, '1', 1, '2027-01-06T10:00:00Z')], RULES_TODAY, { period: JAN });
+  assert.deepEqual(r.hosts.map((h) => h.hostId), ['l1nda-42']);
+  assert.deepEqual(r.warnings, []);
+  const all = buildCommissionReport([t, real], [], RULES_TODAY, { period: JAN, excludeHostPrefixes: [] });
+  assert.equal(all.hosts.length, 2);
+});

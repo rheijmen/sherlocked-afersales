@@ -27,7 +27,7 @@ export interface CommissionEntry {
   /** Commission, cents. Negative for reversals. */
   commissionCents: number;
   ruleId: string | null;
-  /** 'manual_payment' when the host confirmed payment by hand. */
+  /** 'manual_payment' when the host confirmed payment by hand; 'giveaway' for a EUR 0.00 line. */
   flags: string[];
 }
 
@@ -40,6 +40,8 @@ export interface HostTotal {
   commissionCents: number;
   /** Sale entries confirmed with the manual "Paid" tap. */
   manualPaymentCount: number;
+  /** Net units given away (EUR 0.00 lines), when ReportOptions.separateGiveaways is on. */
+  givenAwayUnits: number;
 }
 
 export interface CommissionReport {
@@ -48,6 +50,8 @@ export interface CommissionReport {
   entries: CommissionEntry[];
   hosts: HostTotal[];
   totals: { amountPaidCents: number; commissionCents: number };
+  /** Giveaways counted apart from unitsByCategory (ReportOptions.separateGiveaways). */
+  separateGiveaways: boolean;
   /** Data problems a manager should look at; never silently dropped. */
   warnings: string[];
 }
@@ -64,6 +68,13 @@ export interface ReportOptions {
   reversalPeriod?: 'reversal_date' | 'sale_date';
   /** Categories left out entirely. Default: ['test']. */
   excludeCategories?: readonly CategoryId[];
+  /** Sales by hosts whose id starts with one of these (case-insensitive) are left out. Default: ['test']. */
+  excludeHostPrefixes?: readonly string[];
+  /**
+   * Count EUR 0.00 lines (giveaways) apart in HostTotal.givenAwayUnits instead of in unitsByCategory.
+   * Default true. Giveaways never earn commission either way (Rik, 2026-12-09).
+   */
+  separateGiveaways?: boolean;
 }
 
 /** All commission entries over the whole log, unfiltered by period. */
@@ -71,9 +82,11 @@ export function buildEntries(
   sales: readonly Sale[],
   reversals: readonly Reversal[],
   rules: readonly CommissionRule[],
-  opts: Pick<ReportOptions, 'reversalPeriod' | 'excludeCategories'> = {},
+  opts: Pick<ReportOptions, 'reversalPeriod' | 'excludeCategories' | 'excludeHostPrefixes'> = {},
 ): { entries: CommissionEntry[]; warnings: string[] } {
   const exclude = new Set(opts.excludeCategories ?? ['test']);
+  const hostPrefixes = (opts.excludeHostPrefixes ?? ['test']).map((p) => p.toLowerCase());
+  const isTestHost = (hostId: string) => hostPrefixes.some((p) => hostId.toLowerCase().startsWith(p));
   const reversalPeriod = opts.reversalPeriod ?? 'reversal_date';
   const entries: CommissionEntry[] = [];
   const warnings: string[] = [];
@@ -88,6 +101,7 @@ export function buildEntries(
       continue;
     }
     saleIndex.set(sale.saleId, sale);
+    if (isTestHost(sale.hostId)) continue;
     if (sale.status === 'paid') {
       warnings.push(`Sale ${sale.saleId} is paid but not booked in Quinbook: no commission until it is booked`);
     }
@@ -129,6 +143,7 @@ export function buildEntries(
     const first = list[0]!;
     const sale = saleIndex.get(first.saleId);
     const line = sale?.lines.find((l) => l.lineId === first.lineId);
+    if (sale && isTestHost(sale.hostId)) continue;
     if (!sale || !line) {
       warnings.push(`Reversal ${first.reversalId}: sale ${first.saleId} line ${first.lineId} not found, skipped`);
       continue;
@@ -173,13 +188,17 @@ export function buildEntries(
   return { entries, warnings };
 }
 
-/** Commission for a booked line: the frozen snapshot if present, else the rule in force on the sale day. */
+/**
+ * Commission for a booked line: the frozen snapshot if present, else the rule in force on the sale day.
+ * A EUR 0.00 line (giveaway) never earns commission (Rik, 2026-12-09).
+ */
 export function resolveLineCommission(
   line: SaleLine,
   rules: readonly CommissionRule[],
   saleDate: string,
 ): { commission: number; ruleId: string | null } {
   if (line.commission) return { commission: line.commission.amountCents, ruleId: line.commission.ruleId };
+  if (line.unitPricePaidCents === 0) return { commission: 0, ruleId: null };
   const rule = ruleFor(rules, line.categoryId, saleDate);
   return { commission: commissionFor(rule, line), ruleId: rule?.ruleId ?? null };
 }
@@ -192,6 +211,7 @@ export function buildCommissionReport(
   opts: ReportOptions,
 ): CommissionReport {
   const { entries: all, warnings } = buildEntries(sales, reversals, rules, opts);
+  const separateGiveaways = opts.separateGiveaways ?? true;
   const entries = all.filter(
     (e) => inPeriod(e.date, opts.period) && (opts.hostId === undefined || e.hostId === opts.hostId),
   );
@@ -207,6 +227,7 @@ export function buildCommissionReport(
         amountPaidCents: 0,
         commissionCents: 0,
         manualPaymentCount: 0,
+        givenAwayUnits: 0,
         lastAt: e.at,
       };
       hosts.set(e.hostId, h);
@@ -215,7 +236,8 @@ export function buildCommissionReport(
       h.hostName = e.hostName; // latest name wins if a host was renamed
       h.lastAt = e.at;
     }
-    h.unitsByCategory[e.categoryId] = (h.unitsByCategory[e.categoryId] ?? 0) + e.quantity;
+    if (separateGiveaways && e.flags.includes('giveaway')) h.givenAwayUnits += e.quantity;
+    else h.unitsByCategory[e.categoryId] = (h.unitsByCategory[e.categoryId] ?? 0) + e.quantity;
     h.amountPaidCents += e.amountPaidCents;
     h.commissionCents += e.commissionCents;
     if (e.kind === 'sale' && e.flags.includes('manual_payment')) h.manualPaymentCount += 1;
@@ -234,6 +256,7 @@ export function buildCommissionReport(
       amountPaidCents: hostTotals.reduce((s, h) => s + h.amountPaidCents, 0),
       commissionCents: hostTotals.reduce((s, h) => s + h.commissionCents, 0),
     },
+    separateGiveaways,
     warnings,
   };
 }
@@ -258,7 +281,10 @@ function entry(
     paymentChannel: sale.paymentChannel,
     categoryId: line.categoryId,
     productName: line.productName,
-    flags: sale.paymentChannel === 'manual' ? ['manual_payment'] : [],
+    flags: [
+      ...(sale.paymentChannel === 'manual' ? ['manual_payment'] : []),
+      ...(line.unitPricePaidCents === 0 ? ['giveaway'] : []),
+    ],
     ...e,
   };
 }
