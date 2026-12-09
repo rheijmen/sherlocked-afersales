@@ -1,0 +1,279 @@
+# Stream: tablets (branch stream/tablets)
+
+Goal (Rik, 2026-12-09): the host PWA on two iPad minis at the Beurs, each with its own SumUp Solo. First milestone: iPad mini 1 runs the app and is linked to the one paired Solo ("TEST-beurs-solo", id ends ADGF).
+
+Status 2026-12-09: research, a viewport check and one small CSS fix. Nothing was deployed, no payment was made, no Quinbook call was made, no Vercel or SumUp setting was changed. Started from stream/app at 26f15e3.
+
+Sources and their limits:
+- Vercel: docs via Context7 (`/websites/vercel`) and the Vercel docs search; project settings read through the Vercel connector (read-only).
+- SumUp: docs via Context7 (`/llmstxt/developer_sumup_llms-full_txt`) and docs/streams/sumup.md. One read-only `GET /readers`.
+- iPadOS / Safari: apple.com, webkit.org and MDN could not be opened from this session (hosts not on the network allowlist). The claims below rest on search-engine excerpts of those pages. They are marked "excerpt"; anything marked DEVICE needs a real iPad mini.
+
+## Summary
+
+| # | Question | Tried | Result | Evidence | Conclusion |
+|---|----------|-------|--------|----------|------------|
+| 1 | How do the iPads reach the app without Vercel SSO? | Vercel docs, project settings | Vercel Authentication covers everything except custom domains on this project. Password Protection is paid (Pro, USD 20 per month per project), Trusted IPs is Enterprise | `ssoProtection: { deploymentType: "all_except_custom_domains" }`; docs quotes in section 1 | One hostname of our own (for example `beurs.sherlocked.nl`), first on a preview branch, later on production. Needs a DNS record from Rik and our own device gate |
+| 2 | What can an outsider with the URL do today? | Read every route in `src/app/api` | No route checks who is calling. Live mode exposes host names, stock, reader ids; with ORDERS_ENABLED an outsider can put an amount on a Solo | Section 2 table | Build a per-device enrolment gate before the app is reachable without SSO |
+| 3 | Can Rik set up an iPad mini himself? | Runbook written, claims checked | Yes, about 15 minutes per iPad. Several iPadOS points need a real device | Section 3 | Runbook ready; DEVICE list in section 3 |
+| 4 | What does the Solo need, and what if it is offline or the wrong one? | sumup.md, SumUp docs, app code | Wi-Fi, power, logged out, menu lock. Offline: sale fails after about 75 s, nothing is charged. Wrong Solo: amount shows on the other desk | Section 4 | Labels on iPad and Solo; three small app improvements proposed |
+| 5 | Does the app fit an iPad mini? | Playwright, 1133x744 and 744x1133, demo mode, long room name injected | No overflow, no clipped text, no console errors. Six tap targets under 44 px, three fixed | Section 5, screenshots in `docs/streams/tablets-screens/` | Fits both orientations. Remaining items listed |
+
+## 1. How the iPads reach the app
+
+Facts:
+
+| Fact | Evidence |
+|------|----------|
+| Project `sherlocked-aftersales`, team Sherlocked. No production deployment yet (`live: false`). Domains: `sherlocked-aftersales.vercel.app`, `sherlocked-aftersales-sherlocked.vercel.app`, `sherlocked-aftersales-git-main-sherlocked.vercel.app`. No custom domain | Vercel connector `get_project`, 2026-12-09 |
+| Vercel Authentication is on with `deploymentType: "all_except_custom_domains"`. Password protection off, Trusted IPs off | Same call |
+| "Vercel Authentication: Restricts access to only Vercel users with suitable access rights." All plans | vercel.com/docs/deployment-protection |
+| "Password Protection ... Available on Pro for $20 per month per protected project and included on Enterprise at the team level. Not available on Hobby" | vercel.com/docs/deployment-protection |
+| "Trusted IPs: Restricts access to users with the correct IP address. Available on the Enterprise plan" | vercel.com/docs/deployment-protection |
+| "The default scope, Standard Protection, leaves your production domains public. Production domains include custom domains such as example.com and the .vercel.app domains assigned to production." | vercel.com/docs/deployment-protection/methods-to-protect-deployments/password-protection |
+| A custom domain can be assigned to a Git branch (Settings > Domains > Edit > Preview > Git Branch). Vercel describes this for a staging environment | vercel.com/docs/domains/working-with-domains/assign-domain-to-a-git-branch, vercel.com/docs/deployments/environments |
+| A preview served from a branch custom domain has no `x-robots-tag: noindex`; "Search engines can index that domain unless you protect it or add the header yourself" | vercel.com/docs/deployments/environments |
+| "Protection Bypass for Automation is available on all plans": a project secret, sent as header `x-vercel-protection-bypass` or as query parameter; header `x-vercel-set-bypass-cookie: true` sets a cookie for later navigation | vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection |
+| The team's plan (Hobby or Pro) | Not found: the connector does not return it. Question for Rik |
+
+Not confirmed in the docs, to check with one `curl -I` when it exists:
+- Whether the setting `all_except_custom_domains` leaves the production `*.vercel.app` domain public (Standard Protection does; this value may be the older "all except custom domains" scope).
+- Whether a custom domain assigned to a preview branch is served without SSO under this setting. The setting's name and the noindex FAQ point to yes.
+
+Options:
+
+| Option | Needs from Rik | Cost / plan | Publicly exposed | Verdict |
+|--------|----------------|-------------|------------------|---------|
+| A. Own hostname on a production deployment | OK for a production deploy; one DNS record (CNAME) for the hostname; env vars in the Production environment | Free, all plans | The whole app and all `/api` routes, to anyone who knows the hostname | Good for go-live, only with the device gate (section 2) |
+| B. Production deployment on `sherlocked-aftersales.vercel.app` | OK for a production deploy; maybe switch protection to Standard Protection | Free | Same as A, on a guessable name | Works, but the name is guessable and not ours to move |
+| C. Own hostname assigned to a preview branch | One DNS record; choose the branch | Free | Same as A, but it stays a preview: simulated payment, flags off | Good for milestone 1. SSO behaviour to confirm with one curl |
+| D. Protection Bypass for Automation secret in the tablet's URL | Enable it in the project settings | Free, all plans | Nothing public; but the secret opens every deployment of the project | Not recommended: made for tests and webhooks, one secret for everything, and the cookie route on an installed web app is unproven |
+| E. Shareable link | Create a link per URL | Plan not confirmed in docs | One deployment URL | Not recommended: tied to a URL, cookie based, meant for reviewers |
+| F. Vercel Password Protection | Enable and choose a password | Pro, USD 20 per month for this project | Login page only | Works, but paid, one shared password, hosts must retype it when the cookie is lost |
+| G. Trusted IPs (Beurs IP only) | - | Enterprise only | - | Not available to us. An IP check in our own app is possible as an extra if the Beurs has a fixed IP |
+| H. Hosts as Vercel team members | A Vercel account per host | Seat cost on Pro | Nothing | No: hosts must not need accounts |
+
+Recommendation: one hostname of our own that never changes, for example `beurs.sherlocked.nl` (Rik picks the name).
+1. Milestone 1: assign it to a preview branch (option C). The app stays a preview: demo or read-only live data, payment simulated, `ORDERS_ENABLED` and `OS_SALES_LOG_ENABLED` off. No production deploy needed.
+2. Go-live: move the same hostname to the production deployment (option A). This needs Rik's explicit OK.
+
+Why one fixed hostname: the tablet stores the reader choice and the enrolment per web address. If the address changes, every iPad must be set up again (section 3).
+
+Conditions:
+- The device gate of section 2 is built and on before the hostname goes live. Until then the hostname must not point at a deployment with live data.
+- `SUMUP_READER_ID` stays unset.
+- A production deploy needs Rik's explicit OK. The orchestrator deploys; this stream does not.
+- Add `X-Robots-Tag: noindex` for the branch domain (the app already sends `robots: noindex` in its HTML metadata; the header covers the API routes too).
+
+## 2. What protects the app once it is reachable
+
+Today the only "login" is the host name picker. It runs in the browser; the server never checks who is calling. There is no middleware and no session. What an outsider who knows the URL can do, per route (read from the code at 26f15e3):
+
+| Route | Demo mode | Live mode, orders off | Live mode, ORDERS_ENABLED on |
+|-------|-----------|-----------------------|------------------------------|
+| `GET /` and static files | See the app | See the app | See the app |
+| `GET /api/config` | Placeholder names | Full names of all hosts from L1nda (about 21 people) and who works today | Same |
+| `GET /api/catalogue` | Demo items | Items, prices and stock from Quinbook; each call hits Quinbook | Same |
+| `GET /api/readers` | Demo readers | Reader ids, names and status of the paired Solos | Same |
+| `POST /api/checkout/quote` | Demo quote | A fresh Quinbook read per call (load on Quinbook) | Same |
+| `POST /api/stock-reports` | Writes a log line | Writes a log line; `hostId: "test"` is always accepted | Same |
+| `GET /api/guests`, `GET /api/bookings` | Fake guests, masked | 501, no data | 501 until the booking read is built; then masked names and emails of today's guests |
+| `POST /api/players/quote` | Demo price | Refused ("staat uit") | Price and amount paid of any booking by order number (`qb-<number>`) |
+| `POST /api/players/commit` | Simulated | 503 | A EUR 0 change of the player count on a real booking, once the quinbook stream enables it |
+| `POST /api/sales` | 503 | 503 | Put an amount on either Solo (reader ids come from `/api/readers`, host `test` or any host id from `/api/config`), up to `SUMUP_MAX_AMOUNT_CENTS`. No money moves unless someone presents a card, but it blocks the Solo (READER_BUSY) and writes sale rows. If a card is presented, a voucher is mailed to the address the outsider chose and the commission goes to the host id the outsider chose |
+| `GET /api/sales/{id}`, `POST .../cancel` | 503 | 503 | Only with the sale's UUID (not guessable): status, masked email, voucher codes; cancel stops the payment |
+
+Plainly: in demo mode an outsider sees a demo. In live mode an outsider reads staff names and stock. With orders on, an outsider can disturb the till and misattribute sales. So the gate must be on before live data, and certainly before `ORDERS_ENABLED`.
+
+Proposal (not built; waits for the orchestrator's go):
+
+| Part | Proposal |
+|------|----------|
+| Enrolment code | One long random code per iPad (for example 16 characters), set by Rik as a secret env var, for example `DEVICE_CODES` = `ipad1:<code>,ipad2:<code>`. Never in the repo |
+| Enrol screen | The first time the installed app opens it asks for the code. `POST /api/enrol` checks it on the server and sets a cookie: HttpOnly, Secure, SameSite=Strict, long life. The value is the device name plus a signature (HMAC with a server secret `DEVICE_GATE_SECRET`) |
+| Check | One central check in front of every `/api/*` route except `/api/enrol`: no valid cookie, answer 401. The page shell may stay public (it contains no data) and shows the enrol screen on 401 |
+| Revoke | Remove or change that iPad's code in the env: its cookie stops working. A lost iPad is out with one change |
+| Why a cookie, not localStorage | JavaScript cannot read it, it travels with every request by itself, and a server-set cookie is not subject to Safari's script-storage rules |
+| Bonus | The server now knows which iPad sent a sale: store the device name on the sale, and later bind each iPad to its Solo on the server instead of on the tablet |
+| Brute force | The code is long and random; no rate limiter needed for that length. A short PIN would need one, and serverless memory is not shared, so use the long code |
+| Not covered | A host choosing a colleague's name (commission). That needs a personal PIN or similar: a separate decision for Rik |
+| Next.js detail | Where the central check lives in Next.js 16 (middleware / proxy file convention) must be checked in the Next.js docs at build time; not checked here |
+
+Size: small, about half a day for the app stream including tests.
+
+## 3. Setup runbook per iPad mini (Dutch, for Rik)
+
+Dit is de handleiding per iPad. Reken op ongeveer 15 minuten per iPad. Doe iPad 1 helemaal af voordat je aan iPad 2 begint.
+
+Nodig: de iPad, de Solo die erbij hoort, twee stickers met dezelfde naam ("Beurs 1" of "Beurs 2"), het webadres van de app, en straks de koppelcode van deze iPad.
+
+A. iPad klaarzetten
+1. Update de iPad: Instellingen > Algemeen > Software-update. Minimaal iPadOS 17.2, liever 18.4 of nieuwer.
+2. Geef de iPad een naam: Instellingen > Algemeen > Info > Naam. Noem hem "Beurs iPad 1" (of 2).
+3. Verbind met de wifi van de Beurs: Instellingen > Wi-Fi. Gebruik hetzelfde netwerk als de Solo. Geen gastnetwerk met inlogpagina.
+4. Zet Automatisch slot op 15 minuten of Nooit: Instellingen > Scherm en helderheid > Automatisch slot. De iPad hangt aan de lader, dus Nooit mag.
+5. Zet Energiebesparingsmodus uit (Instellingen > Batterij). Die zet het automatisch slot anders vast op 2 minuten.
+6. Laat de iPad altijd aan de lader.
+7. Plak de sticker "Beurs 1" op de iPad.
+
+B. App op het beginscherm zetten
+8. Open Safari en ga naar het webadres van de app.
+9. Tik op de Deel-knop (vierkant met pijl omhoog) en kies "Zet op beginscherm".
+10. Zie je de schakelaar "Open als webapp": laat die aan. Tik op "Voeg toe".
+11. Sluit Safari. Open vanaf nu alleen het icoon "Beurs Shop" op het beginscherm.
+
+Belangrijk: het icoon is een eigen app met eigen geheugen, los van Safari. Alles wat je hierna instelt doe je in de app van het icoon, niet in Safari. Haal je het icoon weg, dan is de instelling van deze iPad ook weg en begin je opnieuw bij stap 8.
+
+C. App instellen (in de app van het icoon)
+12. Open "Beurs Shop". Draai de iPad liggend.
+13. Vraagt de app om een koppelcode: typ de code van deze iPad. (Dit komt er pas als de toegangscontrole is gebouwd.)
+14. Kies een naam om in te loggen. Voor de test: letter A, "Test Account".
+15. Tik links onder je naam op "Geen pinapparaat".
+16. Kies de Solo die bij deze iPad hoort. De naam op het scherm is dezelfde als op de sticker van de Solo.
+17. Controleer: links staat nu "Solo: <naam>".
+
+D. Testverkoop (simulatie)
+18. Tik op Vouchers, kies een voucher, loop de uitleg door en tik op "Akkoord".
+19. Tik linksonder op Payment en daarna op "Gast kiezen". Kies een gast.
+20. Tik op "Afrekenen". Je ziet "Laat de gast pinnen" met de regel "Simulatie: betalen staat uit". Er gaat niets naar de Solo.
+21. Tik op "Simuleer: betaald". Je ziet de vouchercode. Tik op "Klaar, uitloggen".
+22. Sluit de app helemaal af (veeg omhoog, veeg de app weg) en open hem opnieuw. Log in en controleer dat er nog steeds "Solo: <naam>" staat.
+
+E. Hosts in de app houden (Begeleide toegang)
+23. Instellingen > Toegankelijkheid > Begeleide toegang: zet aan.
+24. Tik op Toegangscode-instellingen > Stel toegangscode in. Kies een code die alleen jij en de managers kennen.
+25. Zet in hetzelfde scherm "Automatisch slot scherm" op de langste keuze.
+26. Open "Beurs Shop". Druk drie keer snel op de bovenste knop. Tik op "Start".
+27. Stoppen: drie keer op de bovenste knop, toegangscode, "Stop".
+
+F. Dagelijks en bij problemen
+28. Begin van de dag: open de app en kijk of links "Solo: <naam>" staat en of de Solo aan staat.
+29. Nieuwe versie van de app: stop Begeleide toegang, veeg de app weg, open hem opnieuw. Daarna Begeleide toegang weer starten. Het icoon hoef je niet opnieuw te maken.
+30. iPad opnieuw opgestart: Begeleide toegang kan dan uit staan. Start hem opnieuw (stap 26).
+31. Verandert het webadres van de app ooit: doe stap 8 tot en met 22 opnieuw.
+
+What the runbook rests on:
+
+| Claim | Status | Source |
+|-------|--------|--------|
+| A Home Screen web app has its own storage, separate from Safari. Adding it copies Safari's cookies but "no other kind of local storage is copied" (iOS/iPadOS 17.2+) | Verified (excerpt) | webkit.org/blog/14787/webkit-features-in-safari-17-2, bugs.webkit.org 181849 |
+| So the reader choice (localStorage key `aftersales:reader:v1`) must be made inside the installed app | Follows from the code and the claim above | `src/components/HostApp.tsx:86` |
+| Safari's 7-day cap on script-written storage does not apply to Home Screen web apps | Verified (excerpt) | webkit.org/blog/10218/full-third-party-cookie-blocking-and-more |
+| iPadOS can still evict storage under pressure; `navigator.storage.persist()` exists in Safari 17+, granted by heuristics such as being a Home Screen web app | Partly (excerpt); DEVICE | webkit.org/blog/14403/updates-to-storage-policy |
+| Share > Add to Home Screen; on iPadOS 26 an "Open as Web App" switch, on by default | Partly: the switch name comes from secondary sources. Dutch labels in the runbook are my translation; DEVICE | support.apple.com/guide/ipad (Bookmark a website), webkit.org WWDC25 post |
+| Home Screen web apps keep working in the EU | Verified for iOS (excerpt); iPadOS not stated separately; DEVICE | developer.apple.com/support/dma-and-apps-in-the-eu |
+| Guided Access: Settings > Accessibility > Guided Access; passcode; start with triple-click of the top button; "Display Auto-Lock" sets the lock time during a session | Verified (excerpt) | support.apple.com/guide/ipad/ipada16d1374, support.apple.com/en-us/ht202612 |
+| Guided Access works with a Home Screen web app; "Never" is offered under Display Auto-Lock; it survives a restart or an empty battery | Not found in Apple docs; community reports conflict; DEVICE | - |
+| Auto-Lock: Settings > Display & Brightness > Auto-Lock; Low Power Mode fixes it at 2 minutes | Partly (community); exact value list DEVICE | discussions.apple.com 255969612 |
+| Rename: Settings > General > About > Name | Verified (excerpt) | support.apple.com/guide/ipad/ipad79520415 |
+| The manifest's `orientation: "landscape"` is not honoured by Safari on iPadOS | Verified via MDN compat data (secondary) | caniuse.com/mdn-manifests_webapp_orientation |
+| A service worker checks for an update on navigation; a resumed app does not navigate, so it can stay on an old version until relaunched | General rule verified (web.dev, MDN); iOS behaviour DEVICE | web.dev/articles/service-worker-lifecycle |
+| A changed manifest (name, icon) is not picked up after install; remove and re-add the icon | Secondary only; DEVICE | bugs.webkit.org 183937 |
+| Screen Wake Lock works in Home Screen web apps only from iPadOS 18.4 | Verified (excerpt). The app does not use it today | webkit.org/blog/16574/webkit-features-in-safari-18-4, bugs.webkit.org 254545 |
+| Camera in Home Screen web apps works since 13.4; the permission is asked again per launch | Partly (bug comments); only matters if `QR_SCAN_ENABLED` goes on; DEVICE | bugs.webkit.org 185448, 215884 |
+| iPad mini viewport 744 x 1133 points | Secondary source; the installed app may differ slightly because of the status bar; DEVICE | useyourloaf.com/blog/ipad-2021-screen-sizes |
+
+Alternative to Guided Access: Single App Mode. It needs a supervised iPad (Apple Configurator on a Mac, which wipes the iPad, or an MDM). Whether it can lock to a Home Screen web app is not in Apple's docs, and community reports say it is unreliable. Not recommended for two iPads; Guided Access first.
+
+Only a real iPad mini can confirm (please note the iPadOS version):
+1. The app opens full screen from the icon, without Safari bars.
+2. The top of the app is not hidden under the status bar (clock, battery). The app uses `statusBarStyle: "black-translucent"` and has no safe-area padding.
+3. The reader choice survives closing the app, a restart of the iPad and a day of not being used.
+4. Guided Access starts on the web app, and the screen stays on with the chosen Display Auto-Lock.
+5. What happens to Guided Access after a restart.
+6. The app picks up a new deployment after swiping it away and reopening.
+7. Rotation: the app follows the iPad; lock rotation in Control Centre if wanted.
+8. The exact Dutch menu names in the runbook.
+
+## 4. The Solo side
+
+What the Solo needs to stay usable in API mode:
+
+| Need | Detail | Source |
+|------|--------|--------|
+| Logged out of the SumUp POS, paired through Connections > API > Connect | A paired Solo cannot serve the POS app at the same time | sumup.md S1b, physical test 2026-12-08 |
+| Network | Wi-Fi or mobile data. "when both mobile data and Wi-Fi are available, the Solo reader will always use Wi-Fi". Use the Beurs Wi-Fi. It needs internet, not the same network as the iPad: the iPad talks to our server, our server to SumUp, SumUp to the Solo | developer.sumup.com/terminal-payments/cloud-api |
+| Power | "We strongly recommend keeping the Solo terminal plugged in when using the Cloud API." Keep it on its charging base | Same page |
+| Firmware | 3.3.44.0 or higher for menu lock; ours had 3.3.44.1. Reader status needs 3.3.39.0+ | sumup.md; developer.sumup.com/api/readers/get-status |
+| Menu lock | A 4-digit passcode on the Solo menu, so nobody logs it in, disconnects the API or changes Wi-Fi. Not set yet (the first enable needs the passcode in the same call). Who keeps the passcode is open | sumup.md, live test 2026-12-08 |
+| Staying paired | A reader stays paired until it is deleted by API or disconnected on the device | sumup.md unpairing procedure |
+| Sleep behaviour on battery, and whether a sleeping Solo wakes for a checkout | Not found in the docs. Real-device check; another reason to keep it on power | - |
+
+Paired now (read-only `GET /v0.1/merchants/{code}/readers`, HTTP 200, 2026-12-09): one reader, "TEST-beurs-solo", status paired, model solo, id ends ADGF. The second Solo is not paired yet (sumup stream).
+
+How a host sees which Solo belongs to which iPad:
+- Same name in three places: the sticker on the iPad, the sticker on the Solo, and the reader's name in SumUp, which is what the app shows ("Solo: Beurs 1").
+- The current name "TEST-beurs-solo" is a test name. Rename the readers to "Beurs 1" and "Beurs 2" before go-live. Whether a reader can be renamed by API without re-pairing: for the sumup stream to confirm; not checked here.
+- The rail shows the chosen Solo on every screen, in red "Geen pinapparaat" when none is chosen.
+
+What happens in the app:
+
+| Situation | Behaviour today | Source |
+|-----------|-----------------|--------|
+| No Solo chosen on this iPad | A sale with something to pay stops with the dialog "Kies eerst een pinapparaat". The server also refuses (`reader_required`) | `HostApp.tsx:325`, `service.ts:101` |
+| The chosen Solo is no longer paired | The server refuses the sale (`unknown_reader`). The host sees the general message "Afrekenen lukt niet. Probeer opnieuw.", not the reason | `service.ts:103`, `HostApp.tsx:383` |
+| Solo offline (no Wi-Fi, off) | SumUp answers 422 `READER_OFFLINE`. The attempt stays queued and is re-sent on each poll; after about 75 s the sale fails. Nothing is charged. The host sees the failed-payment screen | sumup.md phase 1, section 2 |
+| Solo busy (a checkout in the last 60 s) | 422 `READER_BUSY`; queued and re-sent, same as above | sumup.md |
+| No result arrives (connection lost during payment) | After 180 s: terminate, one last lookup, then status unknown ("check the Solo"). Never booked or retried automatically | sumup.md phase 1, section 1 |
+| Wrong Solo chosen (iPad 1 points at Solo 2) | The amount appears on the other desk's Solo. The guest here sees nothing. The host taps "Annuleer"; the cancel goes to the Solo that got the amount, because the reader id is stored with the attempt. Risk: if desk 2 is paying at that moment the request gets READER_BUSY and waits; a guest at desk 2 could in theory pay the wrong amount if it lands between two sales | `sumup.ts` attempt id, sumup.md per-tablet reader |
+| Both iPads choose the same Solo | Nothing warns. Same risk as above | `ReaderModal` |
+| The Home Screen icon is removed, or the web address changes | The choice is gone; the app asks again at the next sale | Section 3 |
+
+Proposed small improvements for the app stream (not built):
+1. In the reader picker, show ONLINE or OFFLINE and the battery level per Solo (`GET .../readers/{id}/status` exists and is read-only).
+2. Say why a sale was refused when the reader is unknown or offline ("Pinapparaat is niet bereikbaar"), instead of the general message.
+3. With the device gate of section 2: bind iPad to Solo on the server, so two iPads cannot share one Solo by mistake and the choice survives a reinstall.
+
+## 5. iPad mini viewport check
+
+Method: production build of stream/tablets, `DATA_MODE=demo`, payments simulated, Playwright with Chromium at 1133x744 (landscape) and 744x1133 (portrait), touch on, device scale factor 2. The room name "Brain Fog" was replaced by "Sherlock's Brain Fog" in the page scripts and API answers during the test (no source change). 23 steps per orientation: login, letter, vouchers, room prices, reader picker (none, chosen, show, change), players (rooms, booking, player count), clothing, shop, voucher terms, cart, guest picker, pay, done. Per step: horizontal scroll, elements off screen, clipped text, modal outside the screen, tap targets under 44x44, console errors.
+
+Limit: Chromium is not Safari. Fonts, the status bar and the keyboard behave differently on the iPad. This check finds layout and size problems, not Safari-specific ones.
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Horizontal scroll, off-screen elements, clipped text, modals outside the screen | None, in both orientations, all 23 steps | Script output |
+| Console and page errors | None | Script output |
+| Long room name "Sherlock's Brain Fog" | Wraps onto two lines in the room tiles; fits in the voucher terms text and the guest list. Nothing clipped | `tablets-screens/portrait-10-players-rooms.png`, `landscape-10-players-rooms.png` |
+| Portrait | The two-column layout (rail left) holds at 744 wide: voucher tiles 2 per row, product tiles scroll inside the main area. The single-column layout only starts under 700 px | `tablets-screens/portrait-13-clothing.png`, `portrait-17-cart.png` |
+| Reader picker | Buttons 60 px high, centred, current reader marked in gold | `tablets-screens/landscape-08-reader-change.png`, `portrait-06-reader-chosen.png` |
+| Pay screen | Fits; states clearly that payment is simulated | `tablets-screens/landscape-22-pay.png` |
+
+Defects:
+
+| # | Defect | Size measured | Action |
+|---|--------|---------------|--------|
+| 1 | Rail button "Solo: <name>" / "Geen pinapparaat" too small to tap | 98x17 px | Fixed: 44 px high, 13 px text |
+| 2 | Rail button "Uitloggen" | 94x36 px | Fixed: 44 px high |
+| 3 | "Annuleren" link in the reader picker and other dialogs | 76x23 px | Fixed: 44 px high |
+| 4 | Info button "i" next to the Vouchers title | 30x30 px | Fixed: same look, tap area enlarged by 8 px on each side (not visible to the measuring script) |
+| 5 | "Refresh / Vernieuwen" link on the login screen | 126x19 px | Open. Rarely used; for the app stream |
+| 6 | "ander e-mailadres" link under the guest list | 109x19 px | Open. Used in a sale; for the app stream to make it a button |
+| 7 | Room prices table: the "Weekend" header touches the right edge of the table | Visual | Open, cosmetic. `tablets-screens/landscape-04-roomprices.png` |
+| 8 | The manifest asks for landscape, but iPadOS ignores it | - | No action needed: portrait works |
+| 9 | No safe-area padding with a translucent status bar: the top of the rail may sit under the clock in the installed app | Not measurable here | DEVICE check 2 in section 3 |
+| 10 | No update check when the app is resumed; no wake lock | - | Open, for the app stream: check for a new version when the app becomes visible |
+
+The fix is one CSS block at the end of `src/app/globals.css` (5 lines). After it: the same 46 steps, no new findings. Tests 102/102, `tsc` clean.
+
+## 6. Open questions for Rik
+
+| # | Question | Why it matters |
+|---|----------|----------------|
+| 1 | Which hostname for the app, for example `beurs.sherlocked.nl`? And who can add a DNS record for sherlocked.nl? | The iPads are set up on this address; changing it later means setting them up again |
+| 2 | Is the Vercel team on Hobby or Pro? | Decides whether Password Protection (USD 20 per month) is even an option; the recommendation does not need it |
+| 3 | OK to build the device gate (one enrolment code per iPad) before the hostname goes live? | Without it anyone with the address can read staff names and, later, disturb the till |
+| 4 | Milestone 1 on a preview branch with simulated payment, and a production deploy only later with your explicit OK: agreed? | Keeps the "no production deploy" rule for now |
+| 5 | Which iPad mini model and iPadOS version are the two iPads? | Wake lock and some web app behaviour depend on 17.2 / 18.4 / 26 |
+| 6 | Does the Beurs Wi-Fi have a fixed public IP address? | Allows an extra IP check in the app |
+| 7 | Who knows the Guided Access passcode, and who keeps the Solo menu-lock passcode? | Hosts must not leave the app or change the Solo; managers must be able to |
+| 8 | Names for the two sets: "Beurs 1" and "Beurs 2"? | Stickers, iPad names and reader names must match |
+| 9 | Should a host need a personal PIN, or is picking your name enough? | Today a host can sell under a colleague's name (commission) |
+| 10 | Can you run the eight device checks of section 3 on iPad mini 1 once the hostname works? | Several iPadOS points cannot be verified from here |
+
+## Created or changed
+
+- Code: `src/app/globals.css`, one block of tap-target rules. No other app code.
+- Docs: this file and 12 screenshots in `docs/streams/tablets-screens/`.
+- SumUp: one read-only `GET /v0.1/me` and one `GET /readers`. No checkout, no setting changed.
+- Quinbook: no calls. L1nda: no calls. Vercel: read-only project lookup, nothing changed.
