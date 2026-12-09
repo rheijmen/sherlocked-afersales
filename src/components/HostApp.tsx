@@ -18,7 +18,7 @@ import { availableStock, findVariantBySku, productInStock } from "@/lib/catalogu
 import { parseScanCode } from "@/lib/scan";
 import dynamic from "next/dynamic";
 import { isSize } from "@/lib/catalogue/build";
-import { eur, eurShort, maskEmail } from "@/lib/format";
+import { eur, eurShort, maskEmail, titleLines } from "@/lib/format";
 import { TEXT, type Lang } from "@/lib/i18n";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
@@ -613,7 +613,9 @@ export default function HostApp() {
         <div className="modal" role="dialog" aria-label={giveawayAsk.product.name}>
           <div className="panel codepanel">
             <Swatch p={giveawayAsk.product} src={giveawayAsk.variant.imageUrl ?? giveawayAsk.product.imageUrl} className="pimg big" />
-            <h2 style={{ marginTop: 14 }}>{giveawayAsk.product.name}</h2>
+            <h2 style={{ marginTop: 14 }}>
+              <Title name={giveawayAsk.product.name} />
+            </h2>
             <div className="choice2">
               <button className="go" onClick={() => addMerch(giveawayAsk.product, giveawayAsk.variant, false)}>
                 Verkopen {eur(giveawayAsk.variant.priceCents)}
@@ -923,6 +925,20 @@ function TermsStep(props: { terms: Terms; T: TT; lang: Lang; setLang: (l: Lang) 
   );
 }
 
+/** Product title: the first " - " in a Quinbook name becomes a line break (Rik, 2026-12-09). */
+function Title({ name }: { name: string }) {
+  const [a, b] = titleLines(name);
+  return b ? (
+    <>
+      {a}
+      <br />
+      {b}
+    </>
+  ) : (
+    <>{a}</>
+  );
+}
+
 function Swatch({ p, src, className }: { p: Product; src?: string | null; className?: string }) {
   const url = src ?? p.imageUrl;
   const [broken, setBroken] = useState(false);
@@ -958,7 +974,9 @@ function ProductsView(props: {
             <button className="back" onClick={() => props.setProd(null)}>
               ‹ Terug naar {catName}
             </button>
-            <h1 style={{ marginTop: 16 }}>{product.name}</h1>
+            <h1 style={{ marginTop: 16 }}>
+              <Title name={product.name} />
+            </h1>
             <p className="note">{eur(Math.min(...product.variants.map((v) => v.priceCents)))}</p>
           </div>
           <Swatch p={product} className="pimg big" />
@@ -1021,7 +1039,9 @@ function ProductsView(props: {
             >
               <Swatch p={p} />
               <span>
-                <b>{p.name}</b>
+                <b>
+                  <Title name={p.name} />
+                </b>
                 {p.subtitle && (
                   <>
                     <br />
@@ -1994,7 +2014,7 @@ function CodeEntryModal({
         <div className="panel codepanel">
           <Swatch p={product} src={variant.imageUrl ?? product.imageUrl} className="pimg big" />
           <h2 style={{ marginTop: 14 }}>
-            {product.name}
+            <Title name={product.name} />
             {variant.size ? ` · ${variant.size}` : ""}
           </h2>
           <p className="found">

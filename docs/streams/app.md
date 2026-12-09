@@ -279,3 +279,7 @@ Preview (95def60, env vars on Preview): `/api/config` live, `/api/catalogue` 502
 Incident: after a few deliberate wrong-secret token requests (my error-path tests, about 3-5, plus the orchestrator's one), the sandbox's real credentials also started getting 400 "Invalid Credentials / Inactive user" (x-request-id 7c8c39f5-b49b-4128-8840-9b8f97889c4a). Either Quinbook deactivated the API user after failed logins, or the secret was changed in Quinbook meanwhile. No further token requests made. To check in the Quinbook backend: is the API user active, and was its secret regenerated?
 
 Also seen live (before the incident): the "Vrij bedrag" items exist: `freeAmountSkus` 9% = 238996, 21% = 238993.
+
+## Product titles on two lines, 2026-12-09
+
+Rik: the first " - " in a product name is a line break and is not shown ("Sweater Black - Embroidery Gold" shows as "Sweater Black" / "Embroidery Gold"). Applied to product titles: tile, size picker heading, code-entry preview, giveaway question. The cart keeps one line with the dash. Split happens after the " | size/colour" part is stripped; text stays as in Quinbook (`titleLines` in `src/lib/format.ts`). Verified: unit test (60/60) and a Playwright run with a stubbed catalogue using live names (no Quinbook calls; token requests are frozen until the API user is checked).

@@ -25,3 +25,12 @@ export function shortName(name: string): string {
   const w = name.trim().split(/\s+/);
   return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : w[0];
 }
+
+/**
+ * Product title on two lines (Rik, 2026-12-09): the first " - " is a line break and is not shown.
+ * "Sweater Black - Embroidery Gold" -> ["Sweater Black", "Embroidery Gold"]. Text stays as in Quinbook.
+ */
+export function titleLines(name: string): [string, string | null] {
+  const i = name.indexOf(" - ");
+  return i < 0 ? [name, null] : [name.slice(0, i), name.slice(i + 3)];
+}

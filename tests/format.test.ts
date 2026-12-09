@@ -30,3 +30,13 @@ describe("visibleCategories", () => {
     expect(ids(test, "beurs")).toEqual(["players", "vouchers", "clothing", "shop", "specials", "test"]);
   });
 });
+
+describe("titleLines", () => {
+  it("splits on the first ' - ' only and hides it", async () => {
+    const { titleLines } = await import("@/lib/format");
+    expect(titleLines("Sweater Black - Embroidery Gold")).toEqual(["Sweater Black", "Embroidery Gold"]);
+    expect(titleLines("A - B - C")).toEqual(["A", "B - C"]);
+    expect(titleLines("Hat")).toEqual(["Hat", null]);
+    expect(titleLines("T-shirt Creme - Embroidery Gold")).toEqual(["T-shirt Creme", "Embroidery Gold"]);
+  });
+});
