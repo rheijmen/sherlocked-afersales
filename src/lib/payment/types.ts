@@ -16,6 +16,12 @@ export type CheckoutRequest = {
   location: string;
   /** Ask for a tip on the reader. Off for vouchers (Rik: annoying at every sale). */
   tips: boolean;
+  /**
+   * SumUp reader (Solo) this tablet pays on, e.g. "rdr_...". The server checks it against the
+   * paired readers before calling the provider. Optional only for single-reader setups that set
+   * SUMUP_READER_ID; with two tablets leave that env unset so a missing readerId fails loudly.
+   */
+  readerId?: string;
 };
 
 export type CheckoutStarted = {

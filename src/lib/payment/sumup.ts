@@ -6,7 +6,11 @@ import type { CheckoutRequest, CheckoutStarted, PaymentProvider, PaymentResult }
 // Solo on 2026-12-08: checkout, terminate, guest cancel, auto re-send, READER_BUSY right
 // after a failed attempt (~5 s). See docs/streams/sumup.md.
 //
-// Env (server only): SUMUP_MERCHANT_CODE, SUMUP_READER_ID, SUMUP_AFFILIATE_APP_ID,
+// Reader per checkout: req.readerId (one Solo per tablet). The reader id is kept inside the
+// checkoutId string, so getResult and cancel always talk to the Solo that took the attempt.
+//
+// Env (server only): SUMUP_MERCHANT_CODE, SUMUP_READER_ID (optional fallback for a single-reader
+// setup only; leave unset with two tablets), SUMUP_AFFILIATE_APP_ID,
 // SUMUP_AFFILIATE_KEY, SUMUP_API_KEY (optional where a proxy injects it; required on Vercel),
 // SUMUP_MAX_AMOUNT_CENTS (safety cap per checkout, default 100 = EUR 1.00 until Rik raises it).
 
@@ -27,13 +31,28 @@ function client(): SumUpClient {
   return cached;
 }
 
-/** The app stores one string per attempt; we keep both SumUp ids in it. */
-function encode(clientTransactionId: string, checkoutId: string) {
-  return `${clientTransactionId}~${checkoutId}`;
+// SumUp reader ids look like "rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF"; checked because they go into the URL path.
+const READER_ID = /^rdr_[A-Z0-9]{8,64}$/;
+
+function readerFor(readerId: string | undefined): string {
+  const id = readerId || process.env.SUMUP_READER_ID;
+  if (!id) throw new Error("SumUp: no reader chosen for this tablet (readerId missing, no SUMUP_READER_ID fallback)");
+  if (!READER_ID.test(id)) throw new Error(`SumUp: invalid reader id ${JSON.stringify(id)}`);
+  return id;
 }
-function decode(id: string): { ctid: string; checkoutId: string } {
-  const [ctid, checkoutId = ""] = id.split("~");
-  return { ctid, checkoutId };
+
+/** The app stores one string per attempt; we keep the reader and both SumUp ids in it. */
+function encode(readerId: string, clientTransactionId: string, checkoutId: string) {
+  return `${readerId}~${clientTransactionId}~${checkoutId}`;
+}
+function decode(id: string): { readerId: string; ctid: string; checkoutId: string } {
+  const parts = id.split("~");
+  if (parts.length === 3 && parts[0].startsWith("rdr_")) {
+    return { readerId: readerFor(parts[0]), ctid: parts[1], checkoutId: parts[2] };
+  }
+  // Older two-part ids (before per-tablet readers): only valid with the single-reader fallback.
+  const [ctid, checkoutId = ""] = parts;
+  return { readerId: readerFor(undefined), ctid, checkoutId };
 }
 
 export const sumupProvider: PaymentProvider = {
@@ -46,7 +65,7 @@ export const sumupProvider: PaymentProvider = {
     }
     if (req.amountCents > cap) throw new Error(`amount ${req.amountCents} cents is above the SumUp cap (SUMUP_MAX_AMOUNT_CENTS=${cap})`);
 
-    const readerId = env("SUMUP_READER_ID");
+    const readerId = readerFor(req.readerId);
     const body = {
       total_amount: { currency: "EUR" as const, minor_unit: 2 as const, value: req.amountCents },
       description: req.description.slice(0, 100),
@@ -65,7 +84,7 @@ export const sumupProvider: PaymentProvider = {
     for (;;) {
       try {
         const r = await client().createReaderCheckout(readerId, body);
-        return { checkoutId: encode(r.clientTransactionId, r.checkoutId) };
+        return { checkoutId: encode(readerId, r.clientTransactionId, r.checkoutId) };
       } catch (e) {
         if (e instanceof SumUpApiError && e.type === "READER_BUSY" && Date.now() - started < BUSY_MAX_WAIT_MS) {
           await sleep(BUSY_RETRY_MS);
@@ -77,7 +96,7 @@ export const sumupProvider: PaymentProvider = {
   },
 
   async getResult(id: string): Promise<PaymentResult> {
-    const { ctid, checkoutId } = decode(id);
+    const { readerId, ctid, checkoutId } = decode(id);
     // Transactions API is the source of truth (verified, has the transaction code).
     const tx = await client().getTransaction({ clientTransactionId: ctid });
     if (tx?.status === "SUCCESSFUL") {
@@ -88,16 +107,17 @@ export const sumupProvider: PaymentProvider = {
     if (tx?.status === "FAILED") return { status: "failed", reason: "declined" };
     if (tx?.status === "CANCELLED") return { status: "failed", reason: "cancelled" };
     if (checkoutId) {
-      const co = await client().getReaderCheckout(env("SUMUP_READER_ID"), checkoutId).catch(() => null);
+      const co = await client().getReaderCheckout(readerId, checkoutId).catch(() => null);
       if (co?.status === "failed") return { status: "failed", reason: "declined" };
       if (co?.status === "cancelled") return { status: "failed", reason: "cancelled" };
     }
     return { status: "pending" };
   },
 
-  async cancel(_id: string): Promise<void> {
+  async cancel(id: string): Promise<void> {
+    const { readerId } = decode(id);
     try {
-      await client().terminateReaderCheckout(env("SUMUP_READER_ID"));
+      await client().terminateReaderCheckout(readerId);
     } catch (e) {
       // 422 when the reader is offline or no longer waiting for a card: the result decides.
       if (!(e instanceof SumUpApiError && e.httpStatus === 422)) throw e;
