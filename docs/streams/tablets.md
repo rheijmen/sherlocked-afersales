@@ -85,7 +85,7 @@ Today the only "login" is the host name picker. It runs in the browser; the serv
 
 Plainly: in demo mode an outsider sees a demo. In live mode an outsider reads staff names and stock. With orders on, an outsider can disturb the till and misattribute sales. So the gate must be on before live data, and certainly before `ORDERS_ENABLED`.
 
-Proposal (not built; waits for the orchestrator's go):
+Proposal (orchestrator's go on 2026-12-09; the app stream builds it, this stream reviews and tries to break it in demo mode):
 
 | Part | Proposal |
 |------|----------|
@@ -126,7 +126,7 @@ Belangrijk: het icoon is een eigen app met eigen geheugen, los van Safari. Alles
 
 C. App instellen (in de app van het icoon)
 12. Open "Beurs Shop". Draai de iPad liggend.
-13. Vraagt de app om een koppelcode: typ de code van deze iPad. (Dit komt er pas als de toegangscontrole is gebouwd.)
+13. Vraagt de app om een koppelcode: typ de code van deze iPad. Je krijgt per iPad een eigen code; bewaar hem niet op de iPad. (De app-stream bouwt dit scherm; de precieze tekst op het scherm volgt.)
 14. Kies een naam om in te loggen. Voor de test: letter A, "Test Account".
 15. Tik links onder je naam op "Geen pinapparaat".
 16. Kies de Solo die bij deze iPad hoort. De naam op het scherm is dezelfde als op de sticker van de Solo.
@@ -256,20 +256,27 @@ Defects:
 
 The fix is one CSS block at the end of `src/app/globals.css` (5 lines). After it: the same 46 steps, no new findings. Tests 102/102, `tsc` clean.
 
-## 6. Open questions for Rik
+## 6. Open vragen voor Rik
 
-| # | Question | Why it matters |
-|---|----------|----------------|
-| 1 | Which hostname for the app, for example `beurs.sherlocked.nl`? And who can add a DNS record for sherlocked.nl? | The iPads are set up on this address; changing it later means setting them up again |
-| 2 | Is the Vercel team on Hobby or Pro? | Decides whether Password Protection (USD 20 per month) is even an option; the recommendation does not need it |
-| 3 | OK to build the device gate (one enrolment code per iPad) before the hostname goes live? | Without it anyone with the address can read staff names and, later, disturb the till |
-| 4 | Milestone 1 on a preview branch with simulated payment, and a production deploy only later with your explicit OK: agreed? | Keeps the "no production deploy" rule for now |
-| 5 | Which iPad mini model and iPadOS version are the two iPads? | Wake lock and some web app behaviour depend on 17.2 / 18.4 / 26 |
-| 6 | Does the Beurs Wi-Fi have a fixed public IP address? | Allows an extra IP check in the app |
-| 7 | Who knows the Guided Access passcode, and who keeps the Solo menu-lock passcode? | Hosts must not leave the app or change the Solo; managers must be able to |
-| 8 | Names for the two sets: "Beurs 1" and "Beurs 2"? | Stickers, iPad names and reader names must match |
-| 9 | Should a host need a personal PIN, or is picking your name enough? | Today a host can sell under a colleague's name (commission) |
-| 10 | Can you run the eight device checks of section 3 on iPad mini 1 once the hostname works? | Several iPadOS points cannot be verified from here |
+Kort, op volgorde van wat mijlpaal 1 (iPad mini 1 draait de app, gekoppeld aan de Solo) tegenhoudt.
+
+Blokkeert mijlpaal 1:
+1. Welk webadres krijgt de app, bijvoorbeeld `beurs.sherlocked.nl`? De iPads worden op dit adres ingesteld; later wijzigen betekent opnieuw instellen.
+2. Wie kan een DNS-record voor sherlocked.nl aanmaken? Zonder dat record werkt het adres niet.
+3. Akkoord dat mijlpaal 1 op een preview draait met gesimuleerd betalen, en dat productie pas later komt met jouw expliciete OK?
+4. Welk model iPad mini en welke iPadOS-versie hebben de twee iPads? Minimaal 17.2, liever 18.4 of nieuwer.
+5. Kun je de acht controles uit sectie 3 op iPad mini 1 doen zodra het adres werkt? Die kan ik van hieruit niet bevestigen.
+
+Nodig voor de inrichting aan de balie:
+6. Namen voor de twee sets: "Beurs 1" en "Beurs 2"? Sticker, iPad-naam en Solo-naam moeten gelijk zijn.
+7. Wie kent de code van Begeleide toegang, en wie bewaart de code van het Solo-menuslot?
+
+Kan later:
+8. Heeft de wifi van de Beurs een vast publiek IP-adres? Dan kan de app daar extra op controleren.
+9. Moet een host een eigen pincode krijgen, of is je naam kiezen genoeg? Nu kan een host onder de naam van een collega verkopen (commissie).
+10. Zit het Vercel-team op Hobby of Pro? Alleen ter info; het advies heeft Pro niet nodig.
+
+Besloten door de orchestrator (2026-12-09): de toegangscontrole per iPad wordt gebouwd door de app-stream. Het webadres gaat niet naar live data voordat die controle aan staat.
 
 ## Created or changed
 
