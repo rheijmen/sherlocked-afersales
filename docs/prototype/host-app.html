@@ -27,7 +27,9 @@ h2{font-size:clamp(22px,2.4vw,30px)}
 .who small{color:var(--mut);display:block;font-size:13px}
 .who b{font-size:18px;display:block}
 .who .out{display:inline-flex;align-items:center;gap:6px;padding:0;min-height:36px}.who .out svg{width:16px;height:16px}
-.railend{margin-top:auto;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:8px}
+.paybox{margin-top:auto;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding:12px 0 0;background:transparent;text-align:left;border-radius:0}
+.payh{display:flex;align-items:center;gap:10px;padding:0 14px;font-weight:600}.payh svg{width:22px;height:22px}
+.paybox .cartbtn{display:block}.paybox.has .cartbtn,.paybox.on .cartbtn{border-color:var(--gold)}
 .cartbtn small svg{width:14px;height:14px;vertical-align:-2px;margin-right:5px}
 .ibtn{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--mut);font:700 15px Georgia,serif;vertical-align:top;margin-left:8px}
 .nav{display:flex;align-items:center;gap:10px;min-height:56px;padding:0 14px;border-radius:12px;background:transparent;text-align:left;font-weight:600}
@@ -205,8 +207,7 @@ function rail(){
  const c=cartCount();
  return `<nav class="rail"><div class="who"><b>${esc(S.host)}</b><button class="out" data-askout>Uitloggen <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h5v16h-5M10 8l4 4-4 4M14 12H4"/></svg></button></div>
  ${CATS.filter(k=>!k.testOnly||S.host==="Test Account").map(k=>`<button class="nav ${S.view===k.id&&!S.step?"on":""}" data-view="${k.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="${k.icon}"/></svg>${k.name}</button>`).join("")}
- <div class="railend"><button class="nav" data-freeopen><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 6.5A6 6 0 0 0 7 11v2a6 6 0 0 0 10 4.5M4 10.5h9M4 13.5h9"/></svg>Payment</button>
- <button class="cartbtn ${c?"has":""}" data-view="cart"><small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 4h3l2.5 11h10L21 7H7M9.5 19.5h.01M17.5 19.5h.01"/></svg>Winkelwagen</small><b>${c?c+" × · "+eur(cartTotal()):"Leeg"}</b></button></div></nav>`}
+ <button class="paybox ${c?"has":""} ${S.view==="cart"&&!S.step?"on":""}" data-view="cart"><span class="payh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 6.5A6 6 0 0 0 7 11v2a6 6 0 0 0 10 4.5M4 10.5h9M4 13.5h9"/></svg>Payment</span><span class="cartbtn"><small><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 4h3l2.5 11h10L21 7H7M9.5 19.5h.01M17.5 19.5h.01"/></svg>Winkelwagen</small><b>${c?c+" × · "+eur(cartTotal()):"Leeg"}</b></span></button></nav>`}
 const T={
  nl:{rp:"Bekijk kamerprijzen",rpT:"Kamerprijzen",rpS:"Prijs per boeking voor de hele groep, uit Quinbook.",room:"Kamer",pl:"Spelers",wd:"Doordeweeks",we:"Weekend",close:"Sluiten",soon:"volgt",h:"Vouchers",info:["15% korting op escape room tegoed","3 jaar geldig","Voor The Architect, The Vault, The Alchemist en Brain Fog","Eén keer te gebruiken, geen restitutie"],credit:"Tegoed",pay:"Betaal",save:"Je bespaart",free:"Vrij bedrag",min:"Minimaal €100 tegoed",add:"Kies",back:"‹ Terug",title:c=>`Jouw voucher: €${c} tegoed`,
   s:[c=>`Deze voucher is <b>€${c}</b> waard en is <b>3 jaar</b> geldig.`,()=>`Te gebruiken als je online boekt voor <b>The Architect, The Vault, The Alchemist of Brain Fog</b>. Het bedrag gaat van je boeking af.`,()=>`Geen restitutie, niet in te wisselen voor geld, en <b>één keer</b> te gebruiken: een restant vervalt.`],
@@ -287,8 +288,8 @@ function products(cat){
  <div class="grid">${P.filter(p=>p.cat===cat||p.cat2===cat).map(p=>{const tot=p.stock.reduce((a,b)=>a+b,0),multi=p.stock.length>1;
   return `<button class="tile${tot?"":" off"}" data-prod="${p.id}">${swatch(p)}<span><b>${esc(p.name)}</b><br><span class="sub">${esc(p.sub)}</span></span><span class="price">${eur(p.price)} <span class="sub">${tot?multi?"· "+p.stock.filter(n=>n>0).length+" van "+opts(p).length+(p.opts?" kleuren":" maten"):"· "+tot+" op voorraad":"· op"}</span></span></button>`}).join("")}</div>`}
 function cart(){
- if(!S.cart.length)return `<div class="top"><h1>Winkelwagen</h1></div><div class="panel"><p>Nog niets gekozen.</p><button class="ghost" data-view="vouchers">Naar vouchers</button></div>`;
- return `<div class="top"><h1>Winkelwagen</h1><button class="rm" data-clear>Alles leegmaken</button></div><div class="panel">
+ if(!S.cart.length)return `<div class="top"><h1>Winkelwagen</h1><button class="ghost" data-freeopen>Vrij bedrag</button></div><div class="panel"><p style="margin:0">Leeg</p></div>`;
+ return `<div class="top"><h1>Winkelwagen</h1><div style="display:flex;gap:10px"><button class="ghost" data-freeopen>Vrij bedrag</button><button class="ghost" data-clear>Leegmaken</button></div></div><div class="panel">
  ${S.cart.map((l,i)=>`<div class="line"><div><b>${esc(l.label)}</b><br><span class="note">${esc(l.detail)}</span></div><div class="qty"><button class="qb" data-dec="${i}" aria-label="Minder">−</button><b>${l.q}</b><button class="qb" data-inc="${i}" aria-label="Meer">+</button></div><b class="lp" style="white-space:nowrap">${eur(l.q*l.price)}</b><button class="rm" data-rm="${i}">Verwijder</button></div>`).join("")}
  <div class="tot"><div><span class="note">Totaal</span><div class="amt">${eur(cartTotal())}</div></div><button class="go" data-checkout>${hasVoucher()?"Gast kiezen":"Afrekenen"}</button></div></div>`}
 function guestStep(){
