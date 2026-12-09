@@ -31,6 +31,18 @@ Answer to the orchestrator's request of 2026-12-09 (relayed by the quinbook stre
 | No commission on giveaways and free amounts | The voucher rule is per voucher unit, so a EUR 0.00 voucher line would still count as a voucher. Tote bag giveaways are merch (0 anyway) but would inflate Shop/Clothing units. | Decision 2026-12-09 (Tote bag giveaway EUR 0.00) | **Gap**: count lines with price 0 in a separate "Given away" column and give them no commission; the app logs a giveaway as a normal line with `unit_price_paid_cents = 0` |
 | New categories in the app | The rail now has **Players** (extra players on a booking) and a **free amount** ("Vrij bedrag" with note) next to Vouchers, Clothing, Shop. OS knows only vouchers, clothing, shop, specials, test: other categories are counted in the sales total but get no column. | Decisions 2026-12-09 (rail) | **Gap**: add `players` and `free_amount` columns, both without commission |
 
+### Added 2026-12-09: host login list setting (plan only)
+
+Rik decided (2026-12-09, app session) that the host login list is "recent room-layer shifts" and wants the choice as a setting in OS.
+
+| Part | Plan |
+|---|---|
+| Screen | After Sales > Settings, block "Wie mag inloggen" with two options: "Recente diensten" (default) and "Alleen rooster vandaag". Same access as the rest of After Sales; change written to the audit log (`aftersales.settings`). |
+| Storage | The existing OS table `app_settings` (columns `key` text primary key, `json` jsonb, `updated_at`), row `key = 'aftersales'`, `json = {"hostListMode": "recent" | "today"}`. No row = `recent`. **No migration needed**: the table and its columns already exist and are used for other settings (e.g. `user_access:*`). |
+| Host app | `hostListMode()` in `src/lib/hosts.ts` (stream/app) reads `SELECT json->>'hostListMode' FROM app_settings WHERE key = 'aftersales'` over the shared `DATABASE_URL`; anything other than `today` means `recent`; if the read fails, fall back to env `HOST_LIST`, then `recent`. Read only, cache for a minute. |
+
+This goes into the same follow-up release (gap rows above plus this setting). Still no migration. Waits for Rik's OK.
+
 ### What the os stream needs from the app stream
 
 1. Write the log exactly as in "Write contract for the host app": insert `pending` before payment, `paid` on SumUp success, `booked` after the Quinbook payment, reversals as new rows only. Idempotent on `sale_id` / `reversal_id`; never run migrations.
@@ -44,7 +56,7 @@ Answer to the orchestrator's request of 2026-12-09 (relayed by the quinbook stre
 1. Fixed category for the Tote bag in the report: Clothing or Shop?
 2. Should giveaways show as a separate "Given away" count per host (recommended), or not at all?
 3. Payout period and refunds after payout (still open from 2026-12-08): calendar month, minus in the next month?
-4. OK for the follow-up release in OS (the three **gap** rows: test host filter, giveaways, Players and free amount columns). Same route as on 2026-12-08: draft PR, merge, deploy via the workflow. No migration needed.
+4. OK for the follow-up release in OS (the three **gap** rows: test host filter, giveaways, Players and free amount columns, plus the "Wie mag inloggen" setting). Same route as on 2026-12-08: draft PR, merge, deploy via the workflow. No migration needed.
 5. Is "Get paid agent" in OS where host payouts will go later?
 
 ## Live in OS (2026-12-08)
