@@ -13,7 +13,7 @@ Sources and their limits:
 
 | # | Question | Tried | Result | Evidence | Conclusion |
 |---|----------|-------|--------|----------|------------|
-| 1 | How do the iPads reach the app without Vercel SSO? | Vercel docs, project settings | Vercel Authentication covers everything except custom domains on this project. Password Protection is paid (Pro, USD 20 per month per project), Trusted IPs is Enterprise | `ssoProtection: { deploymentType: "all_except_custom_domains" }`; docs quotes in section 1 | One hostname of our own (for example `beurs.sherlocked.nl`), first on a preview branch, later on production. Needs a DNS record from Rik and our own device gate |
+| 1 | How do the iPads reach the app without Vercel SSO? | Vercel docs, project settings | Vercel Authentication covers everything except custom domains on this project. Password Protection is paid (Pro, USD 20 per month per project), Trusted IPs is Enterprise | `ssoProtection: { deploymentType: "all_except_custom_domains" }`; docs quotes in section 1 | One hostname of our own (`aftersalesshop.sherlocked.nl`), first on a preview branch, later on production. Needs a DNS record from Rik and our own device gate |
 | 2 | What can an outsider with the URL do today? | Read every route in `src/app/api` | No route checks who is calling. Live mode exposes host names, stock, reader ids; with ORDERS_ENABLED an outsider can put an amount on a Solo | Section 2 table | Build a per-device enrolment gate before the app is reachable without SSO |
 | 3 | Can Rik set up an iPad mini himself? | Runbook written, claims checked | Yes, about 15 minutes per iPad. Several iPadOS points need a real device | Section 3 | Runbook ready; DEVICE list in section 3 |
 | 4 | What does the Solo need, and what if it is offline or the wrong one? | sumup.md, SumUp docs, app code | Wi-Fi, power, logged out, menu lock. Offline: sale fails after about 75 s, nothing is charged. Wrong Solo: amount shows on the other desk | Section 4 | Labels on iPad and Solo; three small app improvements proposed |
@@ -53,7 +53,7 @@ Options:
 | G. Trusted IPs (Beurs IP only) | - | Enterprise only | - | Not available to us. An IP check in our own app is possible as an extra if the Beurs has a fixed IP |
 | H. Hosts as Vercel team members | A Vercel account per host | Seat cost on Pro | Nothing | No: hosts must not need accounts |
 
-Recommendation: one hostname of our own that never changes, for example `beurs.sherlocked.nl` (Rik picks the name).
+Recommendation: one hostname of our own that never changes, `aftersalesshop.sherlocked.nl` (chosen by Rik, 2026-12-09, as relayed by the orchestrator).
 1. Milestone 1: assign it to a preview branch (option C). The app stays a preview: demo or read-only live data, payment simulated, `ORDERS_ENABLED` and `OS_SALES_LOG_ENABLED` off. No production deploy needed.
 2. Go-live: move the same hostname to the production deployment (option A). This needs Rik's explicit OK.
 
@@ -64,6 +64,26 @@ Conditions:
 - `SUMUP_READER_ID` stays unset.
 - A production deploy needs Rik's explicit OK. The orchestrator deploys; this stream does not.
 - Add `X-Robots-Tag: noindex` for the branch domain (the app already sends `robots: noindex` in its HTML metadata; the header covers the API routes too).
+
+### Attaching the hostname `aftersalesshop.sherlocked.nl` (not done; only after the device gate is live on stream/app)
+
+Nothing below has been done. The orchestrator does the Vercel steps; Rik (or whoever manages DNS for sherlocked.nl) does the DNS step.
+
+| Step | Who | What | Source |
+|------|-----|------|--------|
+| 1 | Orchestrator | In the project `sherlocked-aftersales`: Settings > Domains, add `aftersalesshop.sherlocked.nl` (only the subdomain, not sherlocked.nl) | vercel.com/docs/domains/working-with-domains/add-a-domain |
+| 2 | Orchestrator | On that domain: Edit > "Connect to an environment" > Preview > Git Branch `stream/app`. Check afterwards that it says Preview and the branch; Vercel warns that a domain otherwise goes to production | vercel.com/docs/domains/working-with-domains/assign-domain-to-a-git-branch, vercel.com/docs/deployments/environments |
+| 3 | Orchestrator | Read the DNS record Vercel now shows for this domain and pass it to Rik | "The dashboard will automatically display different methods for configuring it" |
+| 4 | Rik / DNS manager | Create that record at the DNS provider of sherlocked.nl. For a subdomain this is a CNAME record with name `aftersalesshop`. The target is specific to the project: "Use the project-specific target shown in Settings > Domains". It is not known until step 1 is done, so it is not written here | vercel.com/docs/domains/managing-dns-records |
+| 5 | Rik / DNS manager | Only if Vercel asks for it: a TXT record at `_vercel.sherlocked.nl` with the value Vercel shows. This happens when sherlocked.nl is already in use by another Vercel account or team | vercel.com/docs/domains/working-with-domains/add-a-domain ("Verify domain access") |
+| 6 | Orchestrator | Wait for the domain to show as valid in Settings > Domains (Vercel issues the certificate itself). Push or redeploy `stream/app` so a preview deployment is on the domain | vercel.com/docs/deployments/environments |
+| 7 | Tablets stream | `curl -I https://aftersalesshop.sherlocked.nl/` and one `/api` route: expect the app (not the Vercel login), and 401 from the device gate on `/api/*` without a cookie | Section 1, unconfirmed points |
+
+Things to watch:
+- A CNAME cannot sit next to other records with the same name. If `aftersalesshop.sherlocked.nl` already exists in DNS, remove the old record first.
+- If sherlocked.nl has CAA records, they must allow Let's Encrypt (`0 issue "letsencrypt.org"`), or Vercel cannot issue the certificate.
+- The SumUp, L1nda and Quinbook variables must exist for the Preview environment (they can be set for the branch `stream/app` only). Rik sets the secrets himself.
+- The iPads are set up on this exact address. Moving it later from the preview branch to production keeps the address, so the iPads keep their settings.
 
 ## 2. What protects the app once it is reachable
 
@@ -117,7 +137,7 @@ A. iPad klaarzetten
 7. Plak de sticker "Beurs 1" op de iPad.
 
 B. App op het beginscherm zetten
-8. Open Safari en ga naar het webadres van de app.
+8. Open Safari en ga naar `https://aftersalesshop.sherlocked.nl`.
 9. Tik op de Deel-knop (vierkant met pijl omhoog) en kies "Zet op beginscherm".
 10. Zie je de schakelaar "Open als webapp": laat die aan. Tik op "Voeg toe".
 11. Sluit Safari. Open vanaf nu alleen het icoon "Beurs Shop" op het beginscherm.
@@ -261,8 +281,8 @@ The fix is one CSS block at the end of `src/app/globals.css` (5 lines). After it
 Kort, op volgorde van wat mijlpaal 1 (iPad mini 1 draait de app, gekoppeld aan de Solo) tegenhoudt.
 
 Blokkeert mijlpaal 1:
-1. Welk webadres krijgt de app, bijvoorbeeld `beurs.sherlocked.nl`? De iPads worden op dit adres ingesteld; later wijzigen betekent opnieuw instellen.
-2. Wie kan een DNS-record voor sherlocked.nl aanmaken? Zonder dat record werkt het adres niet.
+1. Beantwoord: het webadres is `aftersalesshop.sherlocked.nl` (jouw keuze, 2026-12-09).
+2. Wie beheert de DNS van sherlocked.nl en kan daar een record aanmaken? Zonder dat record werkt het adres niet. Welk record precies: zie "Attaching the hostname" in sectie 1. Dit hoeft pas als de toegangscontrole aan staat.
 3. Akkoord dat mijlpaal 1 op een preview draait met gesimuleerd betalen, en dat productie pas later komt met jouw expliciete OK?
 4. Welk model iPad mini en welke iPadOS-versie hebben de twee iPads? Minimaal 17.2, liever 18.4 of nieuwer.
 5. Kun je de acht controles uit sectie 3 op iPad mini 1 doen zodra het adres werkt? Die kan ik van hieruit niet bevestigen.
