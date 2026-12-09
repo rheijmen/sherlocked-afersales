@@ -35,10 +35,11 @@ const themes = {
     '{{HEADING}}': '#ffffff',
     '{{BODY}}': '#cdb98a',
     '{{MUTED}}': '#a8956a',
-    '{{HIGHLIGHT}}': '#e3b031',
+    '{{HIGHLIGHT}}': '#DAA51F',
     '{{HIGHLIGHT_WEIGHT}}': 'normal',
-    '{{GOLD_LINE}}': '#d4a843',
-    '{{GOLD_TEXT}}': '#d4a843',
+    '{{GOLD_LINE}}': '#DAA51F',
+    '{{GOLD_TEXT}}': '#DAA51F',
+    '{{AMOUNT}}': '#DAA51F',
   },
   print: {
     '{{VARIANT_NAME}}': 'print-friendly (white page, low ink)',
@@ -49,8 +50,9 @@ const themes = {
     '{{MUTED}}': '#444444',
     '{{HIGHLIGHT}}': '#000000',
     '{{HIGHLIGHT_WEIGHT}}': 'bold',
-    '{{GOLD_LINE}}': '#c79a2e',
+    '{{GOLD_LINE}}': '#DAA51F',
     '{{GOLD_TEXT}}': '#8a6410',
+    '{{AMOUNT}}': '#DAA51F',
   },
 };
 
@@ -67,7 +69,6 @@ for (const [name, theme] of Object.entries(themes)) {
 const couponSample = {
   '[DISCOUNT]': '&euro; 150.00',
   '[CODE]': 'SAMPLE-7K4M-2Q9X',
-  '[QRIMAGE]': dataUri(join(previewDir, 'sample-qr.svg')),
   '[VALIDTHRU]': '09-12-2029',
   '[ORDER_ID]': 'TEST-000000',
   '[ORDER_AT]': '09-12-2026',

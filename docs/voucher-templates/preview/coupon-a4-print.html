@@ -7,7 +7,7 @@
   Sherlocked value voucher, A4 portrait, print-friendly (white page, low ink) variant.
   Paste into Quinbook: item > tab "Coupon template".
   Placeholders used (all from Quinbook's example coupon template):
-  &euro; 150.00 SAMPLE-7K4M-2Q9X data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMSAyMSIgc2hhcGUtcmVuZGVyaW5nPSJjcmlzcEVkZ2VzIj48cGF0aCBmaWxsPSIjZmZmZmZmIiBkPSJNMCAwaDIxdjIxSDB6Ii8+PHBhdGggc3Ryb2tlPSIjMDAwMDAwIiBkPSJNMCAwLjVoN200IDBoMm0xIDBoN00wIDEuNWgxbTUgMGgxbTIgMGgybTEgMGgxbTEgMGgxbTUgMGgxTTAgMi41aDFtMSAwaDNtMSAwaDFtMSAwaDNtMSAwaDFtMSAwaDFtMSAwaDNtMSAwaDFNMCAzLjVoMW0xIDBoM20xIDBoMW0xIDBoMm0yIDBoMW0xIDBoMW0xIDBoM20xIDBoMU0wIDQuNWgxbTEgMGgzbTEgMGgxbTEgMGg1bTEgMGgxbTEgMGgzbTEgMGgxTTAgNS41aDFtNSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtNSAwaDFNMCA2LjVoN20xIDBoMW0xIDBoMW0xIDBoMW0xIDBoN004IDcuNWgxbTEgMGgzTTAgOC41aDFtMSAwaDVtMyAwaDFtMSAwaDFtMSAwaDVNMSA5LjVoMm0yIDBoMW0xIDBoMm0zIDBoMW0yIDBoMW0xIDBoMm0xIDBoMU0wIDEwLjVoMW0xIDBoMW0zIDBoMW0xIDBoNG0zIDBoM20xIDBoMU0xIDExLjVoMW0xIDBoMW00IDBoMW0xIDBoMW0yIDBoM20xIDBoMW0xIDBoMk0xIDEyLjVoMm0xIDBoNG0yIDBoMm0yIDBoM20yIDBoMk04IDEzLjVoMW0xIDBoMW0xIDBoMW0yIDBoMW0xIDBoMU0wIDE0LjVoN20yIDBoMW0yIDBoMm0xIDBoMm0yIDBoMU0wIDE1LjVoMW01IDBoMW0xIDBoMm0yIDBoM20xIDBoMk0wIDE2LjVoMW0xIDBoM20xIDBoMW0xIDBoMW0xIDBoMW0xIDBoMm0xIDBoMW00IDBoMU0wIDE3LjVoMW0xIDBoM20xIDBoMW0xIDBoMW0xIDBoMW0xIDBoMW0yIDBoM00wIDE4LjVoMW0xIDBoM20xIDBoMW0xIDBoMW0zIDBoMW0zIDBoMk0wIDE5LjVoMW01IDBoMW0yIDBoMW0xIDBoMW0xIDBoMm0yIDBoMW0yIDBoMU0wIDIwLjVoN20xIDBoM20yIDBoMW0xIDBoMyIvPjwvc3ZnPgo= 09-12-2029 TEST-000000 09-12-2026
+  &euro; 150.00 SAMPLE-7K4M-2Q9X 09-12-2029 TEST-000000 09-12-2026
   Generated from docs/voucher-templates/src/coupon.src.html. Do not edit by hand; edit the source and rebuild.
 -->
 <style>
@@ -26,34 +26,31 @@
   td { padding: 0; vertical-align: top; }
   img { border: 0; }
 
-  .frame-outer { width: 100%; page-break-inside: avoid; border: 1.5pt solid #c79a2e; background-color: #ffffff; }
+  .frame-outer { width: 100%; page-break-inside: avoid; border: 1.5pt solid #DAA51F; background-color: #ffffff; }
   .frame-outer-cell { padding: 1.5mm; }
-  .frame-inner { width: 100%; border: 0.5pt solid #c79a2e; background-color: #ffffff; }
+  .frame-inner { width: 100%; border: 0.5pt solid #DAA51F; background-color: #ffffff; }
   .frame-inner-cell { padding: 5mm 13mm 5mm 13mm; text-align: center; }
 
   .brand { font-size: 12pt; letter-spacing: 1.5pt; color: #8a6410; margin: 1mm 0 0 0; }
-  .rule { width: 100%; border-top: 0.75pt solid #c79a2e; font-size: 1pt; line-height: 1pt; height: 1pt; }
+  .rule { width: 100%; border-top: 0.75pt solid #DAA51F; font-size: 1pt; line-height: 1pt; height: 1pt; }
 
   .title { font-size: 30pt; line-height: 1.15; font-weight: normal; color: #111111; margin: 4mm 0 3mm 0; }
 
-  .plaque-outer { width: 62%; margin: 0 auto; border: 1.5pt solid #c79a2e; background-color: #ffffff; }
+  .plaque-outer { width: 62%; margin: 0 auto; border: 1.5pt solid #DAA51F; background-color: #ffffff; }
   .plaque-outer-cell { padding: 1.2mm; }
-  .plaque-inner { width: 100%; border: 0.75pt solid #c79a2e; background-color: #ffffff; }
-  .plaque-inner-cell { padding: 5mm 4mm; text-align: center; font-size: 32pt; line-height: 1.1; font-weight: bold; color: #000000; background-color: #ffffff; }
+  .plaque-inner { width: 100%; border: 0.75pt solid #DAA51F; background-color: #ffffff; }
+  .plaque-inner-cell { padding: 5mm 4mm; text-align: center; font-size: 32pt; line-height: 1.1; font-weight: bold; color: #DAA51F; background-color: #ffffff; }
 
   .cols { width: 100%; margin: 5mm 0 0 0; }
-  .col-left { width: 60%; padding: 0 6mm 0 0; text-align: center; vertical-align: middle; }
-  .col-right { width: 40%; text-align: center; vertical-align: middle; }
+  .col-left { width: 60%; padding: 0 3mm 0 0; text-align: center; vertical-align: bottom; }
+  .col-right { width: 40%; padding: 0 0 0 3mm; text-align: center; vertical-align: bottom; }
 
   .label { font-size: 14pt; color: #111111; margin: 0 0 2mm 0; }
-  .label-second { margin-top: 4mm; }
-  .box { width: 100%; border: 1pt solid #c79a2e; background-color: #ffffff; }
+  .box { width: 100%; border: 1pt solid #DAA51F; background-color: #ffffff; }
   .box-cell { padding: 3.5mm 3mm; text-align: center; color: #000000; background-color: #ffffff; }
-  .code { font-family: 'Courier New', Courier, monospace; font-size: 19pt; line-height: 1.2; font-weight: bold; letter-spacing: 1pt; word-wrap: break-word; }
-  .date { font-size: 15pt; line-height: 1.2; font-weight: bold; }
+  .code { font-family: 'Courier New', Courier, monospace; font-size: 17pt; line-height: 1.3; font-weight: bold; letter-spacing: 1pt; word-wrap: break-word; }
+  .date { font-size: 15pt; line-height: 1.47; font-weight: bold; }
 
-  .qr-box { margin: 0 auto; border: 1pt solid #c79a2e; background-color: #ffffff; }
-  .qr-cell { padding: 5mm; background-color: #ffffff; text-align: center; }
 
   .howto-title { font-size: 14pt; color: #111111; margin: 4mm 0 2mm 0; }
   .howto { font-size: 11.5pt; line-height: 1.5; color: #222222; margin: 0; }
@@ -101,19 +98,12 @@
                       <td class="box-cell code">SAMPLE-7K4M-2Q9X</td>
                     </tr>
                   </table>
-                  <p class="label label-second">Valid Until:</p>
+                </td>
+                <td class="col-right">
+                  <p class="label">Valid Until:</p>
                   <table class="box" cellpadding="0" cellspacing="0">
                     <tr>
                       <td class="box-cell date">09-12-2029</td>
-                    </tr>
-                  </table>
-                </td>
-                <td class="col-right">
-                  <table class="qr-box" align="center" cellpadding="0" cellspacing="0">
-                    <tr>
-                      <td class="qr-cell">
-                        <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMSAyMSIgc2hhcGUtcmVuZGVyaW5nPSJjcmlzcEVkZ2VzIj48cGF0aCBmaWxsPSIjZmZmZmZmIiBkPSJNMCAwaDIxdjIxSDB6Ii8+PHBhdGggc3Ryb2tlPSIjMDAwMDAwIiBkPSJNMCAwLjVoN200IDBoMm0xIDBoN00wIDEuNWgxbTUgMGgxbTIgMGgybTEgMGgxbTEgMGgxbTUgMGgxTTAgMi41aDFtMSAwaDNtMSAwaDFtMSAwaDNtMSAwaDFtMSAwaDFtMSAwaDNtMSAwaDFNMCAzLjVoMW0xIDBoM20xIDBoMW0xIDBoMm0yIDBoMW0xIDBoMW0xIDBoM20xIDBoMU0wIDQuNWgxbTEgMGgzbTEgMGgxbTEgMGg1bTEgMGgxbTEgMGgzbTEgMGgxTTAgNS41aDFtNSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtMSAwaDFtNSAwaDFNMCA2LjVoN20xIDBoMW0xIDBoMW0xIDBoMW0xIDBoN004IDcuNWgxbTEgMGgzTTAgOC41aDFtMSAwaDVtMyAwaDFtMSAwaDFtMSAwaDVNMSA5LjVoMm0yIDBoMW0xIDBoMm0zIDBoMW0yIDBoMW0xIDBoMm0xIDBoMU0wIDEwLjVoMW0xIDBoMW0zIDBoMW0xIDBoNG0zIDBoM20xIDBoMU0xIDExLjVoMW0xIDBoMW00IDBoMW0xIDBoMW0yIDBoM20xIDBoMW0xIDBoMk0xIDEyLjVoMm0xIDBoNG0yIDBoMm0yIDBoM20yIDBoMk04IDEzLjVoMW0xIDBoMW0xIDBoMW0yIDBoMW0xIDBoMU0wIDE0LjVoN20yIDBoMW0yIDBoMm0xIDBoMm0yIDBoMU0wIDE1LjVoMW01IDBoMW0xIDBoMm0yIDBoM20xIDBoMk0wIDE2LjVoMW0xIDBoM20xIDBoMW0xIDBoMW0xIDBoMW0xIDBoMm0xIDBoMW00IDBoMU0wIDE3LjVoMW0xIDBoM20xIDBoMW0xIDBoMW0xIDBoMW0xIDBoMW0yIDBoM00wIDE4LjVoMW0xIDBoM20xIDBoMW0xIDBoMW0zIDBoMW0zIDBoMk0wIDE5LjVoMW01IDBoMW0yIDBoMW0xIDBoMW0xIDBoMm0yIDBoMW0yIDBoMU0wIDIwLjVoN20xIDBoM20yIDBoMW0xIDBoMyIvPjwvc3ZnPgo=" width="125" height="125" style="width: 33mm; height: 33mm;" alt="QR code" />
-                      </td>
                     </tr>
                   </table>
                 </td>

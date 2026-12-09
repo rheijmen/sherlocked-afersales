@@ -68,11 +68,13 @@ Branch `stream/voucher`. Started 2026-12-09. Files only: no Quinbook API calls, 
 | Dutch version? | No, English is fine. | Nothing to build. |
 | Rename the six items with the value in the name? | Only if really needed. | Not needed: the fixed price/value table in the mail covers it. No rename, the table stays. |
 | Single use, unused value expires? | Confirmed: that is really how it works. | Text stays as is. |
+| QR code on the voucher? | No (2026-12-09): removed. Code and "Valid Until" now sit side by side. | `[QRIMAGE]` is no longer used; rows above that mention the QR are history. |
+| Colour of the amount? | Gold `#DAA51F`, the Sherlocked gold used everywhere. | Amount and all gold lines use `#DAA51F`. |
 | Test on TEST-VOUCHER? | Yes, Rik will do it. | Waiting for the test PDF and test mail. |
 
 ## Still open
 
-1. Test PDF and test mail from Quinbook (Rik): confirms the assumptions above, mainly the `[DISCOUNT]` format, page fit, logo and QR.
+1. Test PDF and test mail from Quinbook (Rik): confirms the assumptions above, mainly the `[DISCOUNT]` format, page fit and logo.
 2. If the mail template can be attached per item (not only per group of sales): six mail variants with the exact value typed in would replace the fixed table. Can be generated on request.
 3. Keep the "For Internal Reference Only" link in a guest mail?
 4. Is there a hosted PNG of the logo for the mail?
