@@ -43,6 +43,25 @@ Rik decided (2026-12-09, app session) that the host login list is "recent room-l
 
 This goes into the same follow-up release (gap rows above plus this setting). Still no migration. Waits for Rik's OK.
 
+### Answers to the app stream (2026-12-09, plan only)
+
+| # | Question | Answer | Migration? |
+|---|---|---|---|
+| a | `sold_at` is NOT NULL but the row is inserted as `pending` | Write the creation time at `pending` and overwrite it with the payment confirmation time at `paid`. Reports only use `sold_at` of `booked` sales, so the interim value is harmless. | No |
+| b | `payment_channel` for a EUR 0.00 giveaway-only sale | `none` with `payment_reference` null is fine (column is text). Status goes `pending` -> `booked` once the Quinbook order exists, without `paid`. OS code change only: add `none` to the `PaymentChannel` type and never flag it as a manual payment. | No |
+| c | `product_id` for players lines | `booking:<ref>` is fine (text), category `players`. | No |
+| d | Test host | `host_id = "test-account"` and every line in category `test`: agreed. The follow-up release also hides any `host_id` starting with `test` as a safety net. | No |
+| e | Free-amount note (host free text, may hold a guest name) | Keep it out of OS. `product_name` = fixed "Vrij bedrag"; the note stays only on the Quinbook order. OS holds no guest data (rule since phase 0). | No |
+| f | Durable store for in-flight sale state | Agree with the app stream: one extra table in the OS database, owned by OS migrations, e.g. `aftersales_app_sessions (sale_id text primary key references aftersales_sales on delete cascade, state jsonb not null, updated_at timestamptz not null default now())`. See below. | **Yes: one new migration (0016, additive, new table only)** |
+| - | `needs_repair` (paid, Quinbook failed) | Confirmed: stays `paid`, earns nothing, and shows in the "Needs attention" warning on After Sales until it is `booked` or `failed`. The warning is not limited to the selected period, so nothing gets lost. | No |
+
+**Consequence for the follow-up release:** with (f) it is no longer migration-free. It needs migration 0016: a new table only, no change to existing tables or data, run with the "Database migratie (handmatig)" workflow before the deploy, as on 2026-12-08. Rik must OK this explicitly. Without (f) the rest stays migration-free.
+
+**(f) details**
+- Why the OS database: same connection the app already uses for the sale log, transactions across sale and state, no extra service to pay for or secure. A separate store (e.g. Vercel KV/Upstash) is the alternative if Rik wants the app's working data apart from OS.
+- Access rights: v1 as decided on 2026-12-08, the app uses the OS `DATABASE_URL`. Recommended later: a separate Postgres role for the app (created by Rik in the Neon console, password only in Vercel env, never in the repo) with SELECT/INSERT/UPDATE on the five `aftersales_*` tables only, and the setting read through a view `aftersales_settings` (key `aftersales` only) instead of the whole `app_settings` table, which also holds the OS user rights. Role grants and the view would be a further migration; Rik decides if and when.
+- Voucher codes: they are worth money. Store Quinbook coupon ids where possible, codes only while the sale is in flight; remove `state` (or the row) 7 days after the sale reaches `booked` or `failed`. Quinbook stays the source for codes. Cleanup by a small job (the app, or the existing OS cron sweep).
+
 ### What the os stream needs from the app stream
 
 1. Write the log exactly as in "Write contract for the host app": insert `pending` before payment, `paid` on SumUp success, `booked` after the Quinbook payment, reversals as new rows only. Idempotent on `sale_id` / `reversal_id`; never run migrations.
@@ -56,7 +75,7 @@ This goes into the same follow-up release (gap rows above plus this setting). St
 1. Fixed category for the Tote bag in the report: Clothing or Shop?
 2. Should giveaways show as a separate "Given away" count per host (recommended), or not at all?
 3. Payout period and refunds after payout (still open from 2026-12-08): calendar month, minus in the next month?
-4. OK for the follow-up release in OS (the three **gap** rows: test host filter, giveaways, Players and free amount columns, plus the "Wie mag inloggen" setting). Same route as on 2026-12-08: draft PR, merge, deploy via the workflow. No migration needed.
+4. OK for the follow-up release in OS (the three **gap** rows: test host filter, giveaways, Players and free amount columns, plus the "Wie mag inloggen" setting). With the app's in-flight table (answer f) the release needs **one additive migration (0016)**. Same route as on 2026-12-08: draft PR, merge, deploy via the workflow. No migration needed.
 5. Is "Get paid agent" in OS where host payouts will go later?
 
 ## Live in OS (2026-12-08)
