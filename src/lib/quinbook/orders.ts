@@ -1,4 +1,5 @@
 import "server-only";
+import { HOSTS } from "@/config/app";
 import { quinbookGet, quinbookWrite } from "./client";
 import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher } from "@/lib/order/types";
 
@@ -32,7 +33,12 @@ export class CustomerResolutionNotImplemented extends Error {
   }
 }
 
-async function resolveCustomer(_email: string): Promise<number> {
+// Rik's test contact "Newground TEST" in Quinbook (used by every phase 0/1 test order).
+const TEST_CUSTOMER_ID = Number(process.env.QUINBOOK_TEST_CUSTOMER_ID ?? 6736797);
+
+async function resolveCustomer(_email: string, hostId: string): Promise<number> {
+  // Sales by the test host always go to the test contact, so a test never mails a real guest.
+  if (HOSTS.find((h) => h.id === hostId)?.test) return TEST_CUSTOMER_ID;
   // To do (quinbook stream): find the customer by email, or create one, without mailing them.
   throw new CustomerResolutionNotImplemented();
 }
@@ -43,7 +49,7 @@ export const quinbookOrderBooker: OrderBooker = {
     // How to do that by API is open (quinbook stream). Refuse rather than guess.
     if (input.lines.some((l) => l.kind === "players")) throw new Error("Adding players to a booking is not implemented yet (quinbook stream)");
     if (input.lines.some((l) => l.kind === "free" && !l.sku)) throw new Error('Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%" is missing');
-    const iCustomer = await resolveCustomer(input.recipientEmail ?? "");
+    const iCustomer = await resolveCustomer(input.recipientEmail ?? "", input.hostId);
     let iCart: number | null = null;
     for (const line of input.lines) {
       // Free amount: the line price is set with manualAdjustment (absolute line price, proven
