@@ -397,9 +397,9 @@ Merged `stream/tablets` (817f3e1, no conflicts). Then:
 | Enrol | yes | `POST /api/enrol {code}`. Constant-time compare against `DEVICE_CODES`. Wrong code: 500 ms delay, 401, per-IP backoff 2^n s (max 300 s, 429 while waiting). Right code: HMAC-SHA256 signed cookie `aftersales_device` (HttpOnly, Secure on https, SameSite=Strict, 400 days). The cookie holds device name, a code fingerprint and the reader, never the code. Changing or removing a code revokes its cookies. |
 | Enrol screen | yes | One field, bilingual, shown when the API answers 401. |
 | Device on the sale | yes | The proxy forwards `x-aftersales-device` (incoming copies are stripped). `Sale.deviceName`, and ` device=<name>` in the Quinbook internal info. |
-| Gate default | yes | On when `DATA_MODE=live`, off in demo. `DEVICE_GATE=on/off` overrides. |
+| Gate default | yes | On everywhere, demo included (review G1). Only `DEVICE_GATE=off` opens it, for local dev. |
 | Tablet bound to Solo on the server | yes | `POST /api/device/reader` stores the reader in the signed cookie. `/api/sales` ignores the reader in the body when the gate is on. Optional fixed binding: `DEVICE_READERS`. |
-| Warn when the Solo is in use by the other tablet | yes, best effort | In-memory registry (24 h) per server instance. 409 `reader_in_use` with a confirm screen. Not durable across Vercel instances; a durable check needs the OS database. |
+| Warn when the Solo is in use by the other tablet | best effort only | In-memory registry (24 h) per server instance. 409 `reader_in_use` with a confirm screen. Not durable across Vercel instances; a durable check needs the OS database. |
 | Online/battery in the reader picker | yes | SumUp `GET /readers/{id}/status` (documented; battery needs Solo firmware 3.3.39.0+). |
 | Clearer refusal | yes | `reader_required`/`unknown_reader` reopen the reader picker with a plain message. |
 | Tap targets, safe-area, update on resume | yes | 44 px link buttons, `viewport-fit=cover` + `env(safe-area-inset-*)`, service-worker update on `visibilitychange` (max every 10 min). |
@@ -417,3 +417,17 @@ Needs a real iPad: cookie survives in the Home Screen app, safe-area under the s
 ### Tablet names (Rik, 2026-12-09)
 
 Names are "Aftersales Shop | Vault Architect", "Aftersales Shop | Alchemist", "Aftersales Shop | Brain Fog" (third tablet later). The names may contain spaces and " | "; the separator between name and code is the first ":", so a name must not contain ":". The proxy URI-encodes the name in the internal header (non-ASCII safe). The rail shows the part after the last " | " ("Vault Architect · Solo: X"). The Quinbook internal info quotes the full name: `device="Aftersales Shop | Vault Architect"`. Tests in tests/device-gate.test.ts.
+
+### Gate review fixes (tablets stream review, docs/streams/tablets.md section 7)
+
+| # | Fix |
+|---|---|
+| G1 | Gate on by default everywhere, demo included; only `DEVICE_GATE=off` opens it. A deployment without `DEVICE_CODES`/`DEVICE_GATE_SECRET` now answers 503 on every API route, also in demo. Local dev: `DEVICE_GATE=off` in `.env.local`. |
+| G2 | Code compare is case-insensitive (upper-cased both sides, still constant-time). |
+| G3 | Backoff key: `x-vercel-forwarded-for`, then `x-real-ip`, then the first `x-forwarded-for` (Vercel request-headers docs). |
+| G4 | The code is checked first; a correct code passes during backoff. Only wrong codes get 429. |
+| G5 | Failures map: entries dropped 15 min after their backoff ends, capped at 1000 keys. Moved to `src/lib/enrol-backoff.ts`. |
+| G6 | `code` must be a string; anything else is a wrong code. |
+| G7 | Go-live setting is `DEVICE_READERS` (fixed tablet-to-Solo binding): then the picker cannot bind the wrong Solo and no registry is needed. Without it the "in use" warning is best effort (in memory, per server instance); the text now says "misschien in gebruik" / "eerder gekozen door". |
+| G9 | On a 401 the app removes the cached host list, reader and catalogue from the device. |
+| G8, G10 | Accepted as is. Revoking one iPad = change its code in `DEVICE_CODES`. |

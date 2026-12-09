@@ -59,6 +59,14 @@ export function useCatalogue(serverMode: "demo" | "live" | null = null) {
       const res = await fetch("/api/catalogue", { cache: "no-store" });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string; stage?: string };
+        if (res.status === 401) {
+          try {
+            localStorage.removeItem(KEY); // iPad not (or no longer) enrolled: drop the cached catalogue
+          } catch {
+            /* storage unavailable */
+          }
+          setState((s) => ({ ...s, catalogue: null }));
+        }
         const kind: CatalogueErrorKind = res.status === 401 ? "device" : body.error === "live_misconfigured" ? "misconfigured" : body.stage === "auth" ? "auth" : "stock";
         setState((s) => ({ ...s, loading: false, error: `HTTP ${res.status}`, errorKind: kind }));
         return;

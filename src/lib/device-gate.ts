@@ -31,7 +31,9 @@ export function parseDeviceCodes(raw: string | undefined): Device[] {
 
 export function gateConfig(env: Env) {
   const override = (env.DEVICE_GATE ?? "").trim().toLowerCase();
-  const enabled = override === "on" ? true : override === "off" ? false : (env.DATA_MODE ?? "").trim().toLowerCase() === "live";
+  // On by default everywhere (preview, production, demo): only DEVICE_GATE=off opens it, for local dev.
+  // Demo mode must never reach the real SumUp account without the gate (tablets review G1).
+  const enabled = override !== "off";
   const secret = (env.DEVICE_GATE_SECRET ?? "").trim();
   const devices = parseDeviceCodes(env.DEVICE_CODES);
   return { enabled, secret, devices, misconfigured: enabled && (secret.length < 32 || devices.length === 0) };
@@ -66,7 +68,9 @@ export async function codeFingerprint(code: string): Promise<string> {
 /** Finds the device whose code matches, comparing every code in constant time. */
 export function matchCode(devices: Device[], code: string): Device | null {
   let hit: Device | null = null;
-  for (const d of devices) if (safeEqual(d.code, code) && !hit) hit = d;
+  // Case-insensitive (the iPad keyboard auto-capitalises), still constant-time per device.
+  const typed = code.toUpperCase();
+  for (const d of devices) if (safeEqual(d.code.toUpperCase(), typed) && !hit) hit = d;
   return hit;
 }
 

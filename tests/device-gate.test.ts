@@ -56,9 +56,18 @@ describe("device gate", () => {
     }
   });
 
-  it("is open in demo mode, closed (503) when live lacks codes or secret", async () => {
+  it("is on by default, also in demo mode; only DEVICE_GATE=off opens it; 503 without codes or secret", async () => {
+    liveEnv();
     vi.stubEnv("DATA_MODE", "demo");
-    expect(passed(await callProxy("/api/config"))).toBe(true);
+    for (const r of ["/api/readers", "/api/sales", "/api/config"]) expect([r, (await callProxy(r)).status]).toEqual([r, 401]);
+    vi.stubEnv("DATA_MODE", "");
+    expect((await callProxy("/api/readers")).status).toBe(401);
+    vi.stubEnv("DEVICE_GATE", "OFF");
+    expect(passed(await callProxy("/api/readers"))).toBe(true);
+    vi.stubEnv("DEVICE_GATE", "on");
+    vi.stubEnv("DEVICE_CODES", "");
+    vi.stubEnv("DATA_MODE", "demo");
+    expect((await callProxy("/api/readers")).status).toBe(503); // demo without codes: closed, not open
     liveEnv();
     vi.stubEnv("DEVICE_GATE_SECRET", "short");
     expect((await callProxy("/api/config")).status).toBe(503);
@@ -69,7 +78,8 @@ describe("device gate", () => {
     const bad = await enrol("WRONG-CODE-0000-0000", "10.0.0.9");
     expect(bad.status).toBe(401);
     expect(cookieFrom(bad)).toBeUndefined();
-    expect((await enrol(CODE1, "10.0.0.9")).status).toBe(429); // even the right code waits
+    expect((await enrol("WRONG-CODE-0000-0001", "10.0.0.9")).status).toBe(429); // a wrong code waits
+    expect((await enrol(CODE1, "10.0.0.9")).status).toBe(200); // a right code passes during backoff (shared Beurs IP)
     const ok = await enrol(CODE1, "10.0.0.2");
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ ok: true, device: "Beurs 1" });
@@ -103,7 +113,7 @@ describe("device gate", () => {
   });
 
   it("drops device headers a caller sends itself", async () => {
-    vi.stubEnv("DATA_MODE", "demo");
+    vi.stubEnv("DEVICE_GATE", "off");
     const res = await callProxy("/api/sales", { headers: { [DEVICE_HEADER]: "Beurs 1" } });
     expect(passed(res)).toBe(true);
     expect(forwarded(res, DEVICE_HEADER)).toBeNull();
@@ -158,5 +168,46 @@ describe("device names with spaces and ' | ' (Rik, 2026-12-09)", () => {
     const { shortDeviceName } = await import("@/lib/format");
     expect(names.map(shortDeviceName)).toEqual(["Vault Architect", "Alchemist", "Brain Fog"]);
     expect(shortDeviceName("Beurs 1")).toBe("Beurs 1");
+  });
+});
+
+describe("gate review fixes (tablets stream, 2026-12-09)", () => {
+  it("G2: code compare is case-insensitive", async () => {
+    liveEnv();
+    vi.stubEnv("DEVICE_CODES", "Aftersales Shop | Alchemist:testcode-ipad1-0000001");
+    const res = await enrol("TESTCODE-IPAD1-0000001", "10.1.0.1");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, device: "Aftersales Shop | Alchemist" });
+  });
+
+  it("G3: backoff key prefers x-vercel-forwarded-for", async () => {
+    const { clientKey } = await import("@/lib/enrol-backoff");
+    const req = (h: Record<string, string>) => new Request("https://x/api/enrol", { headers: h });
+    expect(clientKey(req({ "x-vercel-forwarded-for": "1.1.1.1", "x-forwarded-for": "9.9.9.9" }))).toBe("1.1.1.1");
+    expect(clientKey(req({ "x-forwarded-for": "2.2.2.2, 3.3.3.3" }))).toBe("2.2.2.2");
+    expect(clientKey(req({}))).toBe("unknown");
+    liveEnv();
+    const { POST } = await import("@/app/api/enrol/route");
+    const send = (spoof: string) =>
+      POST(new Request("https://x/api/enrol", { method: "POST", headers: { "x-vercel-forwarded-for": "5.5.5.5", "x-forwarded-for": spoof }, body: JSON.stringify({ code: "WRONG-CODE-0000-0000" }) }));
+    expect((await send("6.6.6.1")).status).toBe(401);
+    expect((await send("6.6.6.2")).status).toBe(429); // rotating x-forwarded-for does not escape
+  });
+
+  it("G5: failures map is pruned and capped", async () => {
+    const { recordFailure, failureCount } = await import("@/lib/enrol-backoff");
+    const t0 = 1_000_000;
+    for (let i = 0; i < 1500; i++) recordFailure(`k${i}`, t0);
+    expect(failureCount()).toBeLessThanOrEqual(1000);
+    recordFailure("late", t0 + 60 * 60 * 1000); // an hour later: all old entries expired
+    expect(failureCount()).toBe(1);
+  });
+
+  it("G6: code must be a string", async () => {
+    liveEnv();
+    const { POST } = await import("@/app/api/enrol/route");
+    const res = await POST(new Request("https://x/api/enrol", { method: "POST", headers: { "x-forwarded-for": "10.2.0.1" }, body: JSON.stringify({ code: [CODE1] }) }));
+    expect(res.status).toBe(401);
+    expect(res.headers.get("set-cookie")).toBeNull();
   });
 });

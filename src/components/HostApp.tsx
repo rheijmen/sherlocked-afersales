@@ -86,6 +86,15 @@ type Config = {
 const CONFIG_KEY = "aftersales:config:v1";
 /** This tablet's SumUp Solo, chosen once per device (two tablets, two readers; Rik, 2026-12-09). */
 const READER_KEY = "aftersales:reader:v1";
+
+/** Remove cached guest-free but internal data (host names, catalogue, reader) when the API says 401. */
+function clearDeviceData() {
+  try {
+    for (const k of [CONFIG_KEY, READER_KEY, "aftersales:catalogue:v1"]) localStorage.removeItem(k);
+  } catch {
+    /* storage unavailable */
+  }
+}
 type ChosenReader = { id: string; name: string };
 type PairedReader = { id: string; name: string; status: string; model: string | null; live?: { online: boolean; batteryLevel: number | null } | null; usedBy?: string | null };
 function readStoredReader(): ChosenReader | null {
@@ -181,7 +190,10 @@ export default function HostApp() {
     // No connection and nothing stored: an error, never the demo names.
     fetch("/api/config", { cache: "no-store" })
       .then(async (r) => {
-        if (r.status === 401) return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "enrol" } as Config;
+        if (r.status === 401) {
+          clearDeviceData(); // revoked or never enrolled: no host list or catalogue left on the device
+          return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "enrol" } as Config;
+        }
         if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === "device_gate_misconfigured")
           return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "misconfigured" } as Config;
         return r.json();
@@ -1648,8 +1660,8 @@ function ReaderModal({
     return (
       <div className="modal" role="dialog" aria-label="Pinapparaat">
         <div className="panel codepanel">
-          <h2>{confirm.reader.name} is in gebruik</h2>
-          <p>{confirm.usedBy} gebruikt dit pinapparaat al.</p>
+          <h2>{confirm.reader.name} is misschien in gebruik</h2>
+          <p>{confirm.usedBy} heeft dit pinapparaat eerder gekozen. Kies je het toch, dan kunnen beide iPads ernaar sturen.</p>
           <div className="row">
             <button className="ghost" onClick={() => setConfirm(null)}>
               Terug
@@ -1691,7 +1703,7 @@ function ReaderModal({
                   <small>
                     {r.live ? (r.live.online ? "Online" : "Offline") : ""}
                     {r.live?.batteryLevel != null ? ` · ${r.live.batteryLevel}%` : ""}
-                    {r.usedBy ? ` · in gebruik: ${r.usedBy}` : ""}
+                    {r.usedBy ? ` · eerder gekozen door ${r.usedBy}` : ""}
                   </small>
                 </button>
               ))}
