@@ -84,7 +84,7 @@ Status 2026-12-07: closed. Quinbook cannot restrict vouchers; Rik accepts the ta
 - Answered 2026-12-08: api3.quinbook.com is Quinbook's dev host on the same database (booking portal skill, Quinbook reply 2026-08-29). Production is api.quinbook.com; scripts now default to it. All phase 0 writes went to the live database via api3.
 - Answered 2026-12-07: restricting vouchers to activities is not possible (API or backoffice); feature request logged without a date.
 - Is a voucher bought via a coupon item mailed to the buyer?
-- Can one voucher work across two companies (if Brain Fog is separate)?
+- Can one voucher work across two companies (if Sherlock's Brain Fog is separate)?
 - The new shop module (beta) and pricing.
 - The API-User has the "Items & Games" Add/Edit/Add movements permissions, yet the stock item and movement routes answer "internal API is forbidden for api users". Can these be opened to API users (create items and sizes, book stock movements)?
 
