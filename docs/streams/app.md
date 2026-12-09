@@ -323,3 +323,38 @@ Quinbook token requests from this sandbox are frozen (old secret); nothing below
 ## Host list: Rik's choice, 2026-12-09
 
 Rik: login list = recent room-layer shifts (21), not all active employees (42); the choice should become a setting in Sherlocked OS. Recorded in docs/DECISIONS.md. The app reads env `HOST_LIST` ("recent" | "today", default "recent") in `hostListMode()` (`src/lib/hosts.ts`); that function is the seam where the OS setting will be read once the os stream stores it (suggested: After Sales > Settings, "Wie mag inloggen": recente diensten / alleen rooster vandaag). Note: CLAUDE.md on main still says "all active employees", which is now outdated.
+
+## Plan: sale log in the OS database (2026-12-09, plan only, not built)
+
+Contract: docs/streams/os.md on stream/os ("Write contract", "Commission plan", "Answers to the app stream", commit d7209c7). OS schema read via the GitHub API (`src/lib/db/schema.ts` in SherlockedTeam/sherlocked-crm-portal): `aftersales_sales`, `aftersales_sale_lines`, `aftersales_reversals`; OS uses `postgres` (postgres.js, `prepare: false`) + Drizzle. Nothing built, no database writes; waiting for Rik.
+
+### Mapping app -> OS
+
+| App | OS | Agreed with the os stream |
+|---|---|---|
+| `Sale.id` (UUID before payment) | `sale_id` | idempotency key |
+| status `paying` | `pending`, `sold_at` = creation time | (a) overwrite `sold_at` with the payment time at `paid` |
+| `paid` | `paid`, `sold_at`, `payment_reference` (SumUp tx code) | |
+| `booked` | `booked`, `quinbook_order_id` | giveaway-only (EUR 0.00): `pending` -> `booked` directly, `payment_channel` "none", reference null (b) |
+| `failed` | `failed` | |
+| `needs_repair` | stays `paid` | OS warns on stuck `paid` |
+| host `l1nda-<id>` + name | `host_id`, `host_name` (snapshot) | test host: `host_id` "test-account", every line category `test` (d) |
+| location | `location_id` | |
+| line key | `line_id` | |
+| Quinbook iStockItem | `product_id` | players: "booking:<ref>", category `players` (c) |
+| name (+ size) | `product_name` | free amount: fixed "Vrij bedrag"; the note stays only on the Quinbook order (e) |
+| qty, price | `quantity`, `unit_price_paid_cents` | giveaway = 0 |
+| tax rate | `vat_rate_bps` | |
+| (new) | `category_id` | vouchers, players, clothing, shop, specials, free_amount, test; Tote bag one fixed category (Rik decides) |
+| refunds | `aftersales_reversals` | not written by the app for now (OS refund action + reconcile) |
+
+### To build (after Rik's OK)
+
+1. App: `host_name` snapshot on the sale, `category` on each quoted line.
+2. Writer `src/lib/order/os-log.ts`: parameterised SQL with `postgres`, `prepare: false`; insert ON CONFLICT DO NOTHING; status updates never move backwards and never touch `booked`.
+3. Durable in-flight state: table `aftersales_app_sessions` (sale_id pk -> aftersales_sales on delete cascade, state jsonb, updated_at), OS migration 0016, needs Rik's explicit OK (f). Store Quinbook coupon ids where possible, voucher codes only while in flight, clear state 7 days after booked/failed.
+4. Only then `ORDERS_ENABLED`.
+
+### Env and flag
+
+`DATABASE_URL` (same value as OS, Rik sets it), `OS_SALES_LOG_ENABLED` (off by default: no connection opened, in-memory log as now). Failure policy: pending insert fails -> sale does not start; later updates retried on the next poll and flagged; payment never blocked after the card was charged.
