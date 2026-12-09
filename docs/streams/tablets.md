@@ -146,10 +146,10 @@ Belangrijk: het icoon is een eigen app met eigen geheugen, los van Safari. Alles
 
 C. App instellen (in de app van het icoon)
 12. Open "Beurs Shop". Draai de iPad liggend.
-13. Vraagt de app om een koppelcode: typ de code van deze iPad. Je krijgt per iPad een eigen code; bewaar hem niet op de iPad. (De app-stream bouwt dit scherm; de precieze tekst op het scherm volgt.)
+13. Je ziet het scherm "Connect this iPad | Koppel deze iPad" met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
 14. Kies een naam om in te loggen. Voor de test: letter A, "Test Account".
 15. Tik links onder je naam op "Geen pinapparaat".
-16. Kies de Solo die bij deze iPad hoort. De naam op het scherm is dezelfde als op de sticker van de Solo.
+16. Kies de Solo die bij deze iPad hoort. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
 17. Controleer: links staat nu "Solo: <naam>".
 
 D. Testverkoop (simulatie)
@@ -296,7 +296,47 @@ Kan later:
 9. Moet een host een eigen pincode krijgen, of is je naam kiezen genoeg? Nu kan een host onder de naam van een collega verkopen (commissie).
 10. Zit het Vercel-team op Hobby of Pro? Alleen ter info; het advies heeft Pro niet nodig.
 
-Besloten door de orchestrator (2026-12-09): de toegangscontrole per iPad wordt gebouwd door de app-stream. Het webadres gaat niet naar live data voordat die controle aan staat.
+In Vercel zet jij zelf (geheim, nooit in de repo of in een chat):
+- `DEVICE_CODES`: per iPad een naam en een code, in de vorm `Beurs 1:<code>,Beurs 2:<code>`. Elke code minimaal 16 tekens, willekeurig. Gebruik alleen hoofdletters en cijfers, geen komma of dubbele punt (het toetsenbord van de iPad typt hoofdletters en de code moet exact kloppen).
+- `DEVICE_GATE_SECRET`: minimaal 32 willekeurige tekens. Hoef je nooit te typen of te onthouden.
+- De naam vóór de dubbele punt ("Beurs 1") is de naam die op de verkoop komt te staan; houd hem gelijk aan de sticker.
+- Een iPad kwijt of weg: verander de code van die iPad in `DEVICE_CODES`; hij is dan direct afgesloten.
+
+Besloten door de orchestrator (2026-12-09): de toegangscontrole per iPad is gebouwd door de app-stream (e59c69f) en door deze stream getest (sectie 7). Het webadres gaat niet naar live data voordat die controle aan staat.
+
+## 7. Review of the device gate (stream/app e59c69f), 2026-12-09
+
+Asked by the orchestrator: review and try to break the gate, demo/stub mode only. Method: read `src/proxy.ts`, `src/lib/device-gate.ts`, `src/app/api/enrol`, `src/app/api/device*`, `src/lib/device-binding.ts`; production build of stream/app at e59c69f run locally with `DATA_MODE=demo`, `DEVICE_GATE=on`, two made-up test codes and a made-up test secret; attacked with curl. `ORDERS_ENABLED` off, no SumUp, Quinbook or L1nda call. Nothing in the gate was changed. Build: "Proxy (Middleware)" present; tests 109/109.
+
+What held:
+
+| Attack | Tried | Result | Conclusion |
+|--------|-------|--------|------------|
+| Every route without a cookie | 15 routes, plus `/api`, an unknown route, OPTIONS, HEAD, PUT | 401 on all. `GET /api/enrol` 405 | Holds |
+| Path tricks | `/api//config`, `/api\config`, trailing slash, `%63onfig`, `/api/enrol/../config`, `%2f..%2f`, `;/../`, `/api/enrol/config`, `%00`, `.json`, `/_next/data/...` | 401, or 308 to `/api/config` which is then 401. `/API/config` 404 | Holds; the open path matches only exactly `/api/enrol` |
+| Header tricks | `x-middleware-subrequest` (three spellings), spoofed `x-aftersales-device` and `-reader`, `x-forwarded-host`, `x-rewrite-url`, `x-original-url`, `x-invoke-path`, `x-matched-path`, RSC headers | 401 on all | Holds. With a valid cookie for Beurs 1, a spoofed `x-aftersales-device: Beurs 2` is dropped: `/api/device` answers Beurs 1 |
+| Forged and tampered cookies | Garbage, empty parts, a self-made payload with no, short or wrong signature, a JWT-style "alg none" value, 6000 characters, a real cookie with the device name changed, signature with one character added or removed, padded body | 401 on all | Holds |
+| Leaks before enrolment | `/`, `/print`, `/manifest.webmanifest`, `/sw.js` and all of `.next/static` searched for host names, reader ids, the merchant code, guest emails, the test codes and secret, env variable names | Nothing found | Holds. The page shell is public but empty of data |
+| Cookie attributes | `Set-Cookie` after a correct code | `Path=/; Max-Age=34560000; HttpOnly; SameSite=strict`. No `Secure` on plain http localhost, by design | To confirm on https: one look at the header on the preview |
+
+Defects and weak points (for the app stream; none fixed here):
+
+| # | Severity | Finding | Evidence | Suggested fix |
+|---|----------|---------|----------|---------------|
+| G1 | High before any SumUp key or `ORDERS_ENABLED` is set on a deployment | The gate is on by default only when `DATA_MODE=live`. A deployment in demo mode has no gate, but `/api/readers` talks to the real SumUp account as soon as `SUMUP_API_KEY` or `SUMUP_MERCHANT_CODE` is set, and `/api/sales` uses the real SumUp provider when `ORDERS_ENABLED` is on, whatever the data mode | `gateConfig` in `device-gate.ts:34`; `usesSumUp()` in `readers.ts`; `runtime.ts` wires `sumupProvider` unconditionally. Read from the code, not run | Default the gate to on, and require `DEVICE_GATE=off` to open it (local dev, demo). At least: on whenever `VERCEL` is set or any of the SumUp, L1nda, Quinbook or orders variables is present |
+| G2 | Medium (setup) | The code field has `autoCapitalize="characters"`, so the iPad types capitals, but the comparison is case-sensitive: a code with lower-case letters is refused | `{"code":"testcode-ipad1-0000001"}` gives 401 for the code `TESTCODE-ipad1-0000001`; `HostApp.tsx` EnrolScreen | Compare case-insensitively, or document "capitals and digits only" and reject other codes at start-up |
+| G3 | Low on Vercel, real elsewhere | The backoff key is the first entry of `x-forwarded-for`. Locally it is fully spoofable: 10 wrong codes with 10 different header values, no 429. On Vercel the header is overwritten ("we currently overwrite the X-Forwarded-For header and do not forward external IPs"), so it holds there | Local run; vercel.com/docs/headers/request-headers | Use `x-vercel-forwarded-for` or `ipAddress()` from `@vercel/functions` when present; keep the long code as the real protection (16 random characters cannot be guessed at any rate that matters) |
+| G4 | Low | The backoff can lock out a real iPad: the Beurs shares one public IP, so wrong codes from anyone on that Wi-Fi (or one typo) block a correct code from the same address for up to 5 minutes. Requests without the header share the key "unknown" | Wrong code, then the correct code from the same key: 429 | Check the code first and let a correct code through even during backoff; a correct code is proof enough |
+| G5 | Low | The failures map never shrinks: one entry per client key | `enrol/route.ts:11` | Drop expired entries, or cap the size |
+| G6 | Low | `String(code)` accepts an array: `{"code":["<right code>"]}` enrols | 200 | Require `typeof code === "string"` |
+| G7 | Medium (expectation) | "Force" lets the second iPad take a Solo, but the first iPad stays bound to it: both then send payments to the same Solo, and only the picker shows "in use". The registry is in memory per server instance, so on Vercel the warning can be missing altogether | Beurs 2 forced demo-solo-1; `/api/device` for Beurs 1 still says demo-solo-1 | For two fixed sets, set `DEVICE_READERS` (fixed binding): then the picker cannot go wrong and no registry is needed. Recommend this for go-live |
+| G8 | Low | Cookies are not rotated or revocable one by one: the cookie from before a reader was chosen stays valid next to the new one, and a copied cookie works from any device until the code in `DEVICE_CODES` changes | Old cookie: 200, reader null | Accepted for this size; document that changing the iPad's code is the revoke button |
+| G9 | Low | A revoked or lost iPad still holds the last host list and catalogue in its own storage (`aftersales:config:v1`, `aftersales:catalogue:v1`). The enrol screen hides them, but the data is on the device | Code read | Clear those keys when the API answers 401 |
+| G10 | Info | With the gate on but codes or secret missing, every route answers 503 `device_gate_misconfigured`: this tells an outsider the gate is not set up | Code read | Fine as is |
+
+Not tested, and why: a sale with the reader taken from the cookie (`ORDERS_ENABLED` must stay off); the gate on the real hostname behind Vercel (not deployed); the cookie inside the Home Screen app (needs the iPad).
+
+Verdict: the gate itself holds against everything tried. G1 must be fixed or consciously handled before SumUp variables go onto any deployment that is reachable without SSO; G2 before Rik makes the codes; G7 is best closed with `DEVICE_READERS`.
 
 ## Created or changed
 
