@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { serverEnv } from "@/lib/env";
+import { DEVICE_HEADER, DEVICE_READER_HEADER, gateConfig } from "@/lib/device-gate";
+import { fixedReaders } from "@/lib/device-binding";
 import { saleService } from "@/lib/order/runtime";
 import { sanitizeLines } from "@/lib/order/lines";
 import type { SaleRequest } from "@/lib/order/types";
@@ -19,6 +21,15 @@ export async function POST(req: Request) {
   }
   if (!body?.clientSaleId || !body.hostId || !Array.isArray(body.lines)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   body = { ...body, lines: sanitizeLines(body.lines) };
+  // With the device gate on, the server decides the reader: the enrolled iPad's bound Solo (fixed
+  // binding or the one in its signed cookie). Whatever reader the browser sent is ignored.
+  if (gateConfig(process.env).enabled) {
+    const device = req.headers.get(DEVICE_HEADER);
+    const reader = (device && fixedReaders().get(device)) || req.headers.get(DEVICE_READER_HEADER) || undefined;
+    body = { ...body, readerId: reader, deviceName: device ?? undefined };
+  } else {
+    body = { ...body, deviceName: undefined };
+  }
   try {
     const result = await saleService.start(body);
     if (!result.ok) return NextResponse.json(result, { status: 422 });

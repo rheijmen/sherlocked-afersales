@@ -74,7 +74,7 @@ export const quinbookOrderBooker: OrderBooker = {
         paymentHandler: "onsite",
         silent: false, // Quinbook mails the confirmation with the voucher PDF
         internalInfo: [
-          `host-app sale=${input.saleId} host=${input.hostId} location=${input.location} sumup=${input.transactionCode ?? "none (EUR 0.00)"}`,
+          `host-app sale=${input.saleId} host=${input.hostId} location=${input.location}${input.device ? ` device=${input.device}` : ""} sumup=${input.transactionCode ?? "none (EUR 0.00)"}`,
           ...input.lines.filter((l) => l.kind === "giveaway").map((l) => `Giveaway ${l.qty}x ${l.name} (host ${input.hostId})`),
           ...input.lines.filter((l) => l.kind === "free").map((l) => `Vrij bedrag ${l.taxRate}% EUR ${(l.priceCents / 100).toFixed(2)}: ${l.note} (host ${input.hostId})`),
         ].join("\n"),

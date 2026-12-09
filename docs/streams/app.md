@@ -386,3 +386,30 @@ Update 2026-12-09: the OS migration is 0017 (os stream draft PR 32 in Sherlocked
 ## Room name: Sherlock's Brain Fog, 2026-12-09
 
 Rik: the room is "Sherlock's Brain Fog" (never "Brain Fog" or "Holmes' Brain Fog"). Renamed in ROOMS (order unchanged: The Architect, The Vault, The Alchemist, Sherlock's Brain Fog), the NL/EN voucher info, terms and FAQ, the demo guests, comments and tests. Nothing matches on the old literal: room prices sort by ROOMS index and Quinbook's own event name is already "Sherlock's Brain Fog" (iEvent 21097), as is the L1nda layer. iPad mini check (Playwright, 1133x744 and 744x1133): no button overflows; in portrait the room tile wraps to two lines. The prototype (docs/prototype/host-app.html) is the orchestrator's and still says "Brain Fog".
+
+## Device gate, tablet-to-Solo binding, tablets-report items (2026-12-09)
+
+Merged `stream/tablets` (817f3e1, no conflicts). Then:
+
+| Item | Done | How |
+|---|---|---|
+| Device gate | yes | `src/proxy.ts` checks every `/api/*` route except `/api/enrol`. No valid cookie: 401 `device_not_enrolled`. Gate on but misconfigured: 503. |
+| Enrol | yes | `POST /api/enrol {code}`. Constant-time compare against `DEVICE_CODES`. Wrong code: 500 ms delay, 401, per-IP backoff 2^n s (max 300 s, 429 while waiting). Right code: HMAC-SHA256 signed cookie `aftersales_device` (HttpOnly, Secure on https, SameSite=Strict, 400 days). The cookie holds device name, a code fingerprint and the reader, never the code. Changing or removing a code revokes its cookies. |
+| Enrol screen | yes | One field, bilingual, shown when the API answers 401. |
+| Device on the sale | yes | The proxy forwards `x-aftersales-device` (incoming copies are stripped). `Sale.deviceName`, and ` device=<name>` in the Quinbook internal info. |
+| Gate default | yes | On when `DATA_MODE=live`, off in demo. `DEVICE_GATE=on/off` overrides. |
+| Tablet bound to Solo on the server | yes | `POST /api/device/reader` stores the reader in the signed cookie. `/api/sales` ignores the reader in the body when the gate is on. Optional fixed binding: `DEVICE_READERS`. |
+| Warn when the Solo is in use by the other tablet | yes, best effort | In-memory registry (24 h) per server instance. 409 `reader_in_use` with a confirm screen. Not durable across Vercel instances; a durable check needs the OS database. |
+| Online/battery in the reader picker | yes | SumUp `GET /readers/{id}/status` (documented; battery needs Solo firmware 3.3.39.0+). |
+| Clearer refusal | yes | `reader_required`/`unknown_reader` reopen the reader picker with a plain message. |
+| Tap targets, safe-area, update on resume | yes | 44 px link buttons, `viewport-fit=cover` + `env(safe-area-inset-*)`, service-worker update on `visibilitychange` (max every 10 min). |
+
+Env names (Rik sets them himself in Vercel, never in the repo):
+- `DEVICE_CODES`: `Beurs 1:<code>,Beurs 2:<code>` (each code at least 16 characters)
+- `DEVICE_GATE_SECRET`: at least 32 random characters
+- optional `DEVICE_GATE`: `on` or `off`
+- optional `DEVICE_READERS`: `Beurs 1:<reader id>,Beurs 2:<reader id>`
+
+Tests: `tests/device-gate.test.ts` (401 on every API route without a cookie, wrong code and backoff, forged/tampered/expired/other-secret cookies, revocation, header stripping, reader binding). Checked locally with Playwright (demo data, gate forced on): 401 without cookie, wrong code message, enrol, then the login screen.
+
+Needs a real iPad: cookie survives in the Home Screen app, safe-area under the status bar, update on resume, Guided Access, the in-use warning with two tablets on the preview.

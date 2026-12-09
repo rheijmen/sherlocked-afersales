@@ -17,6 +17,8 @@ export const viewport: Viewport = {
   // A till: no accidental pinch-zoom.
   maximumScale: 1,
   userScalable: false,
+  // Draw under the translucent status bar; the CSS keeps content clear with safe-area insets.
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

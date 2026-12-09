@@ -30,7 +30,7 @@ function writeStored(s: Stored) {
 }
 
 /** Why the catalogue could not be loaded: Quinbook refused the login, Quinbook unreachable, or live misconfigured. */
-export type CatalogueErrorKind = "auth" | "stock" | "misconfigured" | "network";
+export type CatalogueErrorKind = "auth" | "stock" | "misconfigured" | "network" | "device";
 
 function dropStored() {
   try {
@@ -59,7 +59,7 @@ export function useCatalogue(serverMode: "demo" | "live" | null = null) {
       const res = await fetch("/api/catalogue", { cache: "no-store" });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string; stage?: string };
-        const kind: CatalogueErrorKind = body.error === "live_misconfigured" ? "misconfigured" : body.stage === "auth" ? "auth" : "stock";
+        const kind: CatalogueErrorKind = res.status === 401 ? "device" : body.error === "live_misconfigured" ? "misconfigured" : body.stage === "auth" ? "auth" : "stock";
         setState((s) => ({ ...s, loading: false, error: `HTTP ${res.status}`, errorKind: kind }));
         return;
       }
