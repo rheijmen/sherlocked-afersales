@@ -41,3 +41,4 @@
 - 2026-12-09: The room is called "Sherlock's Brain Fog" everywhere (app, voucher texts, docs), matching the Quinbook name.
 - 2026-12-09: The iPads reach the host app on the fixed hostname aftersalesshop.sherlocked.nl. It must not serve live data before the per-device gate is on; pointing it at production still needs Rik's OK.
 - 2026-12-09: Tablet names: "Aftersales Shop | Vault Architect" (first, now), "Aftersales Shop | Alchemist" (second), "Aftersales Shop | Brain Fog" (third, later). So three tablets in the end, not two.
+- 2026-12-09 (given in the voucher stream): voucher PDF is the white A4 variant; English only; the voucher confirmation is its own Quinbook mail template, the booking confirmation stays untouched; the six voucher items are not renamed, the mail keeps the fixed price/value table; single use confirmed, unused value expires.
