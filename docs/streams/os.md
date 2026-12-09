@@ -75,7 +75,7 @@ This goes into the same follow-up release (gap rows above plus this setting). St
 1. Fixed category for the Tote bag in the report: Clothing or Shop?
 2. Should giveaways show as a separate "Given away" count per host (recommended), or not at all?
 3. Payout period and refunds after payout (still open from 2026-12-08): calendar month, minus in the next month?
-4. OK for the follow-up release in OS (the three **gap** rows: test host filter, giveaways, Players and free amount columns, plus the "Wie mag inloggen" setting). With the app's in-flight table (answer f) the release needs **one additive migration (0016)**. Same route as on 2026-12-08: draft PR, merge, deploy via the workflow. No migration needed.
+4. OK for the follow-up release in OS (the three **gap** rows: test host filter, giveaways, Players and free amount columns, plus the "Wie mag inloggen" setting). With the app's in-flight table (answer f) the release needs **one additive migration (0016)**. Same route as on 2026-12-08: draft PR, merge, migration workflow (only if 0016 is in), deploy via the workflow.
 5. Is "Get paid agent" in OS where host payouts will go later?
 
 ## Live in OS (2026-12-08)
