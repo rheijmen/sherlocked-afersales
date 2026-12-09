@@ -16,6 +16,37 @@ Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 202
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
 | Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
 
+## Commission plan for the orchestrator (2026-12-09)
+
+Answer to the orchestrator's request of 2026-12-09 (relayed by the quinbook stream). Most of this is already live in OS since 2026-12-08 with Rik's OK (see "Live in OS"); the rows marked **gap** need a small follow-up release, which waits for Rik's OK.
+
+| Question | Answer | Evidence | Status |
+|---|---|---|---|
+| Where does the commission record come from? | The **app sale log**, written by the host app server straight into the OS database (`aftersales_sales`, `aftersales_sale_lines`, `aftersales_reversals`). Quinbook `internalInfo` (`host:<id>`) is only the audit trail to reconcile against: Quinbook cannot filter orders on `internalInfo`. Only sales with status `booked` (SumUp confirmed and Quinbook order + payment written) count. | Write contract in "Built in OS"; quinbook.md "Voucher wiring checklist" item 3 says the same | Live (tables and screens); the app does not write yet |
+| Host identity | `host_id` = L1nda id `l1nda-<id>`, `host_name` = L1nda name at the time of sale (snapshot). The Test Account must use category `test` or a `host_id` starting with `test-`, so it never shows in reports. | Orchestrator message 2026-12-09; `host_id`/`host_name` are free text in the schema | Fits as is; **gap**: the report does not yet hide a test host by `host_id`, only the `test` category |
+| Which roles see it | OS admins whose email is in `AFTERSALES_EMAILS`: Victor, Marcello, Rik, Ella (Rik, 2026-12-08). Not set = nobody. Pages, CSV route and the Settings action all check this on the server. Menu item under BEURS only for them. | Vercel env set 2026-12-08; `src/lib/aftersales-model.ts` in OS | Live |
+| What OS shows | Counts per host per category and sales incl. VAT, **no commission euros** (Rik, 2026-12-08: never pay data in OS). Payroll multiplies voucher units by the rule (EUR 10, in After Sales > Settings). | Decision 2026-12-08 | Live |
+| CSV "per host" columns | Period from; Period to; Host ID; Host; Vouchers (units); Clothing (units); Shop (units); Specials (units); Sales incl. VAT (EUR); Manual payments. Last row TOTAL. Dutch Excel format (semicolon, comma decimals). | `summaryTable(..., { includeCommission: false })` | Live |
+| CSV "all lines" columns | Date; Time (UTC); Type (sale / refund / cancellation); Host ID; Host; Location; Category; Product; Quantity; Paid incl. VAT (EUR); Payment channel; Payment reference (SumUp code); Quinbook order; Sale ID; Flags (manual_payment). | `detailTable(..., { includeCommission: false })` | Live |
+| No commission on giveaways and free amounts | The voucher rule is per voucher unit, so a EUR 0.00 voucher line would still count as a voucher. Tote bag giveaways are merch (0 anyway) but would inflate Shop/Clothing units. | Decision 2026-12-09 (Tote bag giveaway EUR 0.00) | **Gap**: count lines with price 0 in a separate "Given away" column and give them no commission; the app logs a giveaway as a normal line with `unit_price_paid_cents = 0` |
+| New categories in the app | The rail now has **Players** (extra players on a booking) and a **free amount** ("Vrij bedrag" with note) next to Vouchers, Clothing, Shop. OS knows only vouchers, clothing, shop, specials, test: other categories are counted in the sales total but get no column. | Decisions 2026-12-09 (rail) | **Gap**: add `players` and `free_amount` columns, both without commission |
+
+### What the os stream needs from the app stream
+
+1. Write the log exactly as in "Write contract for the host app": insert `pending` before payment, `paid` on SumUp success, `booked` after the Quinbook payment, reversals as new rows only. Idempotent on `sale_id` / `reversal_id`; never run migrations.
+2. `host_id` = `l1nda-<id>`, `host_name` = L1nda name; the Test Account as `test-...` and its lines in category `test`.
+3. One line per Quinbook sku with `category_id` from this fixed list: `vouchers`, `players`, `clothing`, `shop`, `specials`, `free_amount`, `test`. The Tote bag (in two Quinbook categories) always logs as one fixed category, so counts do not split.
+4. Giveaways as a line with `unit_price_paid_cents = 0`; free amount as one line in `free_amount` with the note in `product_name`.
+5. The same `DATABASE_URL` as OS (Vercel env of the app project; Rik sets it, or the orchestrator with Rik's OK). The app needs insert/update rights only on the four `aftersales_*` tables if a separate database user is wanted.
+
+### What Rik must decide
+
+1. Fixed category for the Tote bag in the report: Clothing or Shop?
+2. Should giveaways show as a separate "Given away" count per host (recommended), or not at all?
+3. Payout period and refunds after payout (still open from 2026-12-08): calendar month, minus in the next month?
+4. OK for the follow-up release in OS (the three **gap** rows: test host filter, giveaways, Players and free amount columns). Same route as on 2026-12-08: draft PR, merge, deploy via the workflow. No migration needed.
+5. Is "Get paid agent" in OS where host payouts will go later?
+
 ## Live in OS (2026-12-08)
 
 With Rik's OK: PR SherlockedTeam/sherlocked-crm-portal#28 squash-merged to `main` (b1bbfed); workflow "Database migratie (handmatig)" run 48125511418 succeeded (migration 0015 plus starting rules); workflow "Vercel Deploy (handmatig)" run 48125784866 succeeded. `AFTERSALES_EMAILS` is set in Vercel (production + preview). Not checked from here: the live page (crm.sherlocked.nl is blocked for this session) and whether Victor, Marcello and Ella are OS admins.
