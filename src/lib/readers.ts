@@ -70,3 +70,27 @@ export async function isPairedReader(id: unknown): Promise<boolean> {
   if (typeof id !== "string" || !id) return false;
   return (await pairedReaders()).some((r) => r.id === id);
 }
+
+export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null };
+
+/**
+ * Last known status of a reader: GET /v0.1/merchants/{code}/readers/{id}/status (SumUp "Get a Reader
+ * Status", read-only; data.status ONLINE/OFFLINE, data.battery_level 0-100; Solo firmware >= 3.3.39.0).
+ * Null when unknown (demo readers, older firmware, SumUp error): the picker then shows nothing.
+ */
+export async function readerStatus(readerId: string): Promise<ReaderLiveStatus | null> {
+  if (!usesSumUp()) return null;
+  try {
+    const res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers/${encodeURIComponent(readerId)}/status`, {
+      headers: headers(),
+      cache: "no-store",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number } }).data;
+    if (!d?.status) return null;
+    return { online: d.status === "ONLINE", batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null };
+  } catch {
+    return null;
+  }
+}

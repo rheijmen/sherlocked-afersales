@@ -78,6 +78,8 @@ type Config = {
   defaultLocation: LocationId;
   dataMode: "demo" | "live";
   misconfigured?: boolean;
+  /** Device gate: this iPad is not enrolled (401) or the gate is misconfigured (503). */
+  gate?: "enrol" | "misconfigured";
   ordersEnabled: boolean;
   scanEnabled?: boolean;
 };
@@ -85,7 +87,7 @@ const CONFIG_KEY = "aftersales:config:v1";
 /** This tablet's SumUp Solo, chosen once per device (two tablets, two readers; Rik, 2026-12-09). */
 const READER_KEY = "aftersales:reader:v1";
 type ChosenReader = { id: string; name: string };
-type PairedReader = { id: string; name: string; status: string; model: string | null };
+type PairedReader = { id: string; name: string; status: string; model: string | null; live?: { online: boolean; batteryLevel: number | null } | null; usedBy?: string | null };
 function readStoredReader(): ChosenReader | null {
   try {
     const r = JSON.parse(localStorage.getItem(READER_KEY) ?? "null");
@@ -134,8 +136,26 @@ export default function HostApp() {
   const [quoteProblems, setQuoteProblems] = useState<{ quote: Quote } | null>(null);
   const [checking, setChecking] = useState(false);
   const [reader, setReader] = useState<ChosenReader | null>(null);
+  const [deviceName, setDeviceName] = useState<string | null>(null);
   const [readerModal, setReaderModal] = useState<null | "show" | "required">(null);
   useEffect(() => setReader(readStoredReader()), []);
+  // Device gate on: the server's binding for this iPad is the truth; the local copy only holds the name.
+  useEffect(() => {
+    if (!config || config.gate) return;
+    fetch("/api/device", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(async (d: { gate: boolean; device: string | null; readerId: string | null } | null) => {
+        if (!d?.gate) return;
+        setDeviceName(d.device);
+        if (!d.readerId) return setReader(null);
+        const local = readStoredReader();
+        if (local?.id === d.readerId) return setReader(local);
+        const list = (await (await fetch("/api/readers", { cache: "no-store" })).json().catch(() => ({ readers: [] }))) as { readers: PairedReader[] };
+        const r = list.readers.find((x) => x.id === d.readerId);
+        setReader({ id: d.readerId, name: r?.name ?? d.readerId });
+      })
+      .catch(() => {});
+  }, [config]);
   const [giveawayAsk, setGiveawayAsk] = useState<{ product: Product; variant: Variant } | null>(null);
   const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -160,10 +180,15 @@ export default function HostApp() {
     // Keep the last good config on the device, so an offline start still has the host list.
     // No connection and nothing stored: an error, never the demo names.
     fetch("/api/config", { cache: "no-store" })
-      .then((r) => r.json())
+      .then(async (r) => {
+        if (r.status === 401) return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "enrol" } as Config;
+        if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === "device_gate_misconfigured")
+          return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "misconfigured" } as Config;
+        return r.json();
+      })
       .then((c: Config) => {
         setConfig(c);
-        if (!c.hostsError)
+        if (!c.hostsError && !c.gate)
           try {
             localStorage.setItem(CONFIG_KEY, JSON.stringify(c));
           } catch {
@@ -381,9 +406,14 @@ export default function HostApp() {
       const res = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        flash("Afrekenen lukt niet. Probeer opnieuw.");
         setStep(null);
         setView("cart");
+        if (data?.error === "reader_required" || data?.error === "unknown_reader") {
+          setReaderModal("required");
+          return flash("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.");
+        }
+        if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
+        flash("Afrekenen lukt niet. Probeer opnieuw.");
         return;
       }
       saleRef.current = { id: data.sale.id, clientSaleId };
@@ -455,6 +485,17 @@ export default function HostApp() {
         <div>
           <h1 className="bad">Quinbook niet gekoppeld</h1>
           <p>Live staat aan, maar de Quinbook-sleutels ontbreken op de server. Verkopen kan nu niet.</p>
+        </div>
+      </div>
+    );
+  // Not enrolled (first start, or the iPad's code was changed or removed): the code screen.
+  if (config?.gate === "enrol" || catErrorKind === "device") return <EnrolScreen />;
+  if (config?.gate === "misconfigured")
+    return (
+      <div className="center">
+        <div>
+          <h1 className="bad">Not set up | Niet ingesteld</h1>
+          <p>Device codes are missing on the server. | De koppelcodes ontbreken op de server.</p>
         </div>
       </div>
     );
@@ -633,6 +674,7 @@ export default function HostApp() {
               Uitloggen <LogoutIcon />
             </button>
             <button className={`readerbtn ${reader ? "" : "none"}`} onClick={() => setReaderModal("show")}>
+              {deviceName ? `${deviceName} · ` : ""}
               {reader ? `Solo: ${reader.name}` : "Geen pinapparaat"}
             </button>
           </div>
@@ -1579,7 +1621,8 @@ function ReaderModal({
 }) {
   const [picking, setPicking] = useState(!current);
   const [readers, setReaders] = useState<PairedReader[] | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ reader: PairedReader; usedBy: string } | null>(null);
   useEffect(() => {
     if (!picking) return;
     fetch("/api/readers", { cache: "no-store" })
@@ -1587,8 +1630,37 @@ function ReaderModal({
         if (!r.ok) throw new Error(String(r.status));
         setReaders(((await r.json()) as { readers: PairedReader[] }).readers);
       })
-      .catch(() => setError(true));
+      .catch(() => setError("Pinapparaten konden niet geladen worden."));
   }, [picking]);
+
+  // Bind on the server (device gate); 409 when the other iPad uses this Solo, unless confirmed.
+  async function choose(r: PairedReader, force = false) {
+    setError(null);
+    const res = await fetch("/api/device/reader", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ readerId: r.id, force }) }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (res?.status === 409 && data.error === "reader_in_use") return setConfirm({ reader: r, usedBy: data.usedBy });
+    if (res?.status === 409 && data.error === "reader_fixed") return setError("Dit iPad is vast gekoppeld aan een ander pinapparaat.");
+    if (!res?.ok) return setError("Kiezen lukt niet. Probeer opnieuw.");
+    onChoose({ id: r.id, name: r.name });
+  }
+
+  if (confirm)
+    return (
+      <div className="modal" role="dialog" aria-label="Pinapparaat">
+        <div className="panel codepanel">
+          <h2>{confirm.reader.name} is in gebruik</h2>
+          <p>{confirm.usedBy} gebruikt dit pinapparaat al.</p>
+          <div className="row">
+            <button className="ghost" onClick={() => setConfirm(null)}>
+              Terug
+            </button>
+            <button className="go" onClick={() => choose(confirm.reader, true)}>
+              Toch kiezen
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   return (
     <div className="modal" role="dialog" aria-label="Pinapparaat">
       <div className="panel codepanel">
@@ -1609,13 +1681,18 @@ function ReaderModal({
           </>
         ) : (
           <>
-            {error && <p className="bad">Pinapparaten konden niet geladen worden.</p>}
+            {error && <p className="bad">{error}</p>}
             {!error && readers === null && <p>Laden…</p>}
             {readers && !readers.length && <p className="bad">Geen gekoppeld pinapparaat gevonden.</p>}
             <div className="choice2">
               {readers?.map((r) => (
-                <button key={r.id} className={current?.id === r.id ? "go" : "ghost"} onClick={() => onChoose({ id: r.id, name: r.name })}>
-                  {r.name}
+                <button key={r.id} className={`readerpick ${current?.id === r.id ? "go" : "ghost"}`} onClick={() => choose(r)}>
+                  <span>{r.name}</span>
+                  <small>
+                    {r.live ? (r.live.online ? "Online" : "Offline") : ""}
+                    {r.live?.batteryLevel != null ? ` · ${r.live.batteryLevel}%` : ""}
+                    {r.usedBy ? ` · in gebruik: ${r.usedBy}` : ""}
+                  </small>
                 </button>
               ))}
             </div>
@@ -1625,6 +1702,41 @@ function ReaderModal({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+// First start on a new iPad (device gate): one field for this iPad's code. Short, bilingual.
+function EnrolScreen() {
+  const [code, setCode] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    setBusy(true);
+    setMsg(null);
+    const res = await fetch("/api/enrol", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code.trim() }) }).catch(() => null);
+    setBusy(false);
+    if (res?.ok) return window.location.reload();
+    setMsg(res?.status === 429 ? "Wait a moment | Even wachten" : res?.status === 401 ? "Wrong code | Onjuiste code" : "No connection | Geen verbinding");
+  }
+  return (
+    <div className="login">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="loginlogo small" src="/logo.svg" alt="Sherlocked" />
+      <h1>Connect this iPad | Koppel deze iPad</h1>
+      <form
+        className="enrol"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (code.trim()) void submit();
+        }}
+      >
+        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-label="Code" />
+        <button className="go" disabled={!code.trim() || busy}>
+          Connect | Koppelen
+        </button>
+      </form>
+      {msg && <p className="bad">{msg}</p>}
     </div>
   );
 }

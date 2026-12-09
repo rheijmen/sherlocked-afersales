@@ -209,3 +209,15 @@ input.codedisplay::placeholder{color:var(--line)}
 .readerbtn{display:flex;align-items:center;min-height:44px;margin-top:0;font-size:13px}
 .modal .linkbtn{display:inline-flex;align-items:center;min-height:44px;padding:0 12px}
 .ibtn{position:relative}.ibtn::after{content:"";position:absolute;inset:-8px}
+/* Device gate enrol screen, reader picker status (2026-12-09) */
+.enrol{display:flex;gap:10px;justify-content:center;margin:22px auto 0;max-width:520px;flex-wrap:wrap}
+.enrol input{flex:1;min-width:240px;min-height:56px;font-size:22px;letter-spacing:.08em;text-align:center;border-radius:12px}
+.enrol button{min-height:56px;padding:0 22px}
+.readerpick{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}.readerpick small{font-size:13px;opacity:.8;font-weight:500}
+/* Remaining tap targets from the tablets report: links in the login footer and the guest list */
+.login .linkbtn,.main .linkbtn{display:inline-flex;align-items:center;min-height:44px;padding:0 10px}
+/* Safe areas: the installed app draws under the translucent status bar */
+.rail{padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(16px,env(safe-area-inset-bottom));padding-left:max(12px,env(safe-area-inset-left))}
+.main{padding-top:max(24px,env(safe-area-inset-top));padding-right:max(16px,env(safe-area-inset-right));padding-bottom:max(32px,env(safe-area-inset-bottom))}
+.login,.center{padding-top:max(24px,env(safe-area-inset-top))}
+.ptab th:last-child,.ptab td:last-child{padding-right:20px}

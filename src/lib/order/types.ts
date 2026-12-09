@@ -14,6 +14,8 @@ export type SaleRequest = {
   clientSaleId: string;
   /** The tablet's own SumUp Solo (chosen once per device). Required when there is something to pay. */
   readerId?: string;
+  /** Enrolled iPad that started the sale ("Beurs 1"); set by the server from the device gate. */
+  deviceName?: string;
 };
 
 export type SaleStatus =
@@ -38,6 +40,8 @@ export type Sale = {
   recipientEmail: string | null;
   status: SaleStatus;
   attempt: number;
+  /** Enrolled iPad that made the sale (device gate), or null when the gate is off. */
+  deviceName?: string | null;
   /** SumUp reader this sale is paid on (the tablet's reader); null for a EUR 0.00 sale. */
   readerId: string | null;
   checkoutId: string | null;
@@ -64,6 +68,8 @@ export type IssuedVoucher = { code: string; creditCents: number; validUntil: str
 export type BookOrderInput = {
   saleId: string;
   hostId: string;
+  /** Enrolled iPad ("Beurs 1"), shown in the Quinbook order's internal info. */
+  device?: string | null;
   location: LocationId;
   lines: QuotedLine[];
   recipientEmail: string | null;

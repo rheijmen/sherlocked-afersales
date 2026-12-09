@@ -110,7 +110,7 @@ export const DEMO_GUESTS: DemoGuest[] = [
   { name: "Tom Willems", email: "t.willems@example.com", room: "The Architect", startOffsetMin: -60, when: "done", players: 3, skuName: "Weekdays" },
   { name: "Sanne Vermeulen", email: "sanne.vermeulen@example.com", room: "The Vault", startOffsetMin: -75, when: "done", players: 4, skuName: "Weekdays" },
   { name: "Julia Schneider", email: "julia.schneider@example.com", room: "The Alchemist", startOffsetMin: -90, when: "done", players: 5, skuName: "Weekends" },
-  { name: "Mark de Boer", email: "markdeboer@example.com", room: "Brain Fog", startOffsetMin: -45, when: "done", players: 4, skuName: "Weekdays" },
+  { name: "Mark de Boer", email: "markdeboer@example.com", room: "Sherlock's Brain Fog", startOffsetMin: -45, when: "done", players: 4, skuName: "Weekdays" },
   { name: "Lucas Martin", email: "lucas.martin@example.com", room: "The Architect", startOffsetMin: 45, when: "next", players: 2, skuName: "Weekdays" },
   { name: "Priya Nair", email: "priya.nair@example.com", room: "The Vault", startOffsetMin: 30, when: "next", players: 6, skuName: "Weekdays" },
   { name: "Emma Laurent", email: "emma.laurent@example.com", room: "The Alchemist", startOffsetMin: 15, when: "next", players: 4, skuName: "Weekdays" },

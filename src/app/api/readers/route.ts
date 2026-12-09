@@ -1,13 +1,22 @@
 import { NextResponse } from "next/server";
-import { pairedReaders, ReadersError } from "@/lib/readers";
+import { DEVICE_HEADER } from "@/lib/device-gate";
+import { usedByMap } from "@/lib/device-binding";
+import { pairedReaders, readerStatus, ReadersError } from "@/lib/readers";
 
 export const dynamic = "force-dynamic";
 
-// GET /api/readers: the paired SumUp Solo readers (id, name, status, model), for the tablet's
-// one-time reader choice. Read-only.
-export async function GET() {
+// GET /api/readers: the paired SumUp Solo readers for this iPad's reader choice. Read-only.
+// Per reader: id, name, status, model, live status (online, battery) when SumUp gives it, and
+// usedBy when another enrolled iPad already uses it.
+export async function GET(req: Request) {
   try {
-    return NextResponse.json({ readers: await pairedReaders() }, { headers: { "Cache-Control": "no-store" } });
+    const readers = await pairedReaders();
+    const statuses = await Promise.all(readers.map((r) => readerStatus(r.id)));
+    const usedBy = usedByMap(req.headers.get(DEVICE_HEADER) ?? "", readers.map((r) => r.id));
+    return NextResponse.json(
+      { readers: readers.map((r, i) => ({ ...r, live: statuses[i], usedBy: usedBy[r.id] ?? null })) },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (e) {
     const kind = e instanceof ReadersError ? e.kind : "unreachable";
     console.error("readers failed", { kind, message: e instanceof Error ? e.message : String(e) });

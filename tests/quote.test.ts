@@ -61,7 +61,7 @@ describe("weekendFromSkuName", () => {
 
 describe("quoteCart: players", () => {
   const vault4 = { ref: "b1", room: "The Vault", start: "", when: "done" as const, shortName: "S V.", maskedEmail: "x", players: 4, weekend: false };
-  const fog = { ...vault4, ref: "b2", room: "Brain Fog" };
+  const fog = { ...vault4, ref: "b2", room: "Sherlock's Brain Fog" };
   const line = (add: number, priceCents: number, bookingRef = "b1") => ({ type: "players" as const, bookingRef, add, priceCents });
 
   it("charges the room price difference (Vault 4 -> 6 weekday: 219 - 199)", () => {
