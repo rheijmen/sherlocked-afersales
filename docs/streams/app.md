@@ -195,3 +195,22 @@ Rik: "refrain from too much (small) text in the interface. Keep it simple, clear
 | Errors and failure messages unchanged | |
 
 Verified: typecheck clean, 50/50 tests, local production build, Playwright screenshots of Vouchers, info modal, sizes, sold-out modal, Payment modal and Players. Note: the location ("Beurs") no longer shows in the rail; it still shows on the login screen.
+
+## Correction: Payment block and "Vrij bedrag" in the cart, 2026-12-09
+
+Rik: "Payment" is not the free-amount entry. The "Payment" header plus the cart summary are one tappable block (`.paybox`) that opens the cart / checkout. "Vrij bedrag" is a button top right in the cart screen, with an empty and a filled cart. Error texts now say "Vrij bedrag in de winkelwagen". Verified with a local build and a Playwright screenshot (block opens the cart; the button opens the free-amount modal).
+
+### Free amount: what the order code assumes vs what is proven
+
+How the line is built today (`src/lib/quinbook/orders.ts`, behind ORDERS_ENABLED, never run live): per free line `POST /v2/order/cart/items {iSku: <"Vrij bedrag 9%|21%">, quantity: 1, manualAdjustment: <amount EUR>, manualAdjustmentNotice: <note>}`, then checkout with the note also in `internalInfo`, then `payments` for the SumUp total. The sku is found by exact item name in `/v1/stock/en`.
+
+Proven (quinbook stream, 2026-12-08, cart calculate only, on TEST voucher iSku 238525): manualAdjustment sets the absolute line price (X=0.85 gave 0.85; X=-0.15 gave -0.15), VAT 9% computed on it.
+
+Not proven, assumed by the code:
+1. Same behaviour on a normal (non-voucher) item.
+2. An amount far above the item's base price (e.g. EUR 150 on a EUR 1 item).
+3. The adjusted price surviving checkout into the order and the payment total (only calculate was seen).
+4. 21% VAT on the 21% item (only 9% was observed; depends on the item's tax group).
+5. Two free lines with the same iSku in one cart staying two lines (Quinbook may merge them into quantity 2 and lose one adjustment). Real risk: the cart allows several free lines.
+6. manualAdjustmentNotice accepting a note up to 200 characters.
+7. The items need stock tracking off (or ample stock) so they never block a sale.

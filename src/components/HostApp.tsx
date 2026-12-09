@@ -454,6 +454,7 @@ export default function HostApp() {
         problems={quoteProblems?.quote ?? null}
         onApply={applyQuote}
         onCheckout={checkout}
+        onFree={() => setFreeOpen(true)}
         checking={checking}
         goVouchers={() => setView("vouchers")}
       />
@@ -511,13 +512,9 @@ export default function HostApp() {
               {c.name}
             </button>
           ))}
-          <div className="railend">
-          <button className="nav" onClick={() => setFreeOpen(true)}>
-            <EuroIcon />
-            Payment
-          </button>
+          {/* "Payment" header + cart summary are one block that opens the cart / checkout (Rik, 2026-12-09). */}
           <button
-            className={`cartbtn ${cartCount ? "has" : ""}`}
+            className={`paybox ${cartCount ? "has" : ""} ${view === "cart" && !step ? "on" : ""}`}
             onClick={() => {
               setView("cart");
               setProd(null);
@@ -525,12 +522,17 @@ export default function HostApp() {
               setTerms(null);
             }}
           >
-            <small>
-              <CartIcon /> Winkelwagen
-            </small>
-            <b>{cartCount ? `${cartCount} × · ${eur(cartTotal)}` : "Leeg"}</b>
+            <span className="payh">
+              <EuroIcon />
+              Payment
+            </span>
+            <span className="cartbtn">
+              <small>
+                <CartIcon /> Winkelwagen
+              </small>
+              <b>{cartCount ? `${cartCount} × · ${eur(cartTotal)}` : "Leeg"}</b>
+            </span>
           </button>
-          </div>
         </nav>
         <main className="main">{body}</main>
       </div>
@@ -951,7 +953,7 @@ function problemText(p: QuoteProblem): string {
     case "players_no_payment":
       return "geen bijbetaling: bevestig de wijziging in Players, niet via de winkelwagen";
     case "players_below_card_minimum":
-      return `${eur(p.priceCents)} is te laag voor de pin: gebruik Payment of reken bij de balie af`;
+      return `${eur(p.priceCents)} is te laag voor de pin: gebruik Vrij bedrag in de winkelwagen of reken bij de balie af`;
     case "players_unavailable":
       return p.message ? `prijs niet beschikbaar (${p.message})` : "prijs niet beschikbaar";
     case "free_invalid":
@@ -971,6 +973,7 @@ function CartView(props: {
   onCheckout: () => void;
   checking: boolean;
   goVouchers: () => void;
+  onFree: () => void;
 }) {
   const { cart, setCart, problems } = props;
   if (!cart.length)
@@ -978,6 +981,9 @@ function CartView(props: {
       <>
         <div className="top">
           <h1>Winkelwagen</h1>
+          <button className="ghost" onClick={props.onFree}>
+            Vrij bedrag
+          </button>
         </div>
         <div className="panel">
           <p>Nog niets gekozen.</p>
@@ -992,9 +998,14 @@ function CartView(props: {
     <>
       <div className="top">
         <h1>Winkelwagen</h1>
-        <button className="rm" onClick={() => setCart([])}>
-          Alles leegmaken
-        </button>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <button className="ghost" onClick={props.onFree}>
+            Vrij bedrag
+          </button>
+          <button className="rm" onClick={() => setCart([])}>
+            Alles leegmaken
+          </button>
+        </div>
       </div>
       {problems && (
         <div className="panel warn" role="alert" style={{ marginBottom: 16 }}>
@@ -1709,7 +1720,7 @@ function PlayersView({
             {commitError && <p className="note bad">{commitError}</p>}
           </>
         ) : q.ok && q.diffCents < 100 ? (
-          <p className="note bad">Bedrag te laag voor de pin ({eur(q.diffCents)}). Gebruik Payment of reken bij de balie af.</p>
+          <p className="note bad">Bedrag te laag voor de pin ({eur(q.diffCents)}). Gebruik Vrij bedrag in de winkelwagen of reken bij de balie af.</p>
         ) : q.ok ? (
           <div className="tot">
             <div>
@@ -1743,7 +1754,7 @@ function PlayersView({
             {q.reason === "over_max"
               ? "Maximaal aantal spelers voor deze kamer bereikt."
               : q.reason === "multi_item"
-                ? "Deze boeking heeft meerdere kamers. Laat dit via de balie of Payment lopen."
+                ? "Deze boeking heeft meerdere kamers. Laat dit via de balie of Vrij bedrag in de winkelwagen lopen."
                 : q.reason === "unavailable"
                   ? `Prijs niet beschikbaar${q.message ? `: ${q.message}` : ""}.`
                   : `${booking.room} heeft geen prijs per speler in Quinbook.`}
