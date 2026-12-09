@@ -451,3 +451,18 @@ Rik's answers in this session (2026-12-09), for the orchestrator to record in do
 ### Still to verify once the API user works
 - The six new items appear in `GET /v1/stock/en` with category 5539, value/price as above, validity 36 months.
 - One EUR 1 end-to-end test (SumUp Solo -> Quinbook order -> voucher mail with the credit visible), then refund and cancel.
+
+### Voucher items check (2026-12-09 ~21:45 UTC, after Rik rotated the secret; api.quinbook.com)
+
+`GET /v1/stock/en`: 200, x-request-id `18cc97aaa10542938a34ca0e53dcdee3`, 176 items. Login with the new secret works from this sandbox.
+
+| sku | Name | Type | Value | Price | Validity (`digitalExpire`) | End of year | Tax group | Offline | Online | Category |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 238828 | Beurs voucher 100 | DIGITAL/COUPON | 100 | 85.00 | 36 | off | 13136 | yes | no | 5539 |
+| 238831 | Beurs voucher 125 | DIGITAL/COUPON | 125 | 106.25 | 36 | off | 13136 | yes | no | 5539 |
+| 238834 | Beurs voucher 150 | DIGITAL/COUPON | 150 | 127.50 | 36 | off | 13136 | yes | no | 5539 |
+| 238837 | Beurs voucher 200 | DIGITAL/COUPON | 200 | 170.00 | 36 | off | 13136 | yes | no | 5539 |
+| 238840 | Beurs voucher 225 | DIGITAL/COUPON | 225 | 191.25 | 36 | off | 13136 | yes | no | 5539 |
+| 238843 | Beurs voucher 250 | DIGITAL/COUPON | 250 | 212.50 | 36 | off | 13136 | yes | no | 5539 |
+
+Conclusion: all six match Rik's decisions (2026-12-08 amounts, 2026-12-09 validity/visibility). `digitalExpire` is documented as "days", but the "€100 Voucher" (60 months in the backend) reads 60 and TEST-VOUCHER (36 months) reads 36, so the value is in **months**. Checklist items 1-3 and 7 are done; still open: voucher PDF shows the credit (4), mail text (5), EUR 1 end-to-end test, delete TEST-VOUCHER.
