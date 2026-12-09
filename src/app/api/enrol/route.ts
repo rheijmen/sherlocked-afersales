@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { backoffLeft, clearFailures, clientKey, recordFailure } from "@/lib/enrol-backoff";
-import { codeFingerprint, cookieOptions, DEVICE_COOKIE, gateConfig, matchCode, signDevice } from "@/lib/device-gate";
+import { codeFingerprint, cookieOptions, DEVICE_COOKIE, gateConfig, logGateProblems, matchCode, signDevice } from "@/lib/device-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function POST(req: Request) {
   const cfg = gateConfig(process.env);
   if (!cfg.enabled) return NextResponse.json({ ok: true, device: null, gate: "off" });
-  if (cfg.misconfigured) return NextResponse.json({ error: "device_gate_misconfigured" }, { status: 503 });
+  if (cfg.misconfigured) {
+    logGateProblems(cfg.problems);
+    return NextResponse.json({ error: "device_gate_misconfigured" }, { status: 503 });
+  }
 
   let code = "";
   try {

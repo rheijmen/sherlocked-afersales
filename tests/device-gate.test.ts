@@ -211,3 +211,48 @@ describe("gate review fixes (tablets stream, 2026-12-09)", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 });
+
+describe("start-up check of device names and codes", () => {
+  const base = { DEVICE_GATE_SECRET: "s".repeat(40) };
+  const A = "AAAA-BBBB-CCCC-DDDD";
+  const B = "EEEE-FFFF-GGGG-HHHH";
+  it("accepts the real tablet names", async () => {
+    const { deviceConfigProblems } = await import("@/lib/device-gate");
+    expect(
+      deviceConfigProblems({
+        ...base,
+        DEVICE_CODES: `Aftersales Shop | Vault Architect:${A}, Aftersales Shop | Alchemist:${B}`,
+        DEVICE_READERS: "Aftersales Shop | Vault Architect:rdr_1",
+      }),
+    ).toEqual([]);
+  });
+  it("rejects ',' and ':' in names, short or reused codes, unknown reader devices, without printing codes", async () => {
+    const { deviceConfigProblems, gateConfig } = await import("@/lib/device-gate");
+    const cases: [Record<string, string>, RegExp][] = [
+      [{ DEVICE_CODES: `Shop, Alchemist:${A}` }, /entry 1 has no ":" \(a device name may not contain ","\)/],
+      [{ DEVICE_CODES: `Shop: Alchemist:${A}` }, /second ":" \(a device name may not contain ":"\)/],
+      [{ DEVICE_CODES: `X:short` }, /shorter than 16/],
+      [{ DEVICE_CODES: `X:${A},Y:${A.toLowerCase()}` }, /reuses another device's code/],
+      [{ DEVICE_CODES: `X:${A},X:${B}` }, /appears twice/],
+      [{ DEVICE_CODES: `X:${A},` }, /empty/],
+      [{ DEVICE_CODES: `X:${A}`, DEVICE_READERS: "Y:rdr_1" }, /not a device in DEVICE_CODES/],
+      [{ DEVICE_CODES: `X:${A}`, DEVICE_READERS: "X, Y:rdr_1" }, /DEVICE_READERS entry 1 has no ":"/],
+    ];
+    for (const [env, re] of cases) {
+      const problems = deviceConfigProblems({ ...base, ...env });
+      expect(problems.join(" | ")).toMatch(re);
+      expect(problems.join(" ")).not.toContain(A);
+      expect(gateConfig({ ...base, ...env }).misconfigured).toBe(true);
+    }
+  });
+  it("closes the gate with 503 on a bad name", async () => {
+    liveEnv();
+    vi.stubEnv("DEVICE_CODES", `Shop, Alchemist:${A}`);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await callProxy("/api/config")).status).toBe(503);
+    expect((await enrol(A, "10.3.0.1")).status).toBe(503);
+    expect(err.mock.calls.join(" ")).toContain("may not contain");
+    expect(err.mock.calls.join(" ")).not.toContain(A);
+    err.mockRestore();
+  });
+});

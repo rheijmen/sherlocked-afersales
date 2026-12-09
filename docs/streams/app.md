@@ -431,3 +431,7 @@ Names are "Aftersales Shop | Vault Architect", "Aftersales Shop | Alchemist", "A
 | G7 | Go-live setting is `DEVICE_READERS` (fixed tablet-to-Solo binding): then the picker cannot bind the wrong Solo and no registry is needed. Without it the "in use" warning is best effort (in memory, per server instance); the text now says "misschien in gebruik" / "eerder gekozen door". |
 | G9 | On a 401 the app removes the cached host list, reader and catalogue from the device. |
 | G8, G10 | Accepted as is. Revoking one iPad = change its code in `DEVICE_CODES`. |
+
+### Start-up check of DEVICE_CODES / DEVICE_READERS
+
+Any problem closes the gate (503 on every API route) instead of silently dropping a tablet, and is logged once per server instance as `[device-gate] misconfigured ...` (Vercel runtime logs). Checked: secret length, a name with "," (entry without ":"), a name with ":" (second ":"), empty entries, codes shorter than 16, duplicate names, a code reused by two devices (case-insensitive), `DEVICE_READERS` entries without ":" or naming a device not in `DEVICE_CODES`. Messages name the entry and device, never a code or the secret. Non-ASCII names are allowed (the header is URI-encoded, eb1ddf3); tablets review G11/G12 (header encoding, machine-readable order note) are covered by eb1ddf3.

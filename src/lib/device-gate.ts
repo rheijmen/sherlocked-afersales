@@ -36,7 +36,60 @@ export function gateConfig(env: Env) {
   const enabled = override !== "off";
   const secret = (env.DEVICE_GATE_SECRET ?? "").trim();
   const devices = parseDeviceCodes(env.DEVICE_CODES);
-  return { enabled, secret, devices, misconfigured: enabled && (secret.length < 32 || devices.length === 0) };
+  const problems = enabled ? deviceConfigProblems(env) : [];
+  return { enabled, secret, devices, problems, misconfigured: problems.length > 0 };
+}
+
+/**
+ * Start-up check of the gate settings. Any problem closes the gate (503) instead of silently
+ * dropping a tablet. Messages name entries and devices, never a code or the secret.
+ * Format: "Name:code,Name:code". A name may not contain "," or ":" (they are the separators).
+ */
+export function deviceConfigProblems(env: Env): string[] {
+  const out: string[] = [];
+  if ((env.DEVICE_GATE_SECRET ?? "").trim().length < 32) out.push("DEVICE_GATE_SECRET missing or shorter than 32 characters");
+  const raw = (env.DEVICE_CODES ?? "").trim();
+  if (!raw) out.push("DEVICE_CODES missing");
+  const names = new Set<string>();
+  const codes = new Set<string>();
+  if (raw)
+    raw.split(",").forEach((part, n) => {
+      const entry = `DEVICE_CODES entry ${n + 1}`;
+      const i = part.indexOf(":");
+      if (!part.trim()) return out.push(`${entry} is empty (stray ",")`);
+      if (i < 0) return out.push(`${entry} has no ":" (a device name may not contain ",")`);
+      const name = part.slice(0, i).trim();
+      const code = part.slice(i + 1).trim();
+      if (!name) out.push(`${entry} has no device name`);
+      if (code.includes(":")) out.push(`${entry} ("${name}") has a second ":" (a device name may not contain ":")`);
+      if (code.length < MIN_CODE_LENGTH) out.push(`${entry} ("${name}") has a code shorter than ${MIN_CODE_LENGTH} characters`);
+      if (names.has(name)) out.push(`${entry}: device name "${name}" appears twice`);
+      if (codes.has(code.toUpperCase())) out.push(`${entry} ("${name}") reuses another device's code`);
+      names.add(name);
+      codes.add(code.toUpperCase());
+    });
+  const readers = (env.DEVICE_READERS ?? "").trim();
+  if (readers)
+    readers.split(",").forEach((part, n) => {
+      const entry = `DEVICE_READERS entry ${n + 1}`;
+      const i = part.indexOf(":");
+      if (i < 0) return out.push(`${entry} has no ":" (a device name may not contain ",")`);
+      const name = part.slice(0, i).trim();
+      const reader = part.slice(i + 1).trim();
+      if (reader.includes(":")) out.push(`${entry} ("${name}") has a second ":" (a device name may not contain ":")`);
+      else if (!reader) out.push(`${entry} ("${name}") has no reader id`);
+      if (!names.has(name)) out.push(`${entry}: "${name}" is not a device in DEVICE_CODES`);
+    });
+  return out;
+}
+
+let logged = "";
+/** Log gate problems once per server instance (no codes or secret in the text). */
+export function logGateProblems(problems: string[]) {
+  const text = problems.join("; ");
+  if (!text || text === logged) return;
+  logged = text;
+  console.error(`[device-gate] misconfigured, every API route answers 503: ${text}`);
 }
 
 const enc = new TextEncoder();
