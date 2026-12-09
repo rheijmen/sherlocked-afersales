@@ -214,8 +214,12 @@ export default function HostApp() {
   // cached catalogue. Found + in stock -> into the cart; sold out -> report modal. Returns false
   // when the code is unknown (or not in a category this host may sell from).
   function sellByCode(sku: number): boolean {
-    const found = catalogue ? findVariantBySku(catalogue, sku) : null;
-    if (!found || !cats.some((c) => c.id === found.product.category)) return false;
+    // Prefer the category on screen (Tote bag is in Clothing and Shop), else any this host may sell from.
+    const allowed = (p: Product) => cats.some((c) => c.id === p.category);
+    const found = catalogue
+      ? findVariantBySku(catalogue, sku, (p) => p.category === view && allowed(p)) ?? findVariantBySku(catalogue, sku, allowed)
+      : null;
+    if (!found) return false;
     const { product, variant } = found;
     if (product.kind === "voucher") chooseVoucher(product);
     else if (availableStock(variant) <= 0) setSoldOut({ product, variant });

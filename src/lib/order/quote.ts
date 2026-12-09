@@ -168,9 +168,10 @@ export function quoteCart(
       continue;
     }
     const { product, variant } = found;
-    const cat = CATEGORIES.find((c) => c.id === product.category);
-    // Test items (real EUR 1 payments) can only be sold by a test host.
-    if (cat?.visibility === "test" && !host?.test) {
+    // Test items (real EUR 1 payments) can only be sold by a test host. An item in several
+    // categories is allowed when any of them is a non-test category.
+    const isTest = (p: { category: string }) => CATEGORIES.find((c) => c.id === p.category)?.visibility === "test";
+    if (!host?.test && !findVariant(catalogue, l.itemId, (p) => !isTest(p))) {
       problems.push({ key, reason: "not_allowed" });
       continue;
     }

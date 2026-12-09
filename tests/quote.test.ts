@@ -123,3 +123,15 @@ describe("quoteCart: live players quote", () => {
     expect(q.problems[0]).toEqual({ key: "players:qb-1-2", reason: "players_unavailable", message: "uit" });
   });
 });
+
+describe("item in two categories", () => {
+  it("merges Tote bag lines tapped from Clothing and Shop into one line", () => {
+    const cat = buildCatalogue(demoStock(), { source: "demo" });
+    const tote = cat.products.find((p) => p.name === "Tote bag")!.variants[0];
+    const host = HOSTS.find((h) => !h.test)!;
+    const q = quoteCart(cat, [{ itemId: tote.itemId, qty: 1, priceCents: 1000 }, { itemId: tote.itemId, qty: 2, priceCents: 1000 }], host);
+    expect(q.problems).toEqual([]);
+    expect(q.lines).toHaveLength(1);
+    expect(q.lines[0].qty).toBe(3);
+  });
+});

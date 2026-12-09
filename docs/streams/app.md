@@ -166,3 +166,14 @@ Live catalogue (read-only) in a cloud session: `DATA_MODE=live NODE_USE_ENV_PROX
 ## Created or changed in Quinbook / SumUp
 
 Nothing. Only `GET /v1/stock/en` and the auth token call.
+
+## One item in several categories (Tote bag), 2026-12-09
+
+Rik: the Tote bag shows in Clothing and Shop; in Quinbook it is ONE item with two categoryIds (one stock, one iSku).
+
+| Question | What was done | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Is an item listed under every app category it belongs to? | `buildCatalogue` no longer skips items already placed in an earlier category; product ids now carry the category (`item:<cat>:<iStockItem>`) so they stay unique | Demo: `item:clothing:900050` and `item:shop:900050`, same itemId and iSku | `/api/catalogue` on a local build; test "item in several categories" | Done |
+| Same cart line from either category? | Cart lines were already keyed by item id (`item:<itemId>`) | Tote tapped in Clothing + Shop merges to one line, qty 3, no problems | test "item in two categories" (quote.test.ts) | Done; one stock check |
+| Code entry / test-item guard | `findVariant(BySku)` take an optional filter: code entry prefers the category on screen, then any allowed one; the test-host guard only blocks an item when all of its categories are Test | 50/50 tests, typecheck clean | `npx vitest run`, `tsc --noEmit` | Done |
+| Demo mirrors this | Demo Tote bag has `categoryIds` Clothing + Shop | Shows in both tabs | demo.ts | Done |

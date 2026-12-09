@@ -56,16 +56,30 @@ export function productInStock(p: Product): boolean {
   return p.variants.some((v) => availableStock(v) > 0);
 }
 
-export function findVariant(c: Catalogue, itemId: number): { product: Product; variant: Variant } | null {
+/**
+ * One Quinbook item can sit in several app categories (Tote bag in Clothing and Shop; Rik, 2026-12-09),
+ * so several products can hold the same variant. `where` picks among them; the first match wins.
+ */
+export function findVariant(
+  c: Catalogue,
+  itemId: number,
+  where: (p: Product) => boolean = () => true,
+): { product: Product; variant: Variant } | null {
   for (const product of c.products) {
+    if (!where(product)) continue;
     const variant = product.variants.find((v) => v.itemId === itemId);
     if (variant) return { product, variant };
   }
   return null;
 }
 
-export function findVariantBySku(c: Catalogue, sku: number): { product: Product; variant: Variant } | null {
+export function findVariantBySku(
+  c: Catalogue,
+  sku: number,
+  where: (p: Product) => boolean = () => true,
+): { product: Product; variant: Variant } | null {
   for (const product of c.products) {
+    if (!where(product)) continue;
     const variant = product.variants.find((v) => v.sku === sku);
     if (variant) return { product, variant };
   }

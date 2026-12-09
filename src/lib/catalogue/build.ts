@@ -124,7 +124,6 @@ export function buildCatalogue(
     byName.set(stripAftersale(c.name), c);
   }
   const products: Product[] = [];
-  const seenItems = new Set<number>();
 
   for (const cat of categories) {
     if (cat.flow) continue; // flows (Players) have no items of their own
@@ -140,17 +139,17 @@ export function buildCatalogue(
         i.visibleOffline &&
         // Free-amount vouchers are not sold in the app (Rik, 2026-12-08: six fixed items only).
         i.digitalType !== "VARIABLE" &&
-        categoryIdsOf(i).some((id) => qbIds.has(id)) &&
-        !seenItems.has(i.iStockItem),
+        // An item is listed under every app category it belongs to (Tote bag in Clothing and Shop;
+        // Rik, 2026-12-09). Same item, same stock, same iSku: the cart keys lines by item id.
+        categoryIdsOf(i).some((id) => qbIds.has(id)),
     );
     const groups = new Map<string, Product>();
     for (const item of items) {
-      seenItems.add(item.iStockItem);
       const voucher = isVoucher(item);
       const { name, subtitle } = cleanName(item.name);
       const { base, variant: size } = cat.sized && !voucher ? splitVariant(name) : { base: name, variant: null };
       const sort = Math.min(...categoryIdsOf(item).filter((id) => qbIds.has(id)).map((id) => sortIn(item, id)));
-      const key = size ? `group:${cat.id}:${base.toLowerCase()}` : `item:${item.iStockItem}`;
+      const key = size ? `group:${cat.id}:${base.toLowerCase()}` : `item:${cat.id}:${item.iStockItem}`;
       const existing = groups.get(key);
       if (existing) {
         existing.variants.push(toVariant(item, size, voucher));
