@@ -409,3 +409,15 @@ Conclusions:
 - Mail: `silent:true` was sent on the checkout and is set on the successor. Whether any mail went out is for Rik to check in his inbox (r\*\*\*@g\*\*\*.com) for 2026-12-08 ~16:49.
 
 State left behind: booking now **11896426**, Alchemist 2027-01-20 10:00, **4 players**, total 229, unpaid, `silent:true`, `internalInfo` TEST-PLAYERS. Cart 24379 was consumed by the checkout. Not reverted to 2 players or cancelled: Rik decides.
+
+### Cleanup of the add-players test (2026-12-09, Rik's direct OK in this session)
+
+| Step | Call | Result | Evidence (x-request-id) |
+|---|---|---|---|
+| Pre-check | `GET /v2/order/11896426` | status 4, 4 players, 229, paid 0, customer 2868085, `internalInfo` TEST-PLAYERS, slot 2027-01-20 10:00: matches the test | `5a4162df4733405c86ea98f648441e16` |
+| Cancel | `POST /v2/order/11896426/cancel {reason:"TEST-PLAYERS cleanup"}` | 200, `success:true`, `refundMethod:"none"`, no fee, no coupon | `b581addffcd041fda7db65f438332a33` |
+| Read back | `GET /v2/order/11896426` | status 99, last status CANCELD | `a28d249337f54bc8bda9e63e2c6c325b` |
+| Slot | `GET /v1/Slots/event/14287/2027-01-20` | 10:00 is `mask` again (open) | `d8d51db1faa24f7899dd3a468c292cc6` |
+| Active orders that day | `GET /v2/order?iEvent=14287&dateField=serviceAt` | none | `d710a7c6b64e497fa13154dd9580b852` |
+
+All ids from the add-players test: source 11895826 (Rik's booking, replaced), successor 11896420 (replaced after refund), successor 11896426 (cancelled), cart 24379 (consumed), payment 16284025 (+10 sumup) and refund 16284040 (-10). Nothing active is left. Open: whether any Quinbook mail reached Rik for the 2026-12-08 ~16:49 change or this cancel.
