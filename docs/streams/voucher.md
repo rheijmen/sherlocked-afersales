@@ -59,14 +59,22 @@ Branch `stream/voucher`. Started 2026-12-09. Files only: no Quinbook API calls, 
 7. Quinbook's mail editor keeps the pasted HTML intact (the current template shows the editor rewrites markup).
 8. `https://sherlocked.nl/book` is the right booking link (taken from the gift card; the host is not reachable from this session).
 
-## Open questions for Rik
+## Answers from Rik (2026-12-09)
 
-1. Is there a separate mail template for voucher or item purchases, or one confirmation for all orders? This mail is voucher-only and must not replace the booking confirmation.
-2. White or black variant? Recommendation: white (ink, and safe if the engine drops backgrounds).
-3. Dutch version wanted, of the voucher, the mail or both?
-4. Rename the six items so the value is in the name (option 2)?
-5. "Single use: any unused value expires" is on the card and in both templates, but Quinbook's real behaviour on a partly used voucher was never tested (PLAN check 2, "Not run"). If Quinbook keeps the balance, text and system disagree.
-6. Keep the "For Internal Reference Only" link in a guest mail?
-7. Is there a hosted PNG of the logo for the mail?
-8. Should the printed gift card get the new room order too?
-9. Ask Quinbook: the full list of mail merge tags (is there one for the voucher value?), and which PDF engine renders coupon templates.
+| Question | Answer | Effect |
+|---|---|---|
+| Separate mail template for voucher sales? | Yes: a separate voucher confirmation template can be made in Quinbook and attached to these sales. | The voucher mail does not touch the booking confirmation. |
+| White or black coupon? | White. | `coupon-a4-print.html` is the template to paste. `coupon-a4-dark.html` stays in the repo as reference only. |
+| Dutch version? | No, English is fine. | Nothing to build. |
+| Rename the six items with the value in the name? | Only if really needed. | Not needed: the fixed price/value table in the mail covers it. No rename, the table stays. |
+| Single use, unused value expires? | Confirmed: that is really how it works. | Text stays as is. |
+| Test on TEST-VOUCHER? | Yes, Rik will do it. | Waiting for the test PDF and test mail. |
+
+## Still open
+
+1. Test PDF and test mail from Quinbook (Rik): confirms the assumptions above, mainly the `[DISCOUNT]` format, page fit, logo and QR.
+2. If the mail template can be attached per item (not only per group of sales): six mail variants with the exact value typed in would replace the fixed table. Can be generated on request.
+3. Keep the "For Internal Reference Only" link in a guest mail?
+4. Is there a hosted PNG of the logo for the mail?
+5. Should the printed gift card get the new room order too?
+6. Ask Quinbook: the full list of mail merge tags (is there one for the voucher value?), and which PDF engine renders coupon templates.

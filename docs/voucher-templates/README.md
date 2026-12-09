@@ -4,15 +4,11 @@ Drie bestanden om in Quinbook te plakken, voor de zes Beurs-vouchers (waarde 100
 
 | Bestand | Wat | Waar in Quinbook |
 |---|---|---|
-| `coupon-a4-print.html` | Voucher-PDF, wit met goud (aanbevolen) | Item > tab "Coupon template" |
-| `coupon-a4-dark.html` | Voucher-PDF, zwart met goud (zoals de gedrukte kaart) | Item > tab "Coupon template" |
-| `voucher-confirmation-email.html` | Bevestigingsmail bij een voucheraankoop | Settings > Templates |
+| `coupon-a4-print.html` | Voucher-PDF, wit met goud. **Gekozen (Rik, 2026-12-09).** | Item > tab "Coupon template" |
+| `voucher-confirmation-email.html` | Bevestigingsmail bij een voucheraankoop | Nieuwe, aparte mailtemplate, gekoppeld aan de voucherverkopen |
+| `coupon-a4-dark.html` | Zwarte variant, alleen ter referentie | Niet plakken |
 
 Voorbeelden met verzonnen gegevens staan in `preview/` (PNG en PDF).
-
-## Advies: gebruik de witte variant
-
-De zwarte variant kost thuis een volle pagina zwarte inkt en drukt vaak streperig af. Erger: als de PDF-motor van Quinbook achtergrondkleuren weglaat, wordt het witte tekst op wit papier. De witte variant kan dat niet overkomen. Layout en teksten zijn gelijk.
 
 ## A. Voucher-PDF plakken
 
@@ -40,20 +36,23 @@ Stuur me de test-PDF, dan werk ik de laatste dingen bij.
 
 ## B. Bevestigingsmail plakken
 
-Let op: check eerst of Quinbook een aparte mailtemplate voor voucher- of itemverkopen heeft. Deze mail gaat alleen over vouchers. Overschrijf er niet de algemene boekingsbevestiging mee, anders krijgen gasten met een kamerboeking een vouchermail.
+Deze mail gaat alleen over vouchers. Maak er een aparte template voor; laat de bestaande boekingsbevestiging ongemoeid.
 
-1. Ga naar Settings > Templates en open de template die bij een voucheraankoop wordt verstuurd.
-2. Bewaar de huidige inhoud eerst ergens (kopieer naar een tekstbestand).
-3. Schakel naar de HTML- of broncode-weergave van de editor.
-4. Open `voucher-confirmation-email.html`, selecteer alles, kopieer en plak.
-5. Sla op en doe een testverkoop van TEST-VOUCHER naar een intern mailadres.
+1. Maak in Quinbook een nieuwe mailtemplate voor de voucherbevestiging.
+2. Schakel naar de HTML- of broncode-weergave van de editor.
+3. Open `voucher-confirmation-email.html`, selecteer alles, kopieer en plak.
+4. Sla op en koppel de template eerst aan TEST-VOUCHER.
+5. Doe een testverkoop van TEST-VOUCHER naar een intern mailadres.
 6. Controleer: naam, ordernummer, de ordertabel, de knop "Book your room" en of de voucher-PDF meekomt.
+7. Klopt alles, koppel de template dan aan de zes voucher-items.
 
 ### De waarde in de mail
 
 Quinbook heeft voor zover aantoonbaar geen merge tag voor de voucherwaarde. Daarom staat in de mail een vaste tabel "You paid / Your voucher value" met alle zes de bedragen, plus de zin dat de exacte waarde op de voucher staat.
 
-Mooier: zet de waarde in de itemnaam, bijvoorbeeld "Sherlocked voucher - value EUR 150". Die naam komt vanzelf in de ordertabel van de mail. Daarna kan de vaste tabel weg: verwijder het stuk tussen `VALUE TABLE START` en `VALUE TABLE END`. Stem de naamswijziging eerst af, want de host-app leest de itemnamen.
+De items hoeven hiervoor niet hernoemd te worden.
+
+Kun je de template per item koppelen in plaats van aan alle vouchers tegelijk? Dan kan ik zes mails maken met de exacte waarde erin, en vervalt de tabel.
 
 ## Wat nog open staat
 
