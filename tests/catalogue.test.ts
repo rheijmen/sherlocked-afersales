@@ -157,3 +157,12 @@ describe("item in several categories", () => {
     expect(new Set(c.products.map((p) => p.id)).size).toBe(c.products.length);
   });
 });
+
+describe("images", () => {
+  it("treats Quinbook's empty placeholder as no image", async () => {
+    const { imageOf } = await import("@/lib/catalogue/build");
+    expect(imageOf({ imageMediumUrl: "https://quinbook.com/Content/img/avatars/stockitem_empty.png" })).toBeNull();
+    expect(imageOf({ imageMediumUrl: "https://cdn.quinbook.com/metadata/x.jpg" })).toBe("https://cdn.quinbook.com/metadata/x.jpg");
+    expect(imageOf({ imageMediumUrl: null })).toBeNull();
+  });
+});

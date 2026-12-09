@@ -213,14 +213,22 @@ export default function HostApp() {
   // Care card code (typed or scanned): look up the exact item (size) by Quinbook iSku in the
   // cached catalogue. Found + in stock -> into the cart; sold out -> report modal. Returns false
   // when the code is unknown (or not in a category this host may sell from).
-  function sellByCode(sku: number): boolean {
+  function findByCode(sku: number): { product: Product; variant: Variant } | null {
     // Prefer the category on screen (Tote bag is in Clothing and Shop), else any this host may sell from.
     const allowed = (p: Product) => cats.some((c) => c.id === p.category);
-    const found = catalogue
-      ? findVariantBySku(catalogue, sku, (p) => p.category === view && allowed(p)) ?? findVariantBySku(catalogue, sku, allowed)
+    return catalogue
+      ? (findVariantBySku(catalogue, sku, (p) => p.category === view && allowed(p)) ?? findVariantBySku(catalogue, sku, allowed))
       : null;
+  }
+
+  function sellByCode(sku: number): boolean {
+    const found = findByCode(sku);
     if (!found) return false;
-    const { product, variant } = found;
+    sellFound(found);
+    return true;
+  }
+
+  function sellFound({ product, variant }: { product: Product; variant: Variant }) {
     if (product.kind === "voucher") chooseVoucher(product);
     else if (availableStock(variant) <= 0) setSoldOut({ product, variant });
     else {
@@ -228,7 +236,6 @@ export default function HostApp() {
       setProd(null);
       chooseMerch(product, variant);
     }
-    return true;
   }
 
   // QR scan (extra, behind QR_SCAN_ENABLED): same lookup as typing the code.
@@ -386,7 +393,10 @@ export default function HostApp() {
         hosts={hosts}
         letter={letter}
         setLetter={setLetter}
-        onHost={(h) => setHost(h)}
+        onHost={(h) => {
+          setHost(h);
+          void refresh(); // fresh prices, stock and items for every shift
+        }}
         catalogueInfo={{ fetchedAt, loading, error: catError, source: catalogue?.source ?? null, refresh }}
         location={location}
         dataMode={config?.dataMode ?? null}
@@ -564,7 +574,13 @@ export default function HostApp() {
           }}
         />
       )}
-      {codeEntry && <CodeEntryModal onClose={() => setCodeEntry(false)} onSubmit={(sku) => sellByCode(sku)} />}
+      {codeEntry && (
+        <CodeEntryModal onClose={() => setCodeEntry(false)} lookup={findByCode} refresh={refresh} onSell={(f) => {
+            setCodeEntry(false);
+            sellFound(f);
+          }}
+        />
+      )}
       {scanning && <Scanner onCode={onScan} onClose={() => setScanning(false)} />}
       {scanError && (
         <div className="modal">
@@ -828,13 +844,16 @@ function TermsStep(props: { terms: Terms; T: TT; lang: Lang; setLang: (l: Lang) 
   );
 }
 
-function Swatch({ p }: { p: Product }) {
-  if (p.imageUrl) {
+function Swatch({ p, src, className }: { p: Product; src?: string | null; className?: string }) {
+  const url = src ?? p.imageUrl;
+  const [broken, setBroken] = useState(false);
+  if (url && !broken) {
     // Plain <img>: product photos come straight from cdn.quinbook.com and are cached by the service worker.
+    // No referrer, in case the CDN refuses hotlinks; a failed load falls back to the plain tile.
     // eslint-disable-next-line @next/next/no-img-element
-    return <img className="pimg" src={p.imageUrl} alt="" loading="lazy" />;
+    return <img className={className ?? "pimg"} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />;
   }
-  return <div className="sw">SHERLOCKED</div>;
+  return <div className={`sw ${className ?? ""}`}>SHERLOCKED</div>;
 }
 
 const allSizes = (p: Product) => p.variants.every((v) => isSize(v.size));
@@ -863,6 +882,7 @@ function ProductsView(props: {
             <h1 style={{ marginTop: 16 }}>{product.name}</h1>
             <p className="note">{eur(Math.min(...product.variants.map((v) => v.priceCents)))}</p>
           </div>
+          <Swatch p={product} className="pimg big" />
         </div>
         <div className="sizes">
           {product.variants.map((v) => {
@@ -871,6 +891,7 @@ function ProductsView(props: {
               <button key={v.itemId} className={`size ${n <= 0 ? "off" : ""}`} onClick={() => (n <= 0 ? props.onSoldOut(product, v) : props.onChoose(product, v))}>
                 {v.size}
                 {(n <= 0 || Number.isFinite(n)) && <small>{n <= 0 ? "op" : n === 1 ? "1 stuk" : `${n} stuks`}</small>}
+                <small className="isku">Code {v.sku}</small>
               </button>
             );
           })}
@@ -932,6 +953,7 @@ function ProductsView(props: {
               <span className="price">
                 {eur(min)} <span className="sub">{stockLabel}</span>
               </span>
+              {!p.sized && <span className="isku">Code {p.variants[0].sku}</span>}
             </button>
           );
         })}
@@ -1790,41 +1812,116 @@ function PlayersView({
   );
 }
 
-// Typing the number printed on the care card (primary entry; scanning is an extra).
-function CodeEntryModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: (sku: number) => boolean }) {
+// Typing the number printed on the care card (primary entry; scanning is an extra). The code is the
+// Quinbook iSku: 6 digits. A 7th key press is ignored (no error). Pasting works: spaces and other
+// non-digits are stripped. A valid code shows the item first; the host confirms with "In winkelwagen".
+const CODE_LEN = 6;
+const toCode = (text: string) => text.replace(/\D/g, "").slice(0, CODE_LEN);
+
+function CodeEntryModal({
+  onClose,
+  lookup,
+  refresh,
+  onSell,
+}: {
+  onClose: () => void;
+  lookup: (sku: number) => { product: Product; variant: Variant } | null;
+  refresh: () => Promise<void>;
+  onSell: (found: { product: Product; variant: Variant }) => void;
+}) {
   const [code, setCode] = useState("");
   const [miss, setMiss] = useState(false);
-  const press = (k: string) => {
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<{ product: Product; variant: Variant } | null>(null);
+  const setTyped = (c: string) => {
     setMiss(false);
-    if (k === "del") return setCode((c) => c.slice(0, -1));
-    if (k === "ok") {
-      const n = Number(code);
-      if (n > 0 && onSubmit(n)) return onClose();
+    setCode(toCode(c));
+  };
+  async function submit() {
+    const n = Number(code);
+    if (!(n > 0)) return;
+    let hit = lookup(n);
+    if (!hit) {
+      // Not in the copy on the tablet: fetch the catalogue once more (a new item may just be added).
+      setBusy(true);
+      await refresh();
+      setBusy(false);
+      hit = lookup(n);
+    }
+    if (hit) setFound(hit);
+    else {
       setMiss(true);
       setCode("");
-      return;
     }
-    setCode((c) => (c.length < 9 ? c + k : c));
+  }
+  const press = (k: string) => {
+    if (found) return;
+    if (k === "del") return setTyped(code.slice(0, -1));
+    if (k === "ok") return void submit();
+    setTyped(code + k); // toCode drops a 7th digit
   };
   useEffect(() => {
-    // A hardware keyboard works too (handy when testing on a laptop).
+    // A hardware keyboard works too (handy when testing on a laptop). Typing into the field itself is
+    // handled by its onChange, so only keys outside the field are caught here.
     const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.id === "codefield") {
+        if (e.key === "Enter") press("ok");
+        return;
+      }
       if (/^\d$/.test(e.key)) press(e.key);
       else if (e.key === "Backspace") press("del");
-      else if (e.key === "Enter") press("ok");
+      else if (e.key === "Enter") (found ? onSell(found) : press("ok"));
       else if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  if (found) {
+    const { product, variant } = found;
+    const soldOut = availableStock(variant) <= 0;
+    return (
+      <div className="modal" role="dialog" aria-label={product.name}>
+        <div className="panel codepanel">
+          <Swatch p={product} src={variant.imageUrl ?? product.imageUrl} className="pimg big" />
+          <h2 style={{ marginTop: 14 }}>
+            {product.name}
+            {variant.size ? ` · ${variant.size}` : ""}
+          </h2>
+          <p className="found">
+            <b>{eur(variant.priceCents)}</b> <span className="isku">Code {variant.sku}</span>
+          </p>
+          <div className="row">
+            <button className="ghost" onClick={() => (setFound(null), setCode(""))}>
+              Andere code
+            </button>
+            <button className="go" onClick={() => onSell(found)}>
+              {soldOut ? "Is op · melden" : "In winkelwagen"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="modal" role="dialog" aria-label="Code van de care card">
       <div className="panel codepanel">
-        <h2>Code van de care card</h2>
-        <p className={miss ? "bad" : ""}>{miss ? "Onbekende code. Controleer de kaart." : "Typ het nummer onder de QR-code."}</p>
-        <div className="codedisplay" aria-live="polite">
-          {code || <span className="ph">______</span>}
-        </div>
+        <h2>Code invoeren</h2>
+        {miss && <p className="bad">Onbekende code</p>}
+        <input
+          id="codefield"
+          className="codedisplay"
+          value={code}
+          placeholder="______"
+          inputMode="none"
+          autoComplete="off"
+          aria-label="Code"
+          onChange={(e) => setTyped(e.target.value)}
+          onPaste={(e) => {
+            e.preventDefault();
+            setTyped(e.clipboardData.getData("text"));
+          }}
+        />
         <div className="keypad">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"].map((k) =>
             k === "del" ? (
@@ -1832,8 +1929,8 @@ function CodeEntryModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: 
                 ⌫
               </button>
             ) : k === "ok" ? (
-              <button key={k} className="go" disabled={!code} onClick={() => press(k)}>
-                OK
+              <button key={k} className="go" disabled={!code || busy} onClick={() => press(k)}>
+                {busy ? "…" : "OK"}
               </button>
             ) : (
               <button key={k} className="ghost digit" onClick={() => press(k)}>

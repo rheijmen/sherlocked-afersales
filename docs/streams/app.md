@@ -218,3 +218,28 @@ Not proven, assumed by the code:
 ## One free amount per cart, 2026-12-09
 
 Until Quinbook is proven to keep two manualAdjustment lines on the same iSku apart (point 5 above), the app allows one free line per cart (orchestrator, 2026-12-09). In the cart, a second tap on "Vrij bedrag" opens the modal prefilled with the existing line, and saving replaces it. The server quote refuses any extra free line (`free_invalid`, field `count`: "maximaal één vrij bedrag per verkoop"). Verified: unit test (51/51) and a Playwright run (EUR 2.50 then EUR 5.00 leaves one line of EUR 5.00).
+
+## Rik's preview test with live products, 2026-12-09
+
+Live read only: `GET /v1/stock/en` on api.quinbook.com (x-request-id 9f382736-03b8-4c93-a736-a79bdb1ac257). No Quinbook writes.
+
+| # | What was wrong | What changed | How verified |
+|---|---|---|---|
+| 0 (cause of 1, 2, 4a) | The tablet kept its stored catalogue for up to 24 h and only then refetched. A tablet that had the demo catalogue (no photos, demo stock, demo codes) kept showing it after the switch to live | The stored copy is still shown at once (offline start), but a fresh catalogue is now fetched on every app start and at every login. An unknown code triggers one more refetch before "Onbekende code" | Code review of `useCatalogue`; Playwright live run |
+| 1 Stock | See the field notes below. The app uses `hasStock` + `totalStock`: `hasStock false` or voucher = not tracked (no number shown); `hasStock true` = `max(0, totalStock)` units, so 0 and -1 show "op". Live: **every** item in the Aftersale categories has `hasStock true, totalStock 0` (54 items), so everything shows "op". The only `-1` (Sweater Blue - Print Gold, iSku 175209) and the items with real stock (Sweater Red - Print Black 7, Sweater Green - Print White 7) are old items in "Aftersale \| Giftcards \| Shop" (4599), which the app does not use | No logic change, pending Rik's answer | Live read, counts per field combination |
+| 2 Images | Live items do have `imageMediumUrl` on cdn.quinbook.com. Cause 0 above explains a demo copy (no images). The service worker also re-fetched every image under a CSP on sw.js that allowed only exact hosts, so a CDN redirect would have failed, and it cached opaque responses blind, so one failed load could stick | sw.js: CSP `connect-src 'self' https:`; only cdn.quinbook.com photos go through the worker; cache version v3 drops the old image cache. `<img referrerPolicy="no-referrer">`, and a failed load falls back to the plain tile. Quinbook's `stockitem_empty.png` placeholder counts as no image | Playwright, live catalogue, CDN stood in by a local image (cdn.quinbook.com is blocked in this sandbox, so a real CDN load could not be tested here); with the worker on and off |
+| 3 Code | Not shown | "Code 238759" small on every single-item tile; per size in the size picker | Screenshot |
+| 4a | 238759 gave "onbekende code" | Cause 0 + refetch on a miss | Playwright live: 238759 resolves to "Hat Black - Embroidery Gold" |
+| 4b | Up to 9 digits | Max 6 digits; a 7th key press is ignored silently | Playwright: typing 2387591 leaves 238759 |
+| 4c | No paste | The code field is an input (no on-screen keyboard); paste strips spaces and non-digits, keeps 6 | Playwright: pasting " 238 759" gives 238759 |
+| 4d | Went straight to the cart | Valid code shows photo, name, size, price, code, then "In winkelwagen" (or "Is op · melden" when sold out) and "Andere code" | Playwright live (hat, sold out) and demo (Tote bag, added to cart) |
+| 5 | No photo or code in the size picker | Product photo top right; "Code <iSku>" on every size button | Screenshot |
+
+Stock fields per Quinbook's public swagger (`/swagger/Public/swagger.json`, `StockItemDto`; Context7 has no Quinbook library):
+- `totalStock`: "Total inventory on hand." Nothing about negative values.
+- `hasStock`: "Convenience flag: true if totalStock is greater than zero." Live data contradicts this: `hasStock true` with `totalStock` 0 and -1, `hasStock false` with positive and negative counts. In practice it behaves as "stock tracking on".
+- `maxOrder`: "Maximum order quantity per purchase." Live: equals `totalStock` when tracking is on (0, 7, -1) and 1000 (or a set limit) when off.
+- `minStock`: low-stock threshold.
+- `-1` is not documented. With tracking off, negative `totalStock` is units sold (seen on vouchers, e.g. -468).
+
+Also seen live: the hats are named "Hat Black - Embroidery Gold" / "Hat Blue - Embroidery Gold" (no " | "), so they show as two products, not one hat with two colours.

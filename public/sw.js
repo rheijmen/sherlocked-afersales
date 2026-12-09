@@ -4,7 +4,7 @@
 // - Product images (cdn.quinbook.com), fonts and the QR decoder (/zxing/*.wasm): cache first.
 // - Every other /api/* call (quote, sales): network only. A sale never runs on cached data.
 
-const VERSION = "v2";
+const VERSION = "v3"; // v3: drops image caches that may hold failed (opaque) CDN responses
 const SHELL = `shell-${VERSION}`;
 const STATIC = `static-${VERSION}`;
 const IMAGES = `images-${VERSION}`;
@@ -78,7 +78,8 @@ self.addEventListener("fetch", (event) => {
     if (url.pathname === "/api/catalogue") return event.respondWith(networkFirst(request, DATA));
     return; // other API calls and files: straight to the network
   }
-  if (url.hostname === "cdn.quinbook.com" || url.hostname === "quinbook.com" || request.destination === "image") {
+  // Only Quinbook product photos; other images go straight to the browser.
+  if (url.hostname === "cdn.quinbook.com") {
     return event.respondWith(cacheFirst(request, IMAGES));
   }
   if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {

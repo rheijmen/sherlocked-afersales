@@ -16,6 +16,8 @@ export type Variant = {
   /** Units in stock; null = stock not tracked (unlimited, e.g. vouchers). */
   stock: number | null;
   taxRate: number;
+  /** Quinbook imageMediumUrl of this item (each size is its own item); null if none. */
+  imageUrl?: string | null;
 };
 
 export type Product = {

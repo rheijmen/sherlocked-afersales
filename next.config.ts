@@ -18,7 +18,7 @@ const nextConfig: NextConfig = {
         headers: [
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },
           { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
-          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'; connect-src 'self' https://cdn.quinbook.com https://quinbook.com https://fonts.googleapis.com https://fonts.gstatic.com" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'; connect-src 'self' https:" }, // the worker re-fetches CDN photos; a CDN redirect must not be blocked
         ],
       },
     ];

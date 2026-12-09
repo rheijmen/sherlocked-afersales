@@ -186,3 +186,11 @@ input[type=email],input[type=text]{width:100%;font:16px Manrope,sans-serif;backg
 .card-code{font-family:Manrope,system-ui,sans-serif;font-weight:800;font-size:5.2mm;letter-spacing:.06em;text-align:center;margin-top:1.2mm;font-variant-numeric:tabular-nums}
 /* modals never taller than the screen (iPad landscape is 1024 x 768) */
 .modal .panel{max-height:calc(100vh - 32px);overflow:auto}
+/* Codes (Quinbook iSku), product photos in the size picker and code preview (2026-12-09) */
+.isku{display:block;font-size:12px;font-weight:600;color:var(--mut);font-variant-numeric:tabular-nums}
+.found .isku{display:inline;margin-left:10px;font-size:14px}
+.found{font-size:22px;margin:6px 0 14px}
+.pimg.big,.sw.big{width:160px;height:160px;border-radius:12px;object-fit:cover}
+.codepanel .pimg.big,.codepanel .sw.big{width:100%;height:220px}
+input.codedisplay{width:100%;color:var(--ink);text-align:center;padding:0;outline:none}
+input.codedisplay::placeholder{color:var(--line)}

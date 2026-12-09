@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { CATALOGUE_MAX_AGE_MS } from "@/config/app";
 import type { Catalogue } from "@/lib/catalogue/types";
 
-// The tablet keeps the catalogue in localStorage and refreshes it once a day (or on demand).
+// The tablet keeps the catalogue in localStorage: shown at start, refreshed on every start, at login
+// and when the copy is older than a day.
 // The service worker additionally caches /api/catalogue and product images for offline starts.
 // Price and stock are re-checked server-side before every payment, so a day-old copy is safe.
 
@@ -53,7 +54,9 @@ export function useCatalogue() {
   useEffect(() => {
     const stored = readStored();
     if (stored) setState({ catalogue: stored.catalogue, fetchedAt: stored.fetchedAt, error: null, loading: false });
-    if (!stored || Date.now() - stored.fetchedAt > CATALOGUE_MAX_AGE_MS) void refresh();
+    // Show the stored copy at once (offline start), but always fetch a fresh one on start: a copy
+    // kept for up to a day hid catalogue changes (new items, stock, demo -> live; Rik, 2026-12-09).
+    void refresh();
     // A tablet stays on all day: check hourly whether the copy is older than a day.
     const t = setInterval(() => {
       const s = readStored();

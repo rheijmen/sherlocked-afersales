@@ -68,8 +68,15 @@ function sortIn(item: QuinbookStockItem, categoryId: number): number {
   return item.sort ?? 0;
 }
 
+/** Quinbook's "no image" placeholder (stockitem_empty.png) counts as no image. */
+export function imageOf(item: Pick<QuinbookStockItem, "imageMediumUrl">): string | null {
+  const u = item.imageMediumUrl;
+  return u && !/stockitem_empty/i.test(u) ? u : null;
+}
+
 function toVariant(item: QuinbookStockItem, size: string | null, voucher: boolean): Variant {
   return {
+    imageUrl: imageOf(item),
     itemId: item.iStockItem,
     sku: item.iSku,
     size,
@@ -154,7 +161,7 @@ export function buildCatalogue(
       if (existing) {
         existing.variants.push(toVariant(item, size, voucher));
         existing.sort = Math.min(existing.sort, sort);
-        existing.imageUrl ??= item.imageMediumUrl;
+        existing.imageUrl ??= imageOf(item);
         continue;
       }
       groups.set(key, {
@@ -163,7 +170,7 @@ export function buildCatalogue(
         kind: voucher ? "voucher" : "merch",
         name: base,
         subtitle,
-        imageUrl: item.imageMediumUrl,
+        imageUrl: imageOf(item),
         sort,
         sized: !!size,
         variants: [toVariant(item, size, voucher)],
