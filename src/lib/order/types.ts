@@ -37,6 +37,8 @@ export type Sale = {
   /** SumUp reader this sale is paid on (the tablet's reader); null for a EUR 0.00 sale. */
   readerId: string | null;
   checkoutId: string | null;
+  /** Host tapped Annuleer: a FAILED result after this is the cancel, never a decline to retry. */
+  cancelRequested?: boolean;
   payment: { transactionCode: string; transactionId: string; tipCents: number } | null;
   order: { orderId: number; orderNumber: string | null } | null;
   vouchers: IssuedVoucher[];

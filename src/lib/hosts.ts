@@ -1,5 +1,5 @@
 import "server-only";
-import { HOSTS, L1NDA_HOST_LAYERS, L1NDA_LOCATION_LAYERS, TEST_HOST, type Host, type LocationId } from "@/config/app";
+import { HOST_LIST, HOSTS, L1NDA_HOST_LAYERS, L1NDA_LOCATION_LAYERS, TEST_HOST, type Host, type LocationId } from "@/config/app";
 import { serverEnv } from "@/lib/env";
 import { L1ndaError, rosterPeople } from "@/lib/l1nda";
 
@@ -20,6 +20,7 @@ export async function hostDirectory(location: LocationId = serverEnv().defaultLo
   const hosts: Host[] = [
     TEST_HOST,
     ...people
+      .filter((p) => HOST_LIST === "recent" || p.today)
       .map((p) => ({ id: l1ndaHostId(p.id), name: p.name, ...(p.today ? { today: true } : {}) }))
       .sort((a, b) => a.name.localeCompare(b.name, "nl")),
   ];

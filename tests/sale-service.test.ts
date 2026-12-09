@@ -147,6 +147,42 @@ describe("sale service", () => {
     if (!r2.ok) throw new Error();
     expect((await b.svc.cancel(r2.sale.id))!.status).toBe("booked");
   });
+
+  it("host cancel followed by FAILED (how SumUp reports a terminate) is not retried", async () => {
+    const { svc, calls } = setup([declined]);
+    const r = await svc.start(voucherReq());
+    if (!r.ok) throw new Error();
+    const s = await svc.cancel(r.sale.id);
+    expect(s!.status).toBe("failed");
+    expect(s!.lastError).toBe("cancelled");
+    expect(calls.started).toBe(1);
+  });
+
+  it("host cancel with a still-pending result stays paying and settles on the next poll without retry", async () => {
+    const { svc, calls } = setup([{ status: "pending" }, declined]);
+    const r = await svc.start(voucherReq());
+    if (!r.ok) throw new Error();
+    expect((await svc.cancel(r.sale.id))!.status).toBe("paying");
+    const s = await svc.poll(r.sale.id);
+    expect(s!.status).toBe("failed");
+    expect(calls.started).toBe(1);
+  });
+
+  it("never books when SumUp's verified amount differs from the sale total", async () => {
+    const { svc, calls } = setup([{ ...ok, amountCents: 12751 }]);
+    const r = await svc.start(voucherReq());
+    if (!r.ok) throw new Error();
+    const s = await svc.poll(r.sale.id);
+    expect(s!.status).toBe("needs_repair");
+    expect(calls.booked).toHaveLength(0);
+  });
+
+  it("a tip on top of the total is fine", async () => {
+    const { svc } = setup([{ ...ok, amountCents: 13750, tipCents: 1000 }]);
+    const r = await svc.start(voucherReq());
+    if (!r.ok) throw new Error();
+    expect((await svc.poll(r.sale.id))!.status).toBe("booked");
+  });
 });
 
 describe("giveaway (Tote bag promo)", () => {

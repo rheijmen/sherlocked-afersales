@@ -141,56 +141,61 @@ export function createSaleService(deps: SaleServiceDeps) {
       return { ok: true, sale: await startAttempt(sale) };
     },
 
-    /** Advance a sale: read the payment result, auto-retry a decline, book after payment. */
-    async poll(saleId: string): Promise<Sale | null> {
-      const sale = await deps.log.get(saleId);
-      if (!sale) return null;
+    poll,
+    cancel,
+  };
 
-      if (sale.status === "paying" && sale.checkoutId) {
-        const result = await deps.payment.getResult(sale.checkoutId);
-        if (result.status === "successful") {
-          sale.payment = { transactionCode: result.transactionCode, transactionId: result.transactionId, tipCents: result.tipCents };
-          sale.status = "paid";
-          await deps.log.update(sale);
-        } else if (result.status === "failed") {
-          sale.lastError = result.reason;
-          if (result.reason === "declined" && sale.attempt < MAX_PAYMENT_ATTEMPTS) return startAttempt(sale);
-          sale.status = "failed";
-          await deps.log.update(sale);
-          return sale;
-        } else {
-          return sale;
-        }
-      }
+  /** Advance a sale: read the payment result, auto-retry a decline, book after payment. */
+  async function poll(saleId: string): Promise<Sale | null> {
+    const sale = await deps.log.get(saleId);
+    if (!sale) return null;
 
-      if (sale.status === "paid") return book(sale);
-
-      if (sale.status === "booked" && sale.order && sale.lines.some((l) => l.kind === "voucher") && !sale.vouchers.length) {
-        sale.vouchers = await deps.orders.issuedVouchers(sale.order.orderId);
-        if (sale.vouchers.length) await deps.log.update(sale);
-      }
-      return sale;
-    },
-
-    /** Host taps "Annuleer" while the amount is on the reader. */
-    async cancel(saleId: string): Promise<Sale | null> {
-      const sale = await deps.log.get(saleId);
-      if (!sale || sale.status !== "paying" || !sale.checkoutId) return sale;
-      await deps.payment.cancel(sale.checkoutId);
-      // The final state still comes from the provider (a card may have been tapped just before).
+    if (sale.status === "paying" && sale.checkoutId) {
       const result = await deps.payment.getResult(sale.checkoutId);
       if (result.status === "successful") {
         sale.payment = { transactionCode: result.transactionCode, transactionId: result.transactionId, tipCents: result.tipCents };
+        if (result.amountCents - result.tipCents !== sale.totalCents) {
+          // Never book on an amount we did not ask for: a person checks SumUp.
+          sale.status = "needs_repair";
+          sale.lastError = `amount_mismatch: paid ${result.amountCents} (tip ${result.tipCents}), expected ${sale.totalCents}`;
+          await deps.log.update(sale);
+          return sale;
+        }
         sale.status = "paid";
         await deps.log.update(sale);
-        return book(sale);
+      } else if (result.status === "failed") {
+        sale.lastError = sale.cancelRequested ? "cancelled" : result.reason;
+        if (!sale.cancelRequested && result.reason === "declined" && sale.attempt < MAX_PAYMENT_ATTEMPTS) return startAttempt(sale);
+        sale.status = "failed";
+        await deps.log.update(sale);
+        return sale;
+      } else {
+        return sale;
       }
-      sale.status = "failed";
-      sale.lastError = "cancelled";
-      await deps.log.update(sale);
-      return sale;
-    },
-  };
+    }
+
+    if (sale.status === "paid") return book(sale);
+
+    if (sale.status === "booked" && sale.order && sale.lines.some((l) => l.kind === "voucher") && !sale.vouchers.length) {
+      sale.vouchers = await deps.orders.issuedVouchers(sale.order.orderId);
+      if (sale.vouchers.length) await deps.log.update(sale);
+    }
+    return sale;
+  }
+
+  /** Host taps "Annuleer" while the amount is on the reader. */
+  async function cancel(saleId: string): Promise<Sale | null> {
+    const sale = await deps.log.get(saleId);
+    if (!sale || sale.status !== "paying" || !sale.checkoutId) return sale;
+    // Mark first, so a FAILED result from the terminate is never retried as a decline
+    // (SumUp reports a terminated checkout as FAILED, proven 2026-12-08).
+    sale.cancelRequested = true;
+    await deps.log.update(sale);
+    await deps.payment.cancel(sale.checkoutId);
+    // The final state still comes from the provider (a card may have been tapped just before).
+    // Still pending: stay "paying"; the next poll settles it without a retry.
+    return (await poll(saleId)) ?? sale;
+  }
 }
 
 export type SaleService = ReturnType<typeof createSaleService>;

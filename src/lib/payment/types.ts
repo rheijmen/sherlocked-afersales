@@ -14,10 +14,15 @@ export type CheckoutRequest = {
   description: string;
   hostId: string;
   location: string;
-  /** The tablet's SumUp Solo: every payment goes to the reader of the tablet that started it. */
-  readerId: string;
   /** Ask for a tip on the reader. Off for vouchers (Rik: annoying at every sale). */
   tips: boolean;
+  /**
+   * The tablet's own SumUp Solo ("rdr_..."): every payment goes to the reader of the tablet that
+   * started it. Required: the sale service refuses a paid sale without one (reader_required) and
+   * checks it against the paired readers first. (Optional in the provider only for the old
+   * single-reader SUMUP_READER_ID fallback.)
+   */
+  readerId: string;
 };
 
 export type CheckoutStarted = {

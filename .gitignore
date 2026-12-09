@@ -11,3 +11,6 @@ node_modules/
 scripts/phase0/out/
 tsconfig.tsbuildinfo
 public/zxing/
+# live test output (may hold business data)
+scripts/phase1/out/
+.build/

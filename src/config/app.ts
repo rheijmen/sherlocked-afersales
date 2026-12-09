@@ -25,6 +25,12 @@ export type Host = {
  * the choice between this and "only today's roster" is open). Matched on the start of the name.
  */
 export const L1NDA_HOST_LAYERS = ["Architect", "Vault", "Sherlock's Brain Fog", "Alchemist", "Parlay", "Reset Shifts"];
+/**
+ * Who may log in (live): "recent" = everyone with a host-layer shift in the last 31 days (Rik,
+ * 2026-12-09: "Alle hosts"), today's roster first; "today" = only today's roster at this location.
+ * The Test Account is always there.
+ */
+export const HOST_LIST: "recent" | "today" = "recent";
 /** Layers that count as "today at this location". */
 export const L1NDA_LOCATION_LAYERS: Record<LocationId, string[]> = {
   beurs: ["Architect", "Vault", "Sherlock's Brain Fog", "Parlay"],
