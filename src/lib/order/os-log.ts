@@ -8,8 +8,10 @@ import { DuplicateSaleError, type Sale, type SaleLog } from "./types";
 //                           quinbook_order_id, payment_reference, payment_channel, created_at, updated_at)
 //   aftersales_sale_lines  (sale_id, line_id unique, product_id, product_name, category_id,
 //                           quantity, unit_price_paid_cents, vat_rate_bps)
-//   aftersales_app_sessions(sale_id pk -> aftersales_sales on delete cascade, state jsonb, updated_at)
-//                           OS migration 0016 (Rik, 2026-12-09); does not exist yet.
+//   aftersales_app_sessions("sale_id" text PRIMARY KEY, "state" jsonb NOT NULL,
+//                           "updated_at" timestamptz DEFAULT now() NOT NULL; FK sale_id ->
+//                           aftersales_sales(sale_id) ON DELETE CASCADE; index on updated_at)
+//                           OS migration 0017, os stream draft PR 32 (Rik, 2026-12-09); not migrated yet.
 //
 // Rules: inserts are idempotent (ON CONFLICT DO NOTHING); a status never moves backwards and a
 // booked row is never touched again; refunds are reversals (not written by the app yet).

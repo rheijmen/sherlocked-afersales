@@ -8,7 +8,8 @@ import { quinbookOrderBooker } from "@/lib/quinbook/orders";
 import { playersQuotesFor } from "./pricing";
 import { isPairedReader } from "@/lib/readers";
 import { serverEnv } from "@/lib/env";
-import { createOsSaleLog, type SqlClient } from "./os-log";
+import { osDb, osDbEnabled } from "@/lib/os-db";
+import { createOsSaleLog } from "./os-log";
 import { createSaleService } from "./service";
 import { DuplicateSaleError, type Sale, type SaleLog } from "./types";
 
@@ -41,14 +42,11 @@ export const memorySaleLog: SaleLog = {
 let chosen: Promise<SaleLog> | null = null;
 function saleLog(): Promise<SaleLog> {
   chosen ??= (async () => {
-    const url = (process.env.DATABASE_URL ?? "").trim();
     if (!serverEnv().osSalesLog) return memorySaleLog;
-    if (!url) throw new Error("OS_SALES_LOG_ENABLED is on but DATABASE_URL is not set");
-    const { default: postgres } = await import("postgres");
-    // Same settings as Sherlocked OS (prepare: false for the pooler); small pool per instance.
-    const pg = postgres(url, { prepare: false, max: 3, idle_timeout: 20 });
-    const client: SqlClient = { query: (text, params) => pg.unsafe(text, params as never[]) as unknown as Promise<Record<string, unknown>[]> };
-    return createOsSaleLog(client, { onSyncError: (id, e) => console.error("OS sale log sync failed (retried on next poll)", { saleId: id, message: e instanceof Error ? e.message : String(e) }) });
+    if (!osDbEnabled()) throw new Error("OS_SALES_LOG_ENABLED is on but DATABASE_URL is not set");
+    return createOsSaleLog(await osDb(), {
+      onSyncError: (id, e) => console.error("OS sale log sync failed (retried on next poll)", { saleId: id, message: e instanceof Error ? e.message : String(e) }),
+    });
   })();
   return chosen;
 }

@@ -352,7 +352,7 @@ Contract: docs/streams/os.md on stream/os ("Write contract", "Commission plan", 
 
 1. App: `host_name` snapshot on the sale, `category` on each quoted line.
 2. Writer `src/lib/order/os-log.ts`: parameterised SQL with `postgres`, `prepare: false`; insert ON CONFLICT DO NOTHING; status updates never move backwards and never touch `booked`.
-3. Durable in-flight state: table `aftersales_app_sessions` (sale_id pk -> aftersales_sales on delete cascade, state jsonb, updated_at), OS migration 0016, needs Rik's explicit OK (f). Store Quinbook coupon ids where possible, voucher codes only while in flight, clear state 7 days after booked/failed.
+3. Durable in-flight state: table `aftersales_app_sessions` (sale_id pk -> aftersales_sales on delete cascade, state jsonb, updated_at), OS migration 0017, needs Rik's explicit OK (f). Store Quinbook coupon ids where possible, voucher codes only while in flight, clear state 7 days after booked/failed.
 4. Only then `ORDERS_ENABLED`.
 
 ### Env and flag
@@ -361,7 +361,7 @@ Contract: docs/streams/os.md on stream/os ("Write contract", "Commission plan", 
 
 ## Sale log in the OS database: built behind the flag, 2026-12-09
 
-Rik decided the in-flight state goes in `aftersales_app_sessions` (OS migration 0016). Built everything that needs no database; no connection to the OS database was made (table does not exist, DATABASE_URL not set).
+Rik decided the in-flight state goes in `aftersales_app_sessions` (OS migration 0017). Built everything that needs no database; no connection to the OS database was made (table does not exist, DATABASE_URL not set).
 
 | Item | Status | Where / evidence |
 |---|---|---|
@@ -374,8 +374,10 @@ Rik decided the in-flight state goes in `aftersales_app_sessions` (OS migration 
 | Failure policy | Pending insert fails -> sale does not start. Later sync fails -> logged, retried on the next poll/read; never blocks a charged sale | tests |
 | Tests | Fake SQL client with the OS constraints (PKs, unique line, FK sessions -> sales): mapping, full lifecycle, simultaneous double tap, concurrent polls, no downgrade after booked, insert failure, sync retry, giveaway-only path. 102/102 | `tests/os-log.test.ts` |
 
-Still needs the real database (after Rik's OK and OS migration 0016):
-1. OS migration 0016 creating `aftersales_app_sessions` (os stream) and the OS follow-up release (players/free_amount columns, giveaways, test-host filter).
+Still needs the real database (after Rik's OK and OS migration 0017):
+1. OS migration 0017 creating `aftersales_app_sessions` (os stream) and the OS follow-up release (players/free_amount columns, giveaways, test-host filter).
 2. `DATABASE_URL` on the app's Vercel project (Rik), optionally a DB user limited to the four `aftersales_*` tables.
 3. One check against a real (preview/branch) Postgres: the SQL as written (casts, `returning`, `state->>'clientSaleId'` lookup, interval purge) and the FK order.
 4. Then `OS_SALES_LOG_ENABLED` on, and only after that `ORDERS_ENABLED`.
+
+Update 2026-12-09: the OS migration is 0017 (os stream draft PR 32 in SherlockedTeam/sherlocked-crm-portal, not merged). Store checked against its exact definition (`sale_id` text pk, `state` jsonb not null, `updated_at` timestamptz default now(), FK to aftersales_sales on delete cascade, so the sale row is inserted first). `hostListMode()` now reads `select json->>'hostListMode' from app_settings where key = 'aftersales'` when the OS database is on (anything but 'today' = recent; cached 1 minute), with env `HOST_LIST` as fallback. One shared OS connection in `src/lib/os-db.ts`.
