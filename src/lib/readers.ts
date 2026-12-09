@@ -1,4 +1,5 @@
 import "server-only";
+import { describeKeyRefusal, sumUpApiKey } from "@/lib/sumup/api-key";
 import { serverEnv } from "@/lib/env";
 
 // Paired SumUp Solo readers, for the tablet's one-time "which reader is mine" choice.
@@ -29,7 +30,7 @@ const headers = () => ({
   Accept: "application/json",
   "User-Agent": "sherlocked-aftersales",
   // In the cloud sandbox a proxy injects the real key; on Vercel SUMUP_API_KEY is required.
-  Authorization: `Bearer ${(process.env.SUMUP_API_KEY ?? "").trim() || "injected-by-proxy"}`,
+  Authorization: `Bearer ${sumUpApiKey() ?? "injected-by-proxy"}`,
 });
 
 let merchantCache: string | null = null;
@@ -38,14 +39,15 @@ async function merchantCode(): Promise<string> {
   if (fromEnv) return fromEnv;
   if (merchantCache) return merchantCache;
   const r = await fetch(`${SUMUP}/v0.1/me`, { headers: headers(), cache: "no-store" });
-  if (!r.ok) throw new ReadersError(`SumUp /v0.1/me HTTP ${r.status}`, r.status === 401 ? "not_configured" : "unreachable");
+  if (r.status === 401 || r.status === 403) throw new ReadersError(describeKeyRefusal(r.status), "not_configured");
+  if (!r.ok) throw new ReadersError(`SumUp /v0.1/me HTTP ${r.status}`, "unreachable");
   const code = ((await r.json()) as { merchant_profile?: { merchant_code?: string } }).merchant_profile?.merchant_code;
   if (!code) throw new ReadersError("SumUp merchant code not found", "not_configured");
   merchantCache = code;
   return code;
 }
 
-const usesSumUp = () => serverEnv().dataMode === "live" || !!process.env.SUMUP_MERCHANT_CODE || !!process.env.SUMUP_API_KEY;
+const usesSumUp = () => serverEnv().dataMode === "live" || !!process.env.SUMUP_MERCHANT_CODE || !!sumUpApiKey();
 
 /** Readers a tablet may pick. Demo mode without SumUp settings: two demo readers. */
 export async function pairedReaders(): Promise<PairedReader[]> {
@@ -57,7 +59,7 @@ export async function pairedReaders(): Promise<PairedReader[]> {
     if (e instanceof ReadersError) throw e;
     throw new ReadersError(`SumUp not reachable: ${e instanceof Error ? e.message : String(e)}`, "unreachable");
   }
-  if (res.status === 401 || res.status === 403) throw new ReadersError(`SumUp refused the key (HTTP ${res.status})`, "not_configured");
+  if (res.status === 401 || res.status === 403) throw new ReadersError(describeKeyRefusal(res.status), "not_configured");
   if (!res.ok) throw new ReadersError(`SumUp readers HTTP ${res.status}`, "unreachable");
   const body = (await res.json()) as { items?: { id: string; name?: string; status?: string; device?: { model?: string } }[] };
   return (body.items ?? [])
