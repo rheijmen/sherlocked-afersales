@@ -208,3 +208,15 @@ Context (Rik): L1nda is Sherlocked's time-registration system and holds all host
 | Does L1nda offer an API for employees and the roster? | Three web searches (NL/EN, standard + extended); page fetch blocked by this sandbox's network | **An API exists, public docs not found.** AFAS gets hours "via de API van L1NDA"; Nmbrs payroll couples via REST with a consent step in L1NDA (Kantoor > Integraties); YoungOnes couples with an API key; L1NDA's analytics page mentions an "open API"; agencies (Brixxs, Appfront) build custom couplings on the L1NDA API. Endpoints, auth and plan requirements: not found. | Search results: support.payroll.nmbrs.com/hc/nl/articles/29169359031698, l1nda.com/nl/afas/, l1nda.com/nl/koppelingen/analytics/, support.l1nda.com (YoungOnes), brixxs.com FAQ | Ask L1NDA support for API access and docs for (1) active employees and (2) planned shifts per day, and on which plan. Until then keep the host list in the app and update it by hand. |
 
 Update 2026-12-09: L1NDA works. Spec saved as `docs/integrations/L1NDA_Public_API.yaml`, facts and lessons in `docs/integrations/l1nda.md` (auth is `Authorization: ApiKey <key>`, 42 active employees, roster readable per day).
+
+### First real sale through the host app, 2026-12-09 (Rik at the Solo, his OK)
+
+Local dev server, `DATA_MODE=live`, `ORDERS_ENABLED=true`, `SUMUP_MAX_AMOUNT_CENTS=100`, host "Test Account" (sales by the test host go to Quinbook test contact 6736797). Log: `scripts/phase1/out/live-sale-2026-12-09.jsonl` (gitignored).
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Does a sale go end to end: app -> Solo -> Quinbook? | `POST /api/sales` with one free-amount line EUR 1.00 at 9% ("TEST-live-sale EUR 1"), then `GET /api/sales/{id}` every 2 s; Rik tapped his card | `paying` -> `booked` in ~21 s, first attempt | Sale 0372ef18-5044-4bf2-88b4-ea862c01b18c | **Proven.** |
+| SumUp side | `GET /v2.1/.../transactions?foreign_transaction_id=<sale>.1` | SUCCESSFUL, EUR 1.00, `product_summary` "Sherlocked 1x Vrij bedrag 9%" | tx TAAA7X7A7EB, id 04be230c-21f9-4afb-baba-58c2705698a3 | Per-attempt foreign id and description reach SumUp. |
+| Quinbook side | `GET /v2/order/11901538` | Order 01905170.00027562, status 9, total 1.00, paid 1.00, VAT 0.08, customer 6736797 (TEST contact), line "Vrij bedrag 9%" (SKU 238996), payment 16291195 handler `sumup` reference TAAA7X7A7EB, `internalInfo` with sale id, host and SumUp code | live GET | Host attribution and SumUp code stored on the order. |
+| Gaps found | | (1) Checkout response has no `orderNumber`, so the app showed none: fixed by reading the order back. (2) TEST-VOUCHER is not in an app category ("Aftersale Test" missing), so the voucher route could not be sold from the app yet. (3) Customer lookup by guest email is still not implemented (test host only). | | (2) needs Rik in the Quinbook backend; (3) quinbook stream. |
+| Cleanup | | Pending Rik's OK: Quinbook refund payment 16291195 + cancel successor; SumUp refund of TAAA7X7A7EB. | | |

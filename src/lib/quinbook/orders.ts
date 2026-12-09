@@ -82,7 +82,9 @@ export const quinbookOrderBooker: OrderBooker = {
       { amount: input.amountCents / 100, paymentHandler: "sumup", reference: input.transactionCode },
       `payment-${input.saleId}`,
     );
-    return { orderId: checkout.iOrder, orderNumber: checkout.orderNumber ?? null };
+    // The checkout response carries no orderNumber (live 2026-12-09); read it back for the paid screen.
+    const orderNumber = checkout.orderNumber ?? (await quinbookGet<OrderResponse>(`/v2/order/${checkout.iOrder}`).catch(() => null))?.orderNumber ?? null;
+    return { orderId: checkout.iOrder, orderNumber };
   },
 
   async issuedVouchers(orderId: number): Promise<IssuedVoucher[]> {
