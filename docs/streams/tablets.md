@@ -294,7 +294,7 @@ Blokkeert mijlpaal 1:
 1. Beantwoord: het webadres is `aftersalesshop.sherlocked.nl` (jouw keuze, 2026-12-09).
 2. Wie beheert de DNS van sherlocked.nl en kan daar een record aanmaken? Zonder dat record werkt het adres niet. Welk record precies: zie "Attaching the hostname" in sectie 1. Dit hoeft pas als de toegangscontrole aan staat.
 3. Akkoord dat mijlpaal 1 op een preview draait met gesimuleerd betalen, en dat productie pas later komt met jouw expliciete OK?
-4. BLOKKEERT: de eerste iPad mini meldt software 10.1 (14B72). De app heeft minimaal iPadOS 16.4 nodig, en dat haalt alleen een iPad mini 5 of nieuwer. Welk modelnummer staat achterop (A met vier cijfers)? Zie sectie 8 voor wat er per model kan.
+4. BLOKKEERT: de eerste iPad mini meldt software 10.1 (14B72). De app heeft minimaal iPadOS 16.4 nodig, en dat haalt alleen een iPad mini 5 of nieuwer. Beantwoord: het is een A1550, een iPad mini 4. Die komt tot iPadOS 15.8. Er ligt een proefversie van de app klaar die daarop zou kunnen werken; dat kan alleen op de iPad zelf worden getest (checklist in sectie 8). Advies blijft: voor de definitieve set een iPad mini 5 of nieuwer.
 5. Kun je de acht controles uit sectie 3 op iPad mini 1 doen zodra het adres werkt? Die kan ik van hieruit niet bevestigen.
 
 Nodig voor de inrichting aan de balie:
@@ -397,6 +397,50 @@ No. On iPadOS every browser and every in-app web view must use the system's WebK
 | D. Use other tablets Sherlocked already has | Any tablet with a current browser: an Android tablet with Chrome 111+, or a newer iPad | Same as A | Setup differs per device (the runbook is for iPad); the app itself is not iPad-specific | The viewport check was done for the mini size only |
 
 Recommendation: A. Use iPad mini 5 or newer for all three tablets. If the first iPad turns out to be a mini 4 and Rik wants to try it before buying, B is a cheap experiment for that one device, clearly marked as unsupported, and never for the go-live set. If it is a mini 2 or 3, it cannot be used.
+
+### Model confirmed: A1550, and the Safari 15 experiment (2026-12-09)
+
+| Question | Tried | Result | Source | Conclusion |
+|----------|-------|--------|--------|------------|
+| Which model is A1550? | Search of Apple's "Identify your iPad model" | iPad mini 4 Wi-Fi + Cellular (A1538 is Wi-Fi only) | support.apple.com/HT201471 (archived copy, excerpt), everymac, iFixit | Confirmed |
+| Highest software | Search of Apple's security notes | iPadOS 15.8.8; the note lists "iPad mini (4th generation)". 15.8.7 fixed WebKit flaws. So it still gets occasional security fixes, but no iPadOS 16 | support.apple.com/127114, /126632 (excerpts) | Safari level stays at 15.6. Below Next.js 16's minimum (16.4) |
+
+Experiment, local branch `stream/tablets-safari15`, cut from stream/app at 6805047, one commit (5d8ac45): a `browserslist` key in package.json with `chrome 111, edge 111, firefox 111, safari 15, ios_saf 15`. No other change was needed. The branch is not pushed: this session may only push to `stream/tablets`; pushing a new branch needs Rik's OK. The whole change is the five-line `browserslist` key, so anyone can recreate it.
+
+| Check on that build | Result |
+|---------------------|--------|
+| Build, tests, types | Build OK with the proxy; 116/116 tests; `tsc` clean |
+| Syntax above Safari 15 in `.next/static/chunks` | Class static blocks: 0 (was 1). Lookbehind regex: 0. A full parser check was not possible (no parser installed); checked by search |
+| Functions newer than Safari 15.6 | `startViewTransition`, the Navigation API and `OffscreenCanvas` occur, each behind a feature check (`void 0===window.navigation`, `try ... instanceof OffscreenCanvas`, React's own check). `URL.canParse` occurs once; its guard could not be read. Everything else found is 15.4 or older (`randomUUID`, `Object.hasOwn`, `.at()`, `??=`, error cause, `inert`) |
+| CSS | `gap` 39, `clamp()` 8, `inset` 12, `env()` 7, `aspect-ratio` 1, `:is()` 1, `:focus-visible` 2: all in Safari 15. Nothing newer |
+| Service worker `public/sw.js` | Plain async/await, Cache API, `skipWaiting`, `clients.claim`: all fine on 15. It is not compiled, so the target does not touch it |
+| Device cookie | HttpOnly, Secure, SameSite=Strict, Max-Age 400 days: supported. Whether Safari 15 keeps a 400-day cookie in a Home Screen app: DEVICE |
+| Walkthrough in Chromium, 1133x744 and 744x1133, 23 steps each | No errors, same result as the normal build. This shows the lower target broke nothing in a modern browser. It says nothing about Safari 15 |
+| WebKit in Playwright | Not installed in this session (Chromium only), and it would be current WebKit anyway, not Safari 15 |
+
+Only the real iPad mini 4 can confirm:
+1. The page renders at all after the update to 15.8.x (React 19 and Next.js 16 at run time on Safari 15.6).
+2. Login, product tiles and the pay screen look right (fonts, tile grid, rail).
+3. The enrol screen accepts the code and the iPad stays enrolled after closing the app and after a restart.
+4. Add to Home Screen opens full screen; the reader choice survives a relaunch.
+5. The app picks up a new version after swiping it away.
+6. The top of the app is not under the status bar.
+7. Speed: the mini 4 has an A8 chip from 2014; check that tapping feels acceptable.
+8. Guided Access with the web app.
+Not available on this iPad whatever we do: Wake Lock (so the screen stays on only through Auto-Lock or Guided Access), and any iPadOS feature newer than 15.
+
+Checklist voor Rik (iPad mini 4, A1550):
+1. Zet de iPad aan de lader en op wifi.
+2. Instellingen > Algemeen > Software-update. Installeer wat er wordt aangeboden en herhaal dit tot er niets meer komt. Vanaf 10.1 kan dat in twee of drie stappen gaan en ruim een uur duren.
+3. Controleer: Instellingen > Algemeen > Info > Softwareversie. Daar moet 15.8 of hoger staan (15.8.8 is de nieuwste die ik heb gevonden).
+4. Open Safari en ga naar het testadres dat je van de orchestrator krijgt.
+5. Kijk: zie je het Sherlocked-logo en het koppelscherm of het inlogscherm? Dan werkt de basis. Blijft het scherm leeg of zwart: stop, maak een foto en stuur die door. Dan werkt deze iPad niet.
+6. Typ de koppelcode als erom wordt gevraagd en tik op "Koppelen".
+7. Log in als "Test Account" (letter A).
+8. Tik op Vouchers, kies een voucher, loop de uitleg door, tik op Payment, kies een gast en tik op "Afrekenen". Kijk of alles netjes in beeld staat en of tikken vlot genoeg gaat.
+9. Tik op "Simuleer: betaald". Je moet een vouchercode zien.
+10. Werkt dit allemaal: ga verder met de handleiding in sectie 3 vanaf stap 8 (app op het beginscherm).
+11. Laat weten: de softwareversie, of het scherm goed vulde, en of het snel genoeg voelde.
 
 ### Tablet names and DEVICE_CODES
 
