@@ -30,7 +30,9 @@ export const L1NDA_HOST_LAYERS = ["Architect", "Vault", "Sherlock's Brain Fog", 
  * 2026-12-09: "Alle hosts"), today's roster first; "today" = only today's roster at this location.
  * The Test Account is always there.
  */
-export const HOST_LIST: "recent" | "today" = "recent";
+export type HostListMode = "recent" | "today";
+/** Default when nothing else is set. Later set from Sherlocked OS (After Sales > Settings; Rik, 2026-12-09). */
+export const HOST_LIST_DEFAULT: HostListMode = "recent";
 /** Layers that count as "today at this location". */
 export const L1NDA_LOCATION_LAYERS: Record<LocationId, string[]> = {
   beurs: ["Architect", "Vault", "Sherlock's Brain Fog", "Parlay"],

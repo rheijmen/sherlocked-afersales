@@ -319,3 +319,7 @@ Quinbook token requests from this sandbox are frozen (old secret); nothing below
 | Host list switch | `HOST_LIST` in `src/config/app.ts`: "recent" (default, confirmed by Rik: "Alle hosts" = everyone with a host-layer shift in the last 31 days, today's roster first) or "today" | tests/hosts.test.ts (stubbed L1nda; also asserts `/api/employees` is never called) |
 | Logo | Rik's `LogoWithText-Gold.svg` as `public/logo.svg` (login screen) and a mark-only crop `public/logo-mark.svg` (no-photo tiles). PWA icons (192, 512, maskable 512) and the Apple touch icon regenerated from the mark; service worker v4 precaches both logos | Screenshots |
 | Login language | Login flow bilingual, short "EN | NL": "Who is selling? | Wie verkoopt?", "First letter of your last name | Eerste letter van je achternaam", "Back | Terug", "Refresh | Vernieuwen". After login unchanged | Playwright |
+
+## Host list: Rik's choice, 2026-12-09
+
+Rik: login list = recent room-layer shifts (21), not all active employees (42); the choice should become a setting in Sherlocked OS. Recorded in docs/DECISIONS.md. The app reads env `HOST_LIST` ("recent" | "today", default "recent") in `hostListMode()` (`src/lib/hosts.ts`); that function is the seam where the OS setting will be read once the os stream stores it (suggested: After Sales > Settings, "Wie mag inloggen": recente diensten / alleen rooster vandaag). Note: CLAUDE.md on main still says "all active employees", which is now outdated.
