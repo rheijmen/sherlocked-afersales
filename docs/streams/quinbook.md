@@ -421,3 +421,33 @@ State left behind: booking now **11896426**, Alchemist 2027-01-20 10:00, **4 pla
 | Active orders that day | `GET /v2/order?iEvent=14287&dateField=serviceAt` | none | `d710a7c6b64e497fa13154dd9580b852` |
 
 All ids from the add-players test: source 11895826 (Rik's booking, replaced), successor 11896420 (replaced after refund), successor 11896426 (cancelled), cart 24379 (consumed), payment 16284025 (+10 sumup) and refund 16284040 (-10). Nothing active is left. Open: whether any Quinbook mail reached Rik for the 2026-12-08 ~16:49 change or this cancel.
+
+## Voucher wiring checklist (2026-12-09)
+
+Rik's answers in this session (2026-12-09), for the orchestrator to record in docs/DECISIONS.md:
+- Validity: **36 months** (Rik: already set up in Quinbook). Not checked by API yet: token requests are frozen since the 400 on 2026-12-09 ~20:55 UTC.
+- Expires at the end of the year: **no**.
+- Sold **only by hosts** at the Beurs: items visible offline/POS, not online.
+- Host name may go into the order's `internalInfo`, but that is not the commission system. **Host commission must be available in Sherlocked OS**, only for certain roles/permissions, **with a CSV download**.
+
+### Quinbook backend (Rik)
+
+| # | Task | Detail |
+|---|---|---|
+| 1 | Six voucher items | Type Digital, digital type Voucher. Value / gross price: 100/85.00, 125/106.25, 150/127.50, 200/170.00, 225/191.25, 250/212.50. Tax group "In Person Players" (13136, 9%). Validity 36 months, "expires at end of year" off. Short name, e.g. "Beurs Voucher €150" |
+| 2 | Visibility | Offline/POS on, online off |
+| 3 | Category | Aftersale Vouchers (5539); the app shows exactly this category |
+| 4 | Voucher PDF | Enable the "Discount" variable in the coupon template of these items (the Q4 PDF showed only the price paid, not the credit) |
+| 5 | Confirmation mail | Mention the credit in the template text (Settings > Templates) |
+| 6 | Cleanup later | Delete `TEST-VOUCHER` (sku 238525) when testing is done |
+| 7 | Unblock API user | Check that API user "after-sales-beurs" is active and whether the secret was regenerated (400 "Invalid Credentials / Inactive user" since 2026-12-09) |
+
+### App (proven Quinbook calls, host api.quinbook.com)
+
+1. Catalogue: `GET /v1/stock/en`, items with `categoryIds` containing 5539, `visibleOffline`, `deletedAt` null; use `digitalValue` (credit), `price`, `imageMediumUrl`.
+2. Sale: `POST /v2/order/cart/items {iSku, quantity:1}` -> `GET calculate` -> checkout `{customer:{emailAddress,...}, paymentHandler:"onsite", internalInfo:"host:<id> ...", silent:false}` -> after the SumUp Solo payment `POST /v2/order/{id}/payments {amount, paymentHandler:"sumup", reference:<SumUp transaction code>}` -> read `issuedCoupons`. Quinbook mails code + PDF.
+3. Commission: the app writes one sale record per voucher (host, Quinbook order id, voucher code id, SumUp transaction code, amount, time) to Sherlocked OS, where role-based reporting and CSV export live (os stream). `internalInfo` on the order is the audit trail to reconcile against Quinbook; Quinbook cannot filter orders on `internalInfo`, so it is not the reporting source.
+
+### Still to verify once the API user works
+- The six new items appear in `GET /v1/stock/en` with category 5539, value/price as above, validity 36 months.
+- One EUR 1 end-to-end test (SumUp Solo -> Quinbook order -> voucher mail with the credit visible), then refund and cancel.
