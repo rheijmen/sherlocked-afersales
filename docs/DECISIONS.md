@@ -29,3 +29,5 @@
 - 2026-12-09: Tote bag shows in both Clothing and Shop: one Quinbook item assigned to both categories (one stock, one code).
 - 2026-12-09: Interface rules (Rik): keep it simple, clear and unambiguous; avoid small explanatory text. Rail: host name with "Uitloggen" under it at the top; Vouchers, Players, Clothing, Shop; at the bottom "Payment" (free amount with note) above the cart. Voucher details sit behind an (i) button instead of a subtitle. Tote bag in both Clothing and Shop.
 - 2026-12-09: Rail bottom is one block: "Payment" header plus the cart; the whole block opens the cart and checkout. "Vrij bedrag" is a button top right in the cart screen (replaces "Payment = free amount" from the earlier entry).
+- 2026-12-09: Rail order: Players first, then Vouchers, Clothing, Shop.
+- 2026-12-09: Tote bag giveaway (promo): tapping the Tote bag offers "sell" and "give away (free)". Same Quinbook item and stock; the giveaway line is EUR 0.00. No commission. Zero-price order line in Quinbook still to be proven.
