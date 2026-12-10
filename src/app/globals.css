@@ -5,8 +5,11 @@
    TYPE Cinzel for titles and amounts, Manrope for everything a host taps
    LAYOUT landscape: fixed rail 220px + content; below 700px rail becomes a top bar */
 :root{color-scheme:dark;--bg:#16171a;--panel:#202227;--tile:#2a2c32;--line:#3a3d45;--ink:#f3efe6;--mut:#a9a49a;--gold:#d6a43a;--gold2:#f0c766;--ok:#d6a43a;--bad:#d4553f;--ongold:#16171a;--ongold2:#3a2e12;--rail:#101114;--field:#111215;--chip:#33363e;--warnbg:#5a2a1a;--warnink:#ffb38a;--badink:#ff9b7a;--goldfaint:rgba(218,165,31,.25);--glow:#000}
-/* Light theme (Rik, 2026-12-10): same layout, warm paper ground; gold darkened so gold text stays readable on white */
-:root[data-theme=light]{color-scheme:light;--bg:#f4f1ea;--panel:#ffffff;--tile:#fbf9f4;--line:#d9d2c3;--ink:#1d1c1a;--mut:#6b665c;--gold:#c8952a;--gold2:#8a6414;--ok:#c8952a;--bad:#b8402c;--ongold:#16171a;--ongold2:#3a2e12;--rail:#ebe6db;--field:#ffffff;--chip:#e6e0d3;--warnbg:#fbe1d3;--warnink:#8a3416;--badink:#b8402c;--goldfaint:rgba(200,149,42,.25);--glow:transparent}
+/* Light theme (Rik, 2026-12-10): colours taken from Sherlocked OS light mode (sherlocked-crm-portal globals.css):
+   paper ground, near-white panels, brass hairlines, dark gold for accents with paper text on gold, as OS does */
+:root[data-theme=light]{color-scheme:light;--bg:#f6f1e8;--panel:#fffdf9;--tile:#fffdf9;--line:rgba(154,108,63,.3);--ink:#231b14;--mut:#5a5046;--gold:#8f6a0c;--gold2:#8f6a0c;--ok:#8f6a0c;--bad:#b3261e;--ongold:#f6f1e8;--ongold2:rgba(246,241,232,.82);--rail:#f6f1e8;--field:#fffdf9;--chip:rgba(143,106,12,.12);--warnbg:#fbe3e0;--warnink:#9b1c1c;--badink:#b3261e;--goldfaint:rgba(143,106,12,.2);--glow:transparent}
+:root[data-theme=light] .nav.on{background:var(--panel)}
+:root[data-theme=light] .nav:hover{background:var(--panel)}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.45 Manrope,system-ui,sans-serif;overflow:hidden}
