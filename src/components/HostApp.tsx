@@ -943,7 +943,7 @@ function Login(props: {
     return (
       <div className="login">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="loginlogo" src="/logo.svg" alt="Sherlocked" />
+        <img className="loginlogo" src="/logo.png" alt="Sherlocked" />
         <h1>Who is selling? | Wie verkoopt?</h1>
         {hosts.some((h) => h.today) && (
           <div className="names today">
@@ -972,7 +972,7 @@ function Login(props: {
   return (
     <div className="login">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="loginlogo small" src="/logo.svg" alt="Sherlocked" />
+      <img className="loginlogo small" src="/logo.png" alt="Sherlocked" />
       <h1>{letter}</h1>
       <div className="names">
         {list.map((h) => (
@@ -1151,7 +1151,7 @@ function Swatch({ p, src, className }: { p: Product; src?: string | null; classN
     <div className={`sw ${className ?? ""}`}>
       {/* No product photo: the Sherlocked mark (the full logo is unreadable this small). */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logo-mark.svg" alt="" />
+      <img src="/logo-mark.png" alt="" />
     </div>
   );
 }
@@ -1841,7 +1841,7 @@ function EnrolScreen({ info }: { info?: Config["gateInfo"] }) {
   return (
     <div className="login">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="loginlogo small" src="/logo.svg" alt="Sherlocked" />
+      <img className="loginlogo small" src="/logo.png" alt="Sherlocked" />
       <h1>{blockedByIp ? "No access from here | Geen toegang vanaf hier" : "Connect this iPad | Koppel deze iPad"}</h1>
       {blockedByIp && (
         <>
