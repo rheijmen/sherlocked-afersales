@@ -221,3 +221,23 @@ input.codedisplay::placeholder{color:var(--line)}
 .main{padding-top:max(24px,env(safe-area-inset-top));padding-right:max(16px,env(safe-area-inset-right));padding-bottom:max(32px,env(safe-area-inset-bottom))}
 .login,.center{padding-top:max(24px,env(safe-area-inset-top))}
 .ptab th:last-child,.ptab td:last-child{padding-right:20px}
+/* Solo picker (Rik, 2026-12-10): each paired Solo as a drawn device, bilingual, large tap targets */
+.readerpanel{max-width:620px!important}
+.readercards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0 10px}
+.readercards.one{grid-template-columns:minmax(0,260px);justify-content:center}
+.readerpick{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;min-height:0;padding:18px 12px 16px;border-radius:18px;background:var(--tile);border:2px solid var(--line);color:var(--ink);font-size:18px}
+.readerpick.on{border-color:var(--gold)}
+.readerpick b{font-size:20px;line-height:1.2}
+.readerpick small{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:14px}
+.readerpick .warnline{color:var(--gold2);font-weight:700}
+.readerpick .dot{width:9px;height:9px;border-radius:50%;background:#7a7d85}
+.readerpick .dot.ok{background:#4fb477}
+.readerpick .dot.off{background:var(--bad)}
+.soloart{width:120px;height:128px;margin-bottom:6px}
+.soloart .bumper{fill:#c98f7c}
+.soloart .screen{fill:#f4f6f5}
+.soloart .ink{stroke:#1b1c20}
+.soloart .dots circle{fill:#1b1c20;stroke:#1b1c20}
+.soloart .dots circle[fill=none]{fill:none}
+.soloart.off{opacity:.45}
+@media(max-width:480px){.readercards{grid-template-columns:1fr}}

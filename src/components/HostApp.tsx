@@ -609,7 +609,7 @@ export default function HostApp() {
         }
         setReader(r);
         setReaderModal(null);
-        if (host) flash(`Pinapparaat: ${r.name}`);
+        if (host) flash(`Card reader | Pinapparaat: ${r.name}`);
       }}
     />
   );
@@ -1683,7 +1683,32 @@ function RepairStep({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** A drawn SumUp Solo: light touch screen with the contactless sign, in its bumper. Dimmed when offline. */
+function SoloArt({ online }: { online: boolean | null }) {
+  return (
+    <svg className={`soloart ${online === false ? "off" : ""}`} viewBox="0 0 120 128" aria-hidden="true">
+      <rect x="4" y="6" width="112" height="116" rx="18" className="bumper" />
+      <rect x="14" y="16" width="92" height="96" rx="6" className="screen" />
+      <g className="ink" fill="none" strokeWidth="3" strokeLinecap="round">
+        <ellipse cx="60" cy="68" rx="27" ry="17" strokeWidth="1.5" />
+        <path d="M44 62a9 9 0 0 1 0 12" />
+        <path d="M50 58a15 15 0 0 1 0 20" />
+        <path d="M56 54a21 21 0 0 1 0 28" />
+        <rect x="63" y="60" width="13" height="9" rx="2" transform="rotate(20 69 64)" />
+        <path d="M70 72l14 6M76 62l12 16" />
+      </g>
+      <g className="dots">
+        <circle cx="33" cy="102" r="2.4" />
+        <circle cx="51" cy="102" r="2.4" fill="none" strokeWidth="1.2" />
+        <circle cx="69" cy="102" r="2.4" fill="none" strokeWidth="1.2" />
+        <circle cx="87" cy="102" r="2.4" fill="none" strokeWidth="1.2" />
+      </g>
+    </svg>
+  );
+}
+
 // This tablet's reader: chosen once from the paired Solos, changed only on purpose.
+// Always bilingual (English | Dutch): the picker is also seen before anyone has chosen a language.
 function ReaderModal({
   current,
   required,
@@ -1706,7 +1731,7 @@ function ReaderModal({
         if (!r.ok) throw new Error(String(r.status));
         setReaders(((await r.json()) as { readers: PairedReader[] }).readers);
       })
-      .catch(() => setError("Pinapparaten konden niet geladen worden."));
+      .catch(() => setError("The card readers could not be loaded. | Pinapparaten konden niet geladen worden."));
   }, [picking]);
 
   // Bind on the server (device gate); 409 when the other iPad uses this Solo, unless confirmed.
@@ -1715,65 +1740,81 @@ function ReaderModal({
     const res = await fetch("/api/device/reader", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ readerId: r.id, force }) }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     if (res?.status === 409 && data.error === "reader_in_use") return setConfirm({ reader: r, usedBy: data.usedBy });
-    if (res?.status === 409 && data.error === "reader_fixed") return setError("Dit iPad is vast gekoppeld aan een ander pinapparaat.");
-    if (!res?.ok) return setError("Kiezen lukt niet. Probeer opnieuw.");
+    if (res?.status === 409 && data.error === "reader_fixed") return setError("This iPad is fixed to another card reader. | Deze iPad is vast gekoppeld aan een ander pinapparaat.");
+    if (!res?.ok) return setError("Could not choose. Try again. | Kiezen lukt niet. Probeer opnieuw.");
     onChoose({ id: r.id, name: r.name });
   }
 
   if (confirm)
     return (
-      <div className="modal" role="dialog" aria-label="Pinapparaat">
-        <div className="panel codepanel">
-          <h2>{confirm.reader.name} is misschien in gebruik</h2>
+      <div className="modal" role="dialog" aria-label="Card reader | Pinapparaat">
+        <div className="panel codepanel readerpanel">
+          <h2>{confirm.reader.name}</h2>
+          <p>{confirm.usedBy} chose this card reader earlier. If you choose it too, both iPads can send to it.</p>
           <p>{confirm.usedBy} heeft dit pinapparaat eerder gekozen. Kies je het toch, dan kunnen beide iPads ernaar sturen.</p>
           <div className="row">
             <button className="ghost" onClick={() => setConfirm(null)}>
-              Terug
+              Back | Terug
             </button>
             <button className="go" onClick={() => choose(confirm.reader, true)}>
-              Toch kiezen
+              Choose anyway | Toch kiezen
             </button>
           </div>
         </div>
       </div>
     );
   return (
-    <div className="modal" role="dialog" aria-label="Pinapparaat">
-      <div className="panel codepanel">
-        <h2>{required ? "Kies eerst een pinapparaat" : "Pinapparaat"}</h2>
+    <div className="modal" role="dialog" aria-label="Card reader | Pinapparaat">
+      <div className="panel codepanel readerpanel">
+        <h2>{required ? "Choose your card reader | Kies je pinapparaat" : "Card reader | Pinapparaat"}</h2>
         {!picking && current ? (
           <>
-            <p className="found">
-              <b>{current.name}</b>
-            </p>
+            <div className="readercards one">
+              <div className="readerpick on">
+                <SoloArt online={null} />
+                <b>{current.name}</b>
+              </div>
+            </div>
             <div className="row">
               <button className="ghost" onClick={onClose}>
-                Sluiten
+                Close | Sluiten
               </button>
               <button className="ghost" onClick={() => setPicking(true)}>
-                Wijzigen
+                Change | Wijzigen
               </button>
             </div>
           </>
         ) : (
           <>
+            {required && <p>Pick the SumUp Solo at this desk. | Kies de SumUp Solo bij deze balie.</p>}
             {error && <p className="bad">{error}</p>}
-            {!error && readers === null && <p>Laden…</p>}
-            {readers && !readers.length && <p className="bad">Geen gekoppeld pinapparaat gevonden.</p>}
-            <div className="choice2">
-              {readers?.map((r) => (
-                <button key={r.id} className={`readerpick ${current?.id === r.id ? "go" : "ghost"}`} onClick={() => choose(r)}>
-                  <span>{r.name}</span>
-                  <small>
-                    {r.live ? (r.live.online ? "Online" : "Offline") : ""}
-                    {r.live?.batteryLevel != null ? ` · ${r.live.batteryLevel}%` : ""}
-                    {r.usedBy ? ` · eerder gekozen door ${r.usedBy}` : ""}
-                  </small>
-                </button>
-              ))}
+            {!error && readers === null && <p>Loading… | Laden…</p>}
+            {readers && !readers.length && <p className="bad">No paired card reader found. | Geen gekoppeld pinapparaat gevonden.</p>}
+            <div className={`readercards ${readers?.length === 1 ? "one" : ""}`}>
+              {readers?.map((r) => {
+                const online = r.live ? r.live.online : null;
+                const battery = r.live?.batteryLevel ?? null;
+                return (
+                  <button key={r.id} className={`readerpick ${current?.id === r.id ? "on" : ""}`} onClick={() => choose(r)}>
+                    <SoloArt online={online} />
+                    <b>{r.name}</b>
+                    <small>
+                      {online !== null && <span className={`dot ${online ? "ok" : "off"}`} />}
+                      {online === null ? "" : online ? "Online" : "Offline"}
+                      {battery != null ? ` · ${battery}%` : ""}
+                    </small>
+                    {battery != null && battery <= 20 && <small className="warnline">Charge it | Opladen</small>}
+                    {r.usedBy && (
+                      <small>
+                        In use by | In gebruik door {r.usedBy}
+                      </small>
+                    )}
+                  </button>
+                );
+              })}
             </div>
             <button className="linkbtn" onClick={onClose}>
-              Annuleren
+              Cancel | Annuleren
             </button>
           </>
         )}
