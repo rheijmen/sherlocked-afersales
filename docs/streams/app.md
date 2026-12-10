@@ -472,7 +472,7 @@ The cart-before-payment idea is parked for the quinbook stream.
 
 ## Voucher balance text (Rik, 2026-12-10)
 
-A voucher keeps its remaining balance after partial use (Quinbook voucher 926D7IS1: 159.00, 149.00 redeemed, 10.00 left). All "single use / remainder expires" wording in src/lib/i18n.ts (info line, terms, FAQ "What if my booking costs less?", NL and EN) now says: "Remaining balance stays on the voucher until it expires. Not refundable in cash." (NL: "Een restant blijft op de voucher staan tot hij verloopt. Niet in te wisselen voor geld."). "One voucher per booking" stays. Test: tests/voucher-text.test.ts. Not changed (not mine): docs/prototype/host-app.html still has the old wording.
+A voucher keeps its remaining balance after partial use (Quinbook voucher 926D7IS1: 159.00, 149.00 redeemed, 10.00 left). All "single use / remainder expires" wording in src/lib/i18n.ts (info line, terms, FAQ "What if my booking costs less?", NL and EN) now says the voucher-template sentence: "Any remaining balance stays on the voucher until it expires. Not refundable or exchangeable for cash." (NL: "Een restbedrag blijft op de voucher staan tot de einddatum. Niet restitueerbaar en niet inwisselbaar voor contant geld."). "One voucher per booking" stays. Test: tests/voucher-text.test.ts. Not changed (not mine): docs/prototype/host-app.html still has the old wording.
 
 ## Tote bag report category (Rik via the os stream, 2026-12-10)
 
