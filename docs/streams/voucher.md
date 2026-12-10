@@ -67,7 +67,7 @@ Branch `stream/voucher`. Started 2026-12-09. Files only: no Quinbook API calls, 
 | White or black coupon? | White. | `coupon-a4-print.html` is the template to paste. `coupon-a4-dark.html` stays in the repo as reference only. |
 | Dutch version? | No, English is fine. | Nothing to build. |
 | Rename the six items with the value in the name? | Only if really needed. | Not needed: the fixed price/value table in the mail covers it. No rename, the table stays. |
-| Single use, unused value expires? | Confirmed: that is really how it works. | Text stays as is. |
+| Single use, unused value expires? | Confirmed: that is Rik's rule. | Text stays as is. **Caveat (2026-12-10):** TEST-VOUCHER coupon 4580644 (order 11903446) has `availableCount` 100, `oncePerOrder` false, `availableAmount` -1, like the real vouchers, so Quinbook does not prove single use. The wording is final only after the redemption test (quinbook stream). |
 | QR code on the voucher? | No (2026-12-09): removed. Code and "Valid Until" now sit side by side. | `[QRIMAGE]` is no longer used; rows above that mention the QR are history. |
 | Colour of the amount? | Gold `#DAA51F`, the Sherlocked gold used everywhere. | Amount and all gold lines use `#DAA51F`. |
 | Which placeholders on the voucher? | Rik pasted Quinbook's own list with descriptions (2026-12-10); it matches the example file one to one. | Used: `[DISCOUNT]` (Discount / value), `[CODE]`, `[VALIDTHRU]`, `[ORDER_ID]` (Order number), `[DATE]` (Creation date, replaces the timestamp `[ORDER_AT]`). Left out: `[QRIMAGE]` (Rik), `[PUBLIC_DESCRIPTION]` (content unknown), `[REC_*]` (buyer details on what is often a gift), `[CREATED_AT]` and `[ORDER_AT]` (timestamps). |
