@@ -43,6 +43,8 @@ type CartLine = {
   priceCents: number;
   creditCents: number | null;
   kind: "voucher" | "merch" | "players" | "free" | "giveaway";
+  /** The tab the item was added from (Tote bag is in Clothing and Shop; OS counts it there). */
+  category?: AppCategoryId;
   label: string;
   detail: string;
 };
@@ -62,7 +64,7 @@ const toInput = (l: CartLine) =>
     ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
     : l.free
       ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
-      : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents, ...(l.kind === "giveaway" ? { giveaway: true } : {}) };
+      : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents, ...(l.category ? { category: l.category } : {}), ...(l.kind === "giveaway" ? { giveaway: true } : {}) };
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 const validUntilLabel = () => {
   const d = new Date();
@@ -290,6 +292,7 @@ export default function HostApp() {
       // Same Quinbook item, separate line: sold and given-away units are booked apart.
       key: giveaway ? `giveaway:${v.itemId}` : `item:${v.itemId}`,
       itemId: v.itemId,
+      category: p.category,
       priceCents: giveaway ? 0 : v.priceCents,
       creditCents: null,
       kind: giveaway ? "giveaway" : "merch",

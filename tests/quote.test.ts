@@ -201,3 +201,16 @@ describe("VAT per tax group at sale start (2026-12-10)", () => {
     expect(logged.join(" ")).toMatch(/unknown Quinbook tax group for item \d+/);
   });
 });
+
+describe("Tote bag reports under the tab it was sold from (Rik, 2026-12-10)", () => {
+  const tote = cat.products.find((p) => p.name.toLowerCase().startsWith("tote bag") && p.category === "clothing")!.variants[0];
+  it.each([
+    ["clothing", "clothing"],
+    ["shop", "shop"],
+    [undefined, "clothing"], // no tab sent (old tablet): first match
+  ])("tab %s -> %s", (tab, expected) => {
+    const q = quoteCart(cat, [{ itemId: tote.itemId, qty: 1, priceCents: tote.priceCents, ...(tab ? { category: tab } : {}) }], host);
+    expect(q.ok).toBe(true);
+    expect(q.lines[0].category).toBe(expected);
+  });
+});
