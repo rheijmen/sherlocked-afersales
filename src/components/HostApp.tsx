@@ -153,6 +153,7 @@ export default function HostApp() {
   // Device gate on: the server's binding for this iPad is the truth; the local copy only holds the name.
   // Either way the chosen reader is checked against SumUp's current list: after a Solo is paired again
   // it gets a new id, and a stale id must lead to the reader picker, not to a failed sale.
+  const configKey = config ? (config.gate ?? "ok") : null;
   useEffect(() => {
     if (!config || config.gate) return;
     const pairedList = async (): Promise<PairedReader[] | null> => {
@@ -183,7 +184,8 @@ export default function HostApp() {
         setReader({ id, name: r.name });
       })
       .catch(() => {});
-  }, [config]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configKey]);
   const [giveawayAsk, setGiveawayAsk] = useState<{ product: Product; variant: Variant } | null>(null);
   const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -205,8 +207,16 @@ export default function HostApp() {
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
-    // Keep the last good config on the device, so an offline start still has the host list.
-    // No connection and nothing stored: an error, never the demo names.
+    // Stale-while-revalidate: show the last good config (host names) at once, then replace it with a
+    // fresh one from the server. Cold L1nda reads take seconds; the login screen must not wait for them.
+    // Host names only (no guest data). No connection and nothing stored: an error, never demo names.
+    let stored: Config | null = null;
+    try {
+      stored = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? "null");
+    } catch {
+      /* ignore */
+    }
+    if (stored && Array.isArray(stored.hosts) && stored.hosts.length) setConfig(stored);
     fetch("/api/config", { cache: "no-store" })
       .then(async (r) => {
         if (r.status === 401) {
@@ -218,6 +228,8 @@ export default function HostApp() {
         return r.json();
       })
       .then((c: Config) => {
+        // L1nda unreachable but a stored list exists: keep showing it. Auth/config errors stay visible.
+        if (c.hostsError === "l1nda_unreachable" && !c.gate && stored?.hosts?.length) return setConfig({ ...c, hosts: stored.hosts, hostsError: undefined });
         setConfig(c);
         if (!c.hostsError && !c.gate)
           try {
@@ -227,12 +239,6 @@ export default function HostApp() {
           }
       })
       .catch(() => {
-        let stored: Config | null = null;
-        try {
-          stored = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? "null");
-        } catch {
-          /* ignore */
-        }
         setConfig(stored ?? { hosts: [], hostsError: "l1nda_unreachable", defaultLocation: "beurs", dataMode: "live", ordersEnabled: false });
       });
   }, []);

@@ -58,3 +58,23 @@ describe("hosts from L1nda (metrics per room layer)", () => {
     expect(fullName({ id: 1, first_name: "Daan", middle_name: "de", last_name: "Groot" })).toBe("Daan de Groot");
   });
 });
+
+describe("L1nda metrics calls run in parallel (2026-12-10)", () => {
+  it("starts every layer's metrics call before the first one finishes", async () => {
+    vi.stubEnv("L1NDA_API_KEY", "test-key");
+    let inFlight = 0;
+    let peak = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const u = new URL(url);
+      if (u.pathname === "/api/layers/") return new Response(JSON.stringify(layers));
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 20));
+      inFlight--;
+      const pk = Number(u.pathname.split("/")[4]);
+      return new Response(JSON.stringify({ data: { employees: metrics[pk] ?? [] } }));
+    });
+    await rosterPeople({ layerNames: ["Architect", "Vault", "Alchemist"], todayLayers: ["Architect"] });
+    expect(peak).toBe(3);
+  });
+});

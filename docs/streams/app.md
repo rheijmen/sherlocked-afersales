@@ -477,3 +477,12 @@ A voucher keeps its remaining balance after partial use (Quinbook voucher 926D7I
 ## Tote bag report category (Rik via the os stream, 2026-12-10)
 
 The Tote bag stays in Clothing and Shop. `FIXED_REPORT_CATEGORY` is removed. The cart line carries the tab it was added from (`category`), the server quote picks the product in that tab, and the OS line's `category_id` is that tab. A request without a tab (older tablet) falls back to the first match. Lines are keyed by item, so if the same tote is added from both tabs into one cart, the tab of the first add wins. Tests in tests/quote.test.ts.
+
+## Faster start (2026-12-10)
+
+Measured (sandbox, read-only): L1nda layers 0.89 s, each layer's metrics call 0.85-0.96 s, sequential 4 layers 3.6 s vs parallel 1.7 s; SumUp /me 0.33 s, readers 0.17 s, status 0.25 s. Quinbook not measured (token freeze). Functions run in iad1 (Vercel logs).
+
+- Client stale-while-revalidate for `/api/config`: the stored config (host names only) is shown at once, the fresh one replaces it. When L1nda is unreachable the stored list stays; auth/config errors stay visible. Playwright: with `/api/config` delayed 4 s, the login letters were usable after 131 ms.
+- L1nda metrics calls per layer now run in parallel (test: all three in flight at once).
+- The device/reader check runs once per gate state, not on every config refresh.
+- Held (orchestrator): function region fra1 (`vercel.json` `"regions": ["fra1"]`) until the OS database location is known; persistent server cache (Data Cache) for hosts and catalogue. Quote and sale keep using fresh data.
