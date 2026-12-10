@@ -549,6 +549,15 @@ Fix (a Vercel setting; Rik or the orchestrator with Rik's OK; not done by this s
 
 Effect: only this hostname becomes reachable without a Vercel login; all `*.vercel.app` preview addresses stay protected. From then on our own device gate is the only lock on this hostname, so the tablets environment must keep the gate on (`DEVICE_CODES` and `DEVICE_GATE_SECRET` set, no `DEVICE_GATE=off`). Check afterwards, logged out: `/api/config` must answer 401 `device_not_enrolled`.
 
+### Resolved: hostname on Production, works in Safari and on the iPad mini 4 (2026-12-10)
+
+| Question | Tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Why did the iPad (and desktop Safari) show the Vercel login while Rik's usual browser worked? | Vercel API: project protection and domain | `ssoProtection` on, `all_except_custom_domains`; hostname on custom environment "tablets" | Rik: desktop Safari also showed Vercel; only the browser signed in to Vercel got through | Not the iPad, not Safari: Standard Protection covers every domain that is not a production domain |
+| Fix without a paid add-on | Rik's OK for one production deploy; orchestrator deployed b7108b1 to production; Rik moved the hostname to Production in Vercel (Settings, Domains, Edit) | Domain `customEnvironmentId` null, production deployment READY | Vercel API 2026-12-10; Rik: "Werkt op beide" (desktop Safari and iPad mini 4, iPadOS 15.8) | The app runs on the mini 4. "Require Log In" stays on for previews. |
+
+Still open after this: the hostname is readable by anyone who knows it until the whitelist is on (`DEVICE_GATE=off`, no list); ordering stays off and the EUR 1.00 cap stays. Not yet done on a device: a full walk through the sale flow in simulation, and the second and third iPad. The `?debug=1` overlay stays until all three iPads are set up, then it can go.
+
 ### Tablet names and DEVICE_CODES
 
 Names (Rik, via the orchestrator): "Aftersales Shop | Vault Architect" (first), "Aftersales Shop | Alchemist" (second), "Aftersales Shop | Brain Fog" (third, later). The runbook now uses them.
