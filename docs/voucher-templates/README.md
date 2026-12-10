@@ -18,7 +18,7 @@ Begin met het item TEST-VOUCHER, pas daarna de zes echte items.
 2. Kies de HTML-template (niet de standaardtemplate met achtergrondplaatje).
 3. Open `coupon-a4-print.html`, selecteer alles, kopieer en plak het over de bestaande inhoud.
 4. **Zet de variabele "Discount" aan.** Zonder dat vinkje blijft het vak "Voucher value" leeg. Dit moet per item.
-5. Zet ook aan, als Quinbook ze als vinkje toont: Code, Valid thru, Order ID, Order at.
+5. Zet ook aan, als Quinbook ze als vinkje toont: Code, Valid thru, Order number, Creation date.
 6. Sla op en maak een test-PDF (voorbeeldknop, of een testverkoop van TEST-VOUCHER).
 7. Loop de controlelijst hieronder na. Klopt alles, herhaal stap 1 t/m 5 voor de zes voucher-items.
 
@@ -29,7 +29,7 @@ Begin met het item TEST-VOUCHER, pas daarna de zes echte items.
 - Is het logo zichtbaar? Zo niet: verwijder in de HTML het stuk tussen `LOGO START` en `LOGO END`. De tekstregel "Sherlocked Escape Rooms" blijft dan staan.
 - Zijn de gouden kaders er?
 - Hoe ziet de datum bij "Valid Until" eruit?
-- Staat onderaan een ordernummer en een aankoopdatum?
+- Staat onderaan een ordernummer en een uitgiftedatum?
 
 Stuur me de test-PDF, dan werk ik de laatste dingen bij.
 

@@ -71,7 +71,7 @@ const couponSample = {
   '[CODE]': 'SAMPLE-7K4M-2Q9X',
   '[VALIDTHRU]': '09-12-2029',
   '[ORDER_ID]': 'TEST-000000',
-  '[ORDER_AT]': '09-12-2026',
+  '[DATE]': '09-12-2026',
 };
 
 // Stand-in for the blocks Quinbook injects itself; the real ones have Quinbook's own markup.
