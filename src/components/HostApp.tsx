@@ -23,9 +23,9 @@ import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
 import { LiveLoader } from "./LiveLoader";
-import { AppFooter } from "./AppFooter";
+import { AppFooter, AppMenu } from "./AppFooter";
 import { setAppBusy } from "./ServiceWorker";
-import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, LogoutIcon, ScanIcon } from "./icons";
+import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, PickupIcon, ScanIcon } from "./icons";
 
 // Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
 const Scanner = dynamic(() => import("./Scanner"), { ssr: false });
@@ -150,6 +150,7 @@ export default function HostApp() {
   const [chatLog, setChatLog] = useState<number[]>([]);
   const [showPrices, setShowPrices] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [quoteProblems, setQuoteProblems] = useState<{ quote: Quote } | null>(null);
   const [checking, setChecking] = useState(false);
@@ -808,20 +809,16 @@ export default function HostApp() {
 
   return (
     <>
-      <AppFooter busy={step === "pay" ? "payment" : cart.length ? "cart" : "idle"} onLogin={reset} />
       <LiveLoader active={guestLoading} label="Gasten ophalen | Fetching guests" onRetry={() => void loadGuests()} onClose={() => setGuestLoading(false)} />
       <LiveLoader active={!catalogue && loading} label="Producten ophalen | Fetching products" onRetry={() => void refresh()} />
       <div className="app">
         <nav className="rail">
           {(catalogue?.source === "demo" || config?.dataMode === "demo") && <div className="demotag">DEMO</div>}
+          {/* One menu behind the host name (Rik, 2026-12-10): Solo, Help, Refresh, Log out, version. */}
           <div className="who">
-            <b>{host.name}</b>
-            <button className="out" onClick={() => (cart.length && !step ? setConfirmOut(true) : reset())}>
-              Uitloggen <LogoutIcon />
-            </button>
-            <button className={`readerbtn ${reader ? "" : "none"}`} onClick={() => setReaderModal("show")}>
-              {deviceName ? `${shortDeviceName(deviceName)} · ` : ""}
-              {reader ? `Solo: ${reader.name}` : "Geen pinapparaat"}
+            <button className="whobtn" onClick={() => setMenuOpen(true)} aria-haspopup="dialog">
+              <b>{host.name}</b>
+              <span className={`whosub ${reader ? "" : "none"}`}>{reader ? `Solo: ${reader.name}` : "Geen Solo | No Solo"} · Menu ▾</span>
             </button>
           </div>
           {cats.map((c) => (
@@ -851,7 +848,7 @@ export default function HostApp() {
                 setChatOpen(false);
               }}
             >
-              <CheckIcon size={20} />
+              <PickupIcon />
               Pickup
             </button>
           )}
@@ -879,7 +876,29 @@ export default function HostApp() {
         </nav>
         <main className="main">{body}</main>
       </div>
-      {showChat && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
+      {(showChat || chatOpen) && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
+      {menuOpen && (
+        <AppMenu
+          readerName={reader?.name ?? null}
+          deviceName={deviceName ? shortDeviceName(deviceName) : null}
+          busy={step === "pay" ? "payment" : cart.length ? "cart" : "idle"}
+          onClose={() => setMenuOpen(false)}
+          onSolo={() => {
+            setMenuOpen(false);
+            setReaderModal("show");
+          }}
+          onHelp={() => {
+            setMenuOpen(false);
+            setChatOpen(true);
+          }}
+          onLogout={() => {
+            setMenuOpen(false);
+            if (step === "pay") return window.alert("Niet tijdens het betalen | Not during a payment");
+            if (cart.length) setConfirmOut(true);
+            else reset();
+          }}
+        />
+      )}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
       {readerModalEl}
       {giveawayAsk && (

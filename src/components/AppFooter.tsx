@@ -37,3 +37,42 @@ export function AppFooter({ busy, onLogin, info }: { busy: "idle" | "cart" | "pa
     </div>
   );
 }
+
+/**
+ * The app menu behind the host name (Rik, 2026-12-10): Solo, Help, Refresh, Log out, version.
+ * Large touch targets, bilingual, little text. Refresh keeps the cart/payment guard.
+ */
+export function AppMenu(props: { readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void }) {
+  const refresh = () => {
+    if (props.busy === "payment") return window.alert("Niet tijdens het betalen | Not during a payment");
+    if (props.busy === "cart" && !window.confirm("Winkelwagen gaat verloren. Toch vernieuwen? | Cart will be lost. Continue?")) return;
+    void hardRefresh();
+  };
+  return (
+    <div className="modal" role="dialog" aria-label="Menu" onClick={props.onClose}>
+      <div className="panel appmenu" onClick={(e) => e.stopPropagation()}>
+        <button className="menuitem" onClick={props.onSolo}>
+          <b>{props.readerName ? `Solo: ${props.readerName}` : "Solo koppelen | Connect Solo"}</b>
+          {props.deviceName && <span>{props.deviceName}</span>}
+        </button>
+        <button className="menuitem" onClick={props.onHelp}>
+          <b>Help</b>
+        </button>
+        <button className="menuitem" onClick={refresh}>
+          <b>Refresh</b>
+          <span>Cache legen | Clear cache</span>
+        </button>
+        <button className="menuitem" onClick={props.onLogout}>
+          <b>Uitloggen | Log out</b>
+        </button>
+        <p className="menuver">
+          v {BUILD_SHA}
+          {builtAt ? ` · ${builtAt}` : ""}
+        </p>
+        <button className="ghost" onClick={props.onClose}>
+          Sluiten | Close
+        </button>
+      </div>
+    </div>
+  );
+}
