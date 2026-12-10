@@ -206,7 +206,7 @@ Belangrijk: het icoon is een eigen app met eigen geheugen, los van Safari. Alles
 
 C. App instellen (in de app van het icoon)
 12. Open "Beurs Shop". Draai de iPad liggend.
-13. Staat het adres van de Beurs op de IP-lijst (zie sectie 9), dan sla je deze stap over: je ziet direct het scherm "Kies eerst een pinapparaat". Zonder IP-lijst, of buiten de Beurs: je ziet het scherm "Connect this iPad | Koppel deze iPad" (of "Geen toegang vanaf hier") met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
+13. Geen code nodig (Rik, 2026-12-10): je ziet direct het scherm "Kies eerst een pinapparaat". Zie je toch "Geen toegang vanaf hier", dan staat het adres van dit netwerk niet op de IP-lijst (sectie 9); het scherm toont welk adres je moet laten toevoegen. Alleen als er nog met koppelcodes wordt gewerkt zie je "Connect this iPad | Koppel deze iPad" met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
 14. Je ziet "Kies eerst een pinapparaat" met de Solo's. Kies de Solo die bij deze iPad hoort.
 15. Kies daarna een naam om in te loggen. Voor de test: letter A, "Test Account".
 16. Wisselen kan later via "Solo: <naam>" links onder je naam. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
@@ -597,6 +597,16 @@ Points to settle before relying on it:
 | 5 | How does the cockpit's admin login work today, and is its code somewhere this stream can read? | "Exactly the same" needs the original to copy |
 
 Work split, if Rik confirms: os stream adds the `beurs` settings key and its screen; app stream changes `src/proxy.ts` and `src/lib/device-gate.ts` (allow by IP, keep the cookie as admin route) and the start screen; tablets stream re-tests (the same attacks as section 7, plus a request from a non-listed address) and rewrites the runbook. Until this is live the current code per iPad stays on: the hostname is public.
+
+### State of access on 2026-12-10, 02:40 UTC
+
+Two things Rik said the same night, in this order:
+1. To the orchestrator: no enrolment codes for the iPads ("ik wil die codes niet meer"). The gate is switched off with `DEVICE_GATE=off` on the "tablets" environment (Rik sets it himself). `DEVICE_CODES` and `DEVICE_GATE_SECRET` are then unused.
+2. To this stream, afterwards: do exactly what the cockpit does, an IP whitelist with an admin way in, addresses stored in OS. That is what is built below.
+
+What `DEVICE_GATE=off` means while it is set: every `/api` route on `https://aftersalesshop.sherlocked.nl` answers anyone who knows the address. The whitelist is not consulted either, because the whole gate is off. In live mode that is the host names from L1nda, the catalogue and stock, and the names and ids of the paired Solos. So, until Rik decides about go-live: `ORDERS_ENABLED` stays off and the amount cap (`SUMUP_MAX_AMOUNT_CENTS` 100) stays on.
+
+How the two fit together: with the whitelist, the tablets at the Beurs need no code at all. To get "no codes" and still keep outsiders out, remove `DEVICE_GATE=off`, put the Beurs addresses in `ALLOWED_IPS` (or in OS once PR 35 is live) and deploy. `DEVICE_CODES` may then stay empty: tablets on a listed address get in, anyone else sees "Geen toegang vanaf hier". A code is only needed if an admin wants in from elsewhere.
 
 ### Built (2026-12-10)
 
