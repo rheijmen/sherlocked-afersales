@@ -204,3 +204,23 @@ describe("TEST_SKUS: TEST-VOUCHER in Test for test hosts only (2026-12-10)", () 
     expect(visibleCategories({ id: "l1nda-1", name: "Host" }, "beurs").some((x) => x.id === "test")).toBe(false);
   });
 });
+
+describe("VAT from the Quinbook tax group (2026-12-10)", () => {
+  it("13136 is 9%; an unknown group is null, never 0", async () => {
+    const { taxRateOf } = await import("@/lib/catalogue/build");
+    expect(taxRateOf({ iTaxgroup: 13136, taxrate: 0 })).toBe(9);
+    expect(taxRateOf({ iTaxgroup: 99999, taxrate: 0 })).toBeNull();
+    expect(taxRateOf({ iTaxgroup: 99999, taxrate: 21 })).toBe(21);
+  });
+  it("OS line gets 900 bps for 9% and null for unknown", async () => {
+    const { toOsRows } = await import("@/lib/order/os-log");
+    const sale = {
+      id: "s1", status: "pending", hostId: "l1nda-1", hostName: "Host", location: "beurs", testHost: false, createdAt: "2026-12-10T10:00:00Z", totalCents: 100,
+      lines: [
+        { key: "a", itemId: 1, sku: 1, kind: "merch", category: "shop", name: "Mug", size: null, qty: 1, priceCents: 100, taxRate: 9 },
+        { key: "b", itemId: 2, sku: 2, kind: "merch", category: "shop", name: "Odd", size: null, qty: 1, priceCents: 0, taxRate: null },
+      ],
+    } as never;
+    expect(toOsRows(sale).lines.map((l) => l.vat_rate_bps)).toEqual([900, null]);
+  });
+});

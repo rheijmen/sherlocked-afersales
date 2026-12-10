@@ -1,4 +1,4 @@
-import { allowsGiveaway, CATEGORIES, ROOMS, TEST_SKUS, type AppCategory } from "@/config/app";
+import { allowsGiveaway, CATEGORIES, ROOMS, TAX_GROUP_RATES, TEST_SKUS, type AppCategory } from "@/config/app";
 import type { QuinbookStockItem, QuinbookStockResponse } from "@/lib/quinbook/types";
 import type { Catalogue, Product, RoomPriceRow, Variant } from "./types";
 
@@ -83,8 +83,15 @@ function toVariant(item: QuinbookStockItem, size: string | null, voucher: boolea
     priceCents: toCents(item.price),
     creditCents: voucher ? toCents(item.digitalValue) : null,
     stock: voucher || !item.hasStock ? null : (item.totalStock ?? 0),
-    taxRate: item.taxrate,
+    taxRate: taxRateOf(item),
   };
+}
+
+/** VAT % from the tax group; Quinbook's own taxrate only when it is a real (non-zero) value; else null. */
+export function taxRateOf(item: Pick<QuinbookStockItem, "iTaxgroup" | "taxrate">): number | null {
+  const mapped = item.iTaxgroup == null ? undefined : TAX_GROUP_RATES[item.iTaxgroup];
+  if (mapped !== undefined) return mapped;
+  return item.taxrate > 0 ? item.taxrate : null;
 }
 
 const isVoucher = (i: QuinbookStockItem) => i.type === "DIGITAL" && i.digitalType === "COUPON";

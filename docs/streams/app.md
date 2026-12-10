@@ -457,3 +457,15 @@ Not covered by a syntax scan: runtime APIs newer than Safari 15.0 in client code
 Order for the preview: (1) Rik sets `DATABASE_URL` (Preview only); (2) call `/api/os-health` from an enrolled iPad or browser; (3) only when it says `ok: true`, Rik sets `OS_SALES_LOG_ENABLED=1`. Writes still only happen on a sale, and sales need `ORDERS_ENABLED` (off).
 
 Still untested against the real table: the INSERT/UPDATE statements and the jsonb session store (only against a fake client with the OS constraints), the conflict handling on the real unique keys, the purge of old sessions, the pooler with `prepare: false`, and connection limits on Vercel (pool max 3 per instance).
+
+## Sale guards, TEST-VOUCHER, VAT mapping (2026-12-10)
+
+| Change | What |
+|---|---|
+| G-A | `POST /api/sales` answers 503 `durable_log_required` when `ORDERS_ENABLED` is on but the OS sale log is off (`OS_SALES_LOG_ENABLED` + `DATABASE_URL`). Checked before the quote and before the Solo. The tablet shows "Afrekenen staat uit. Meld het de manager." Orders off: unchanged (`orders_disabled`, simulation). |
+| G-B | Every `needs_repair` and `amount_mismatch` logs one `NEEDS_REPAIR {json}` line: saleId, hostId, device, location, totalCents, SumUp transaction code, error (emails masked, max 300 chars). No guest data, no secrets. |
+| G-C | Two 404s while polling a sale: the tablet shows "Status onbekend / Kijk in SumUp of er betaald is. Niet opnieuw laten betalen." instead of polling forever. |
+| TEST_SKUS | `TEST_SKUS = [238525]` (TEST-VOUCHER) in src/config/app.ts: listed in the Test category whatever its Quinbook category. Test is visible to test hosts only, and the server quote refuses test items for other hosts. The server uses the same `buildCatalogue`, so price check and order see the same item. |
+| VAT | `TAX_GROUP_RATES = { 13136: 9 }`. The live API gives taxrate 0, so the rate comes from iTaxgroup; an unknown group is `null` (OS `vat_rate_bps` null), never 0. `/api/os-health` reports `vatRateNullable`; if the column is NOT NULL, a line with an unknown group would fail the insert (today all After Sales items are 13136). |
+
+The cart-before-payment idea is parked for the quinbook stream.

@@ -66,6 +66,13 @@ export const HOSTS: Host[] = [
  */
 export const TEST_SKUS: number[] = [238525];
 
+/**
+ * VAT rate (%) per Quinbook tax group. The live stock API returns taxrate 0 for every item, so the
+ * rate comes from iTaxgroup. 13136 = 9% (all After Sales products, CLAUDE.md). Any other group is
+ * "unknown" (null), never 0, so a report cannot silently show 0% VAT. Full list: quinbook stream.
+ */
+export const TAX_GROUP_RATES: Record<number, number> = { 13136: 9 };
+
 export type AppCategoryId = "vouchers" | "players" | "clothing" | "shop" | "specials" | "test";
 
 export type AppCategory = {

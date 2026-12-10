@@ -60,7 +60,7 @@ export type QuotedLine = {
   category: ReportCategory;
   name: string;
   size: string | null;
-  taxRate: number;
+  taxRate: number | null;
   /** Players lines only. */
   booking?: { ref: string; room: string; from: number; to: number };
   /** Free-amount lines only: the host's mandatory note. */

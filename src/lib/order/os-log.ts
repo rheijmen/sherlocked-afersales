@@ -58,7 +58,7 @@ export type OsLineRow = {
   category_id: ReportCategory;
   quantity: number;
   unit_price_paid_cents: number;
-  vat_rate_bps: number;
+  vat_rate_bps: number | null;
 };
 
 /** Pure mapping of a sale to the OS rows (agreed answers a-e with the os stream). */
@@ -85,7 +85,7 @@ export function toOsRows(sale: Sale): { sale: OsSaleRow; lines: OsLineRow[] } {
       category_id: sale.testHost ? "test" : l.category,
       quantity: l.qty,
       unit_price_paid_cents: l.priceCents,
-      vat_rate_bps: Math.round(l.taxRate * 100),
+      vat_rate_bps: l.taxRate == null ? null : Math.round(l.taxRate * 100), // null = unknown tax group
     })),
   };
 }
