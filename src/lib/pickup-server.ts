@@ -5,7 +5,7 @@ import { ACCESS_HEADER, gateConfig } from "@/lib/device-gate";
 import { serverEnv } from "@/lib/env";
 import { amsterdamDate } from "@/lib/l1nda";
 import { osDb, osDbEnabled } from "@/lib/os-db";
-import { appendNote, HOST_APP_NOTE, pickupNoteLine, sortPickups, toPickupOrders, type PickupOrder, type QbPickupOrder } from "@/lib/pickup";
+import { appendNote, decodeNote, HOST_APP_NOTE, pickupNoteLine, sortPickups, toPickupOrders, type PickupOrder, type QbPickupOrder } from "@/lib/pickup";
 import { quinbookGet, quinbookWrite } from "@/lib/quinbook/client";
 
 const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim());
@@ -30,8 +30,8 @@ function demoOrders(today: string): QbPickupOrder[] {
   const paid = { vendorType: "online", total: 50, totalPayed: 50 };
   return [
     { iOrder: 900001, ...paid, serviceAt: `${today}T18:00:00`, customer: { firstName: "Julia", lastName: "Schneider", emailAddress: "julia.schneider@example.com" }, orderItems: [{ iOrderItem: 1, type: "stockitems", iSku: 950048, quantity: 1 }, { iOrderItem: 2, type: "ticketpools", iEvent: 14287, quantity: 4 }] },
-    { iOrder: 900002, ...paid, serviceAt: `${today}T20:15:00`, customer: { firstName: "Lucas", lastName: "Martin", emailAddress: "lucas.martin@example.com" }, orderItems: [{ iOrderItem: 3, type: "stockitems", iSku: 950048, quantity: 2 }] },
-    { iOrder: 900003, ...paid, serviceAt: "2026-12-01T19:00:00", customer: { firstName: "Emma", lastName: "Laurent", emailAddress: "emma.laurent@example.com" }, orderItems: [{ iOrderItem: 4, type: "stockitems", iSku: 950048, quantity: 1 }] },
+    { iOrder: 900002, ...paid, serviceAt: `${today}T20:15:00`, customer: { firstName: "Lucas", lastName: "Martin", emailAddress: "lucas.martin@example.com" }, orderItems: [{ iOrderItem: 3, type: "stockitems", iSku: 950048, quantity: 2 }, { iOrderItem: 5, type: "ticketpools", iEvent: 12943, quantity: 2 }] },
+    { iOrder: 900003, ...paid, serviceAt: "2026-12-01T19:00:00", customer: { firstName: "Emma", lastName: "Laurent", emailAddress: "emma.laurent@example.com" }, orderItems: [{ iOrderItem: 4, type: "stockitems", iSku: 950048, quantity: 1 }, { iOrderItem: 6, type: "ticketpools", iEvent: 12770, quantity: 4 }] },
   ];
 }
 
@@ -85,7 +85,9 @@ export async function openPickups(): Promise<{ orders: PickupOrder[]; store: boo
   if (osDbEnabled() && ids.length) {
     const db = await osDb();
     for (const r of await db.query("select quinbook_order_id from aftersales_sales where quinbook_order_id = any($1::text[])", [ids.map(String)])) appOrderIds.add(Number(r.quinbook_order_id));
-    if (sql) for (const r of await sql.query("select i_order_item, sum(quantity)::int as q from aftersales_pickups where i_order = any($1::bigint[]) group by i_order_item", [ids])) collected.set(Number(r.i_order_item), Number(r.q));
+    if (sql)
+      for (const r of await sql.query("select quinbook_order_item_id, sum(qty)::int as q from aftersales_pickups where quinbook_order_id = any($1::text[]) group by quinbook_order_item_id", [ids.map(String)]))
+        collected.set(Number(r.quinbook_order_item_id), Number(r.q));
   }
   const list = sortPickups(toPickupOrders(raw, { since, merch: await merchMap(), appOrderIds, collected }), today);
   cache = { at: Date.now(), list };
@@ -113,8 +115,8 @@ export async function collect(input: CollectInput): Promise<CollectResult> {
   const detail = await quinbookGet<QbPickupOrder & { items?: QbPickupOrder["orderItems"] }>(`/v2/order/${input.iOrder}`);
   if (detail.cancelled || detail.status === 8) return { ok: false, error: "order_cancelled", status: 409 };
   const order: QbPickupOrder = { ...detail, orderItems: detail.items ?? detail.orderItems, iOrder: input.iOrder };
-  const collectedRows = await sql.query("select i_order_item, sum(quantity)::int as q from aftersales_pickups where i_order = $1 group by i_order_item", [input.iOrder]);
-  const collected = new Map(collectedRows.map((r) => [Number(r.i_order_item), Number(r.q)]));
+  const collectedRows = await sql.query("select quinbook_order_item_id, sum(qty)::int as q from aftersales_pickups where quinbook_order_id = $1 group by quinbook_order_item_id", [String(input.iOrder)]);
+  const collected = new Map(collectedRows.map((r) => [Number(r.quinbook_order_item_id), Number(r.q)]));
   const appIds = new Set<number>((await sql.query("select quinbook_order_id from aftersales_sales where quinbook_order_id = $1", [String(input.iOrder)])).map((r) => Number(r.quinbook_order_id)));
   const open = toPickupOrders([order], { since, merch: await merchMap(), appOrderIds: appIds, collected })[0];
   if (!open || HOST_APP_NOTE.test(detail.internalInfo ?? "")) return { ok: false, error: "not_open", status: 409 };
@@ -126,9 +128,10 @@ export async function collect(input: CollectInput): Promise<CollectResult> {
   for (const l of input.lines) {
     const line = open.lines.find((x) => x.iOrderItem === l.iOrderItem)!;
     await sql.query(
-      `insert into aftersales_pickups (pickup_id, collect_id, i_order, i_order_item, sku, product_name, quantity, host_id, host_name, device, collected_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (collect_id, i_order_item) do nothing`,
-      [`${input.collectId}:${l.iOrderItem}`, input.collectId, input.iOrder, l.iOrderItem, line.sku, line.size ? `${line.name} · ${line.size}` : line.name, l.qty, input.hostId, input.hostName, input.device, at.toISOString()],
+      // Schema: os stream migration 0019 (crm-portal PR 39).
+      `insert into aftersales_pickups (collect_id, quinbook_order_id, quinbook_order_item_id, sku, product_name, qty, host_id, host_name, device, collected_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (quinbook_order_item_id, collect_id) do nothing`,
+      [input.collectId, String(input.iOrder), String(l.iOrderItem), String(line.sku), line.size ? `${line.name} · ${line.size}` : line.name, l.qty, input.hostId, input.hostName, input.device ?? "", at.toISOString()],
     );
   }
   cache = null;
@@ -138,8 +141,16 @@ export async function collect(input: CollectInput): Promise<CollectResult> {
   try {
     const hm = new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "short", timeStyle: "short" }).format(at);
     const lineText = pickupNoteLine(hm, input.lines.map((l) => { const x = open.lines.find((y) => y.iOrderItem === l.iOrderItem)!; return { qty: l.qty, name: x.name, size: x.size }; }), input.hostName);
-    const fresh = await quinbookGet<{ internalInfo?: string | null }>(`/v2/order/${input.iOrder}`);
-    await quinbookWrite("PATCH", `/v2/order/${input.iOrder}/flags`, { internalInfo: appendNote(fresh.internalInfo, lineText) }, `pickup-${input.collectId}`);
+    // PATCH replaces the whole note; Quinbook returns changeLog [{type:"internalInfo", old, update}]
+    // (quinbook stream, 2026-12-10). If `old` differs from what we read, someone edited the note in
+    // between: re-read once and write again with both edits.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const fresh = await quinbookGet<{ internalInfo?: string | null }>(`/v2/order/${input.iOrder}`);
+      if (decodeNote(fresh.internalInfo).includes(lineText)) break; // already written (retry)
+      const res = await quinbookWrite<{ changeLog?: { type?: string; old?: string | null }[] }>("PATCH", `/v2/order/${input.iOrder}/flags`, { internalInfo: appendNote(fresh.internalInfo, lineText) }, `pickup-${input.collectId}-${attempt}`);
+      const old = res?.changeLog?.find((c) => c.type === "internalInfo")?.old;
+      if (old == null || decodeNote(old) === decodeNote(fresh.internalInfo)) break;
+    }
     await sql.query("update aftersales_pickups set note_written = true where collect_id = $1", [input.collectId]);
     return { ok: true, note: "written" };
   } catch (e) {

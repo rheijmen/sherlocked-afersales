@@ -2,7 +2,8 @@
 // collects at the desk. Quinbook has no "collected" state, so that lives in Sherlocked OS
 // (aftersales_pickups). Stock is not touched: Quinbook lowers it at the sale and has no stock write.
 //
-// A line is open when: the order is not cancelled, vendorType is not "onsite" (desk/backend/host-app
+// A line is open when: the order has a booking line (ticketpools; upsells are always tied to a
+// booking), the order is not cancelled, vendorType is not "onsite" (desk/backend/host-app
 // orders are handed over on the spot), the order is paid (totalPayed >= total), the order is not a
 // host-app sale (OS quinbook_order_id, or the "host-app sale=" note), the line is type "stockitems"
 // with an iSku of our merch catalogue, the order date is on/after PICKUP_SINCE, and OS has not
@@ -42,6 +43,8 @@ export function toPickupOrders(
     if ((o.vendorType ?? "").toLowerCase() === "onsite") continue;
     if (!(typeof o.total === "number" && typeof o.totalPayed === "number" && o.totalPayed >= o.total && o.total > 0)) continue;
     if (opts.appOrderIds.has(o.iOrder) || HOST_APP_NOTE.test(o.internalInfo ?? "")) continue;
+    // Real pickups are Quinbook's own upsell in the booking flow: always on an order with a booking line.
+    if (!(o.orderItems ?? []).some((it) => it.type === "ticketpools")) continue;
     const date = (o.serviceAt || o.createdAt || "").slice(0, 10);
     if (!date || date < opts.since) continue;
     const lines: PickupLine[] = [];

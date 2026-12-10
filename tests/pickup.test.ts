@@ -5,11 +5,12 @@ import { appendNote, pickupNoteLine, sortPickups, toPickupOrders, type QbPickupO
 const merch = new Map([[950048, { name: "Hat", size: "Blue" }]]);
 const base = { vendorType: "online", total: 25, totalPayed: 25, serviceAt: "2026-12-10T18:00:00", customer: { firstName: "Julia", lastName: "Schneider", emailAddress: "julia@example.com" } };
 const line = (iOrderItem: number, quantity = 1, iSku = 950048) => ({ iOrderItem, type: "stockitems", iSku, quantity });
+const booking = { iOrderItem: 99, type: "ticketpools", iEvent: 12770, quantity: 4 };
 const opts = (o: Partial<Parameters<typeof toPickupOrders>[1]> = {}) => ({ since: "2026-12-01", merch, appOrderIds: new Set<number>(), collected: new Map<number, number>(), ...o });
 
 describe("Pickup: which lines are open", () => {
   it("paid online merch shows, with first name + initial and masked email, no price", () => {
-    const r = toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11, 2)] }], opts());
+    const r = toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11, 2), booking] }], opts());
     expect(r).toEqual([{ iOrder: 1, date: "2026-12-10T18:00", shortName: "Julia S.", maskedEmail: expect.not.stringContaining("julia@"), lines: [{ iOrderItem: 11, sku: 950048, name: "Hat", size: "Blue", ordered: 2, collected: 0, open: 2 }] }]);
     expect(JSON.stringify(r)).not.toMatch(/price|25/);
   });
@@ -21,13 +22,14 @@ describe("Pickup: which lines are open", () => {
     ["host-app order in OS", {}, opts({ appOrderIds: new Set([1]) })],
     ["host-app note", { internalInfo: "host-app sale=s1 host=x" }],
     ["before PICKUP_SINCE", { serviceAt: "2026-11-30T10:00:00" }],
+    ["shop-only order without a booking (like test order 11906599)", { orderItems: [{ iOrderItem: 11, type: "stockitems", iSku: 950048, quantity: 1 }] }],
   ])("%s -> hidden", (_n, patch, o) => {
-    expect(toPickupOrders([{ iOrder: 1, ...base, ...patch, orderItems: [line(11)] }], o ?? opts())).toEqual([]);
+    expect(toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11), booking], ...patch }], o ?? opts())).toEqual([]);
   });
   it("gift cards and booking lines are not pickup items; collected quantity is subtracted", () => {
-    const r = toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11, 3), line(12, 1, 123456), { iOrderItem: 13, type: "ticketpools", quantity: 4 }] }], opts({ collected: new Map([[11, 2]]) }));
+    const r = toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11, 3), line(12, 1, 123456), booking] }], opts({ collected: new Map([[11, 2]]) }));
     expect(r[0].lines.map((l) => [l.iOrderItem, l.open])).toEqual([[11, 1]]);
-    expect(toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11, 2)] }], opts({ collected: new Map([[11, 2]]) }))).toEqual([]);
+    expect(toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11, 2), booking] }], opts({ collected: new Map([[11, 2]]) }))).toEqual([]);
   });
   it("sort: today, then overdue newest first, then upcoming", () => {
     const o = (iOrder: number, date: string) => ({ iOrder, date, shortName: "", maskedEmail: "", lines: [] });
