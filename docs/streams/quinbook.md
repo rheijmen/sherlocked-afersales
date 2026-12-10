@@ -544,3 +544,14 @@ After Rik reported the item "on 9%" with stock booked in: sku 239188, price 15.0
 ### Mary's Dream Journal re-check 3 (2026-12-10 ~01:22 UTC, read-only, `GET /v1/stock/en`)
 
 sku 239188: **iTaxgroup 13136** (fixed), price 15.00, categoryIds 5545, visibleOffline true, totalStock 4. The eight other items in group 13174 (Time Crimes 126499, TC Off-site 232567, ROOM10 232570, Assisted Booking (Admin fee) 234022, BotB 233020/233026/233032/233035) are all still on 13174, with the same prices as before. Their assignment is unchanged. Whether the rate of group 13174 itself was edited cannot be seen through the API. Nothing was changed.
+
+### TEST-VOUCHER cleanup attempt (2026-12-10 ~01:30 UTC, Rik's direct OK in this session: "Annuleer en blokkeer")
+
+| Step | Call | Result | Evidence |
+|---|---|---|---|
+| Pre-check | `GET /v2/order/11903446` | 200: status 9, total 1.00, paid 1.00 (ref TEST-NO-REAL-MONEY), customer 6736797, 1x sku 238525, issued coupon 4580644 | req 2329eeeeba45414291ab7eb8d603e8e4 |
+| Disable coupon | `POST /v1/Coupons/cash/4580644/disable {disabled:true, disabledReason:"TEST-VOUCHER cleanup"}` | **403 AUTH_INSUFFICIENT_PERMISSIONS, missing ADD-CASHCOUPONS** | req cd88a04fd7a34c57b1e3b0539b06ce2c |
+| Cancel order | `POST /v2/order/11903446/cancel {refundMethod:"onsite", reason:"TEST-VOUCHER cleanup", reference:"TEST-NO-REAL-MONEY"}` | **403 AUTH_INSUFFICIENT_PERMISSIONS, missing 8-BOOKINGS** | req 916bcd062bfe4876843b47a8d081c24b |
+| Post-check | `GET /v2/order/11903446`, `GET /v1/Coupons/4580644` | order still status 9, paid 1.00; coupon disabledAt null, usedCount 0 | req b2b55201583a4e8baf76d1984d65d37c, a059f329ab374a47a94e80a1084e83ff |
+
+Conclusion: nothing changed; the API user lacks ADD-CASHCOUPONS and 8-BOOKINGS. The cancel of 11896426 on 2026-12-09 worked, so 8-BOOKINGS was dropped when the permissions were reset. ADD-CASHCOUPONS is also the permission the docs list for `POST /v1/Coupons/cash`, which very likely explains the old 403 on creating a value coupon. Rik must add both permissions to the API user in the backend (or disable the coupon and cancel the order there by hand); I retry on his word. Test data still open: order 11903446, coupon 4580644, item TEST-VOUCHER 238525.
