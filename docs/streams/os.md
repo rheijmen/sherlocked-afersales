@@ -371,4 +371,4 @@ Beurs Settings is a top-level menu entry with tabs IP whitelisting, Shifts, Lead
 | next build | pass |
 | Browser / real DB / real services | not tested |
 
-Status: draft PR https://github.com/SherlockedTeam/sherlocked-crm-portal/pull/37. No migration. Merge and deploy wait for Rik's OK per step; cockpit whitelist switch is a separate step.
+Status: LIVE. Rik OK'd merge and deploy in this session (2026-12-10). PR #37 squash-merged as c0a1767 (on top of #38); deploy run 48581403395 success, no migration. Not verified in a browser: os.sherlocked.nl is blocked from this container (proxy 403). Cockpit whitelist switch remains a separate step.
