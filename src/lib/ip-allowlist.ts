@@ -37,6 +37,15 @@ export function ipsFromSetting(value: unknown): string[] {
   return [...new Set(value.map((e) => canonicalIp((e as { ip?: unknown } | null)?.ip)).filter(isIpAddress))];
 }
 
+/** Beurs Settings in OS: one row per address, assigned per app. Only active rows for this app count. */
+export const OS_WHITELIST_SQL =
+  "select w.address from beurs_ip_whitelist w join beurs_ip_whitelist_apps a on a.entry_id = w.id where w.active and a.app = $1";
+
+/** Own switch for the OS whitelist read, independent of the sales log: OS_IP_WHITELIST_ENABLED plus DATABASE_URL. */
+export function osWhitelistEnabled(env: Record<string, string | undefined>): boolean {
+  return /^(1|true|on|yes)$/i.test((env.OS_IP_WHITELIST_ENABLED ?? "").trim()) && !!(env.DATABASE_URL ?? "").trim();
+}
+
 export function isIpAllowed(ip: string | null, list: string[]): boolean {
   const c = canonicalIp(ip);
   return !!c && list.includes(c);
@@ -58,7 +67,7 @@ let cache: { at: number; value: Allowlist } | null = null;
 
 /**
  * The current whitelist. Never throws: when OS cannot be read the last good list is kept, then the
- * env fallback. `readOs` returns the raw json.ipWhitelist value, or null when OS is not connected.
+ * env fallback. `readOs` returns the OS rows as [{ip}], or null when OS is not connected.
  */
 export async function loadAllowlist(readOs: () => Promise<unknown | null>, env: Record<string, string | undefined>, now = Date.now()): Promise<Allowlist> {
   if (cache && now - cache.at < CACHE_MS) return cache.value;

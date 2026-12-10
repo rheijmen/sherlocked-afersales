@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_HEADER, codeFingerprint, DEVICE_COOKIE, DEVICE_HEADER, signDevice } from "@/lib/device-gate";
-import { canonicalIp, clearAllowlistCache, clientIp, ipsFromSetting, isIpAllowed, loadAllowlist, parseIpList } from "@/lib/ip-allowlist";
+import { canonicalIp, clearAllowlistCache, clientIp, ipsFromSetting, isIpAllowed, loadAllowlist, OS_WHITELIST_SQL, osWhitelistEnabled, parseIpList } from "@/lib/ip-allowlist";
 
 const SECRET = "s".repeat(40);
 const CODE = "AAAABBBBCCCCDDDD";
@@ -165,5 +165,18 @@ describe("routes for a tablet that got in by IP", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
     const bad = await POST(new Request("https://shop.example/api/device/reader", { method: "POST", headers: { [ACCESS_HEADER]: "ip" }, body: JSON.stringify({ readerId: "rdr_FAKE" }) }));
     expect(bad.status).toBe(400);
+  });
+});
+
+describe("OS whitelist read (Beurs Settings table)", () => {
+  it("has its own switch and needs DATABASE_URL", () => {
+    expect(osWhitelistEnabled({ OS_IP_WHITELIST_ENABLED: "true", DATABASE_URL: "postgres://x" })).toBe(true);
+    expect(osWhitelistEnabled({ OS_IP_WHITELIST_ENABLED: "true" })).toBe(false);
+    expect(osWhitelistEnabled({ OS_SALES_LOG_ENABLED: "true", DATABASE_URL: "postgres://x" })).toBe(false);
+    expect(osWhitelistEnabled({ OS_IP_WHITELIST_ENABLED: "off", DATABASE_URL: "postgres://x" })).toBe(false);
+  });
+  it("reads only active rows assigned to the app", () => {
+    expect(OS_WHITELIST_SQL).toMatch(/where w\.active and a\.app = \$1/);
+    expect(OS_WHITELIST_SQL).toMatch(/join beurs_ip_whitelist_apps a on a\.entry_id = w\.id/);
   });
 });
