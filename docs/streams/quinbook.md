@@ -507,3 +507,16 @@ Findings that matter:
 - Mail with `silent:false` should have gone to the test contact (Newground). PDF attachment: TEST-VOUCHER has `generateDocument:false`; Rik to check whether the PDF came with the mail.
 
 Created and left in place (not redeemed, refunded or cancelled; Rik decides): cart 24484 (consumed), order 11903446 (01905170.00027568), payment 16293901 (1.00 sumup, no real money), coupon 4580644.
+
+### VAT and voucher-balance decisions (Rik, 2026-12-10, via orchestrator)
+
+- VAT: clothing, games, mug and Home Mysteries Bundle at 21% (tax group 14214 "Products"); only Mary's Dream Journal and the vouchers at 9% (13136 "In Person Players"). Current state (read-only, `f4cded1f29d84c82bedbd97538f239e5`): all clothing, games (238981, 238984, 238987), mug 238990 and bundle 239050 are on 14214, vouchers on 13136. Mary's Dream Journal is not in the catalogue any more (both earlier skus 173547 and 173562 are gone, `ecb6dc456a4c4a17b6a4b839a260b41e`); if it should be sold, Rik recreates it on 13136.
+- Voucher balance: a voucher keeps its remaining balance (Rik's screenshot of an existing voucher: value 159.00, redeemed 149.00, remaining 10.00). This matches `availableCount 100` / `oncePerOrder false`. The redemption test is not needed. Guest text must not say "single use" or "unused value expires"; say the remaining balance stays on the code until it expires.
+
+### Test data still open
+
+| What | Id | State | Waiting for |
+|---|---|---|---|
+| Order (TEST-VOUCHER template test) | 11903446 / 01905170.00027568 | COMPLETED, 1.00 recorded as `sumup` "TEST-NO-REAL-MONEY" (payment 16293901) | Rik: keep or refund + cancel |
+| Coupon from that order | 4580644 | active, value 1.00, valid until 2029-12-10 | Rik |
+| Item TEST-VOUCHER | sku 238525 | offline only, no category | Rik: delete when testing ends |
