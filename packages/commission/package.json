@@ -1,0 +1,19 @@
+{
+  "name": "@sherlocked/commission",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Framework-agnostic host commission rules, report and CSV export for After Sales (Sherlocked OS / host app).",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=22.6"
+  }
+}
