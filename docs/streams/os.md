@@ -16,6 +16,10 @@ Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 202
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
 | Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
 
+## Beurs Settings live (2026-12-10)
+
+With Rik's OK ("Merge migreer deploy", 2026-12-10): PR #36 squash-merged (e5a253f); "Database migratie (handmatig)" run 48563413533 succeeded (0018); "Vercel Deploy (handmatig)" run 48563694802 succeeded. Tables are empty; the cockpit still uses its own tab and live list. Next steps, each with Rik's OK: Import on /beurs-settings, check the comparison, add the shop tablet addresses, Switch.
+
 ## Beurs Settings built (2026-12-10)
 
 Rik: "Bouw Beurs Settings" (2026-12-10). PR #35 closed unmerged. Draft PR SherlockedTeam/sherlocked-crm-portal#36 (branch `stream/beurs-settings`) implements the plan below: migration 0018 (`beurs_ip_whitelist`, `beurs_ip_whitelist_apps`), page `/beurs-settings` (admins only), cockpit import (unchanged copy), side-by-side check, switch only when identical (`app_settings` key `beurs`, `cockpitSource`), push on save after the switch, old tab read-only. Checks: tsc clean, vitest 828/828, `next build` passes. Not merged, not migrated, not deployed; the cockpit's live list is untouched.
