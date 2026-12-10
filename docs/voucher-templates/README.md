@@ -54,8 +54,6 @@ Kun je de template per item koppelen in plaats van aan alle vouchers tegelijk? D
 
 ## Wat nog open staat
 
-Let op: de tekst "Single use: any unused value expires" is pas definitief na de inwisseltest. Quinbook staat de vouchers nu technisch toe tot 100 keer gebruikt te worden.
-
 Zie `docs/streams/voucher.md` voor de open vragen en de aannames die alleen een echte Quinbook-test kan bevestigen.
 
 ## Iets aanpassen
