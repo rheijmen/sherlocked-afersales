@@ -66,3 +66,5 @@
 - 2026-12-10: The IP whitelist is on for the Aftersales Shop on production (Rik ticked the Beurs address for the shop in OS Beurs Settings, set OS_IP_WHITELIST_ENABLED and removed DEVICE_GATE and DEVICE_CODES). No admin code route from outside the listed addresses for now. Production is deployed from stream/app (391cdc9).
 - 2026-12-10: Pickup shows all open orders, not only today's (Rik).
 - 2026-12-10: Pickup orders are always online orders that were already paid online (Rik, given in the quinbook stream: "In werkelijkheid zijn er echt alleen maar online bestellingen die al online zijn afgerekend. Het kan niet anders online."). So Pickup shows paid orders only; unpaid orders are not shown.
+- 2026-12-10: Guest list works on the iPad at the Beurs (Rik sees guests per room). Loading takes 4 to 5 seconds: while live data loads the app shows a playful, "magical" loading animation that says live information is being fetched, and the page ignores touches and taps until loading is done.
+- 2026-12-10: Pickup never shows desk sales; those go through the normal shop route. Pickup is the path online booking, then the slot (playing), then the shop.
