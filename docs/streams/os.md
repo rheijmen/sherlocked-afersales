@@ -16,6 +16,10 @@ Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 202
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
 | Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
 
+## Follow-up release live (2026-12-10)
+
+With Rik's OK (2026-12-10, "Merge migreer deploy"): PR SherlockedTeam/sherlocked-crm-portal#32 squash-merged to `main` (14d073e, after merging main incl. #33 Brain Fog naming); "Database migratie (handmatig)" run 48442159550 succeeded (0017 `aftersales_app_sessions`); "Vercel Deploy (handmatig)" run 48442364062 succeeded. Still open for Rik: Tote bag report category (proposal Shop, app-side) and giveaways separate (built as yes).
+
 ## Follow-up release prepared (2026-12-09)
 
 Rik decided (2026-12-09, orchestrator session): in-flight sale state as a table in the OS database. Draft PR: SherlockedTeam/sherlocked-crm-portal#32, branch `stream/os-followup`. Not merged, not migrated, not deployed.
