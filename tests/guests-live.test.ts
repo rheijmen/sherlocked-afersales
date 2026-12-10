@@ -88,3 +88,27 @@ describe("guest data only behind the access check", () => {
     expect((await call()).status).toBe(200);
   });
 });
+
+describe("guest list server cache (stale-while-revalidate)", () => {
+  it("first call loads; within 45 s fresh; later served stale with a background refresh; parallel calls share one read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T16:00:00Z"));
+    quinbookGet.mockResolvedValue(orders);
+    const { todaysBookingsSWR } = await import("@/lib/quinbook/bookings");
+    const [a, b] = await Promise.all([todaysBookingsSWR(), todaysBookingsSWR()]);
+    expect([a.source, b.source]).toEqual(["load", "load"]);
+    expect(quinbookGet).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(new Date("2026-12-10T16:00:30Z"));
+    expect((await todaysBookingsSWR()).source).toBe("fresh");
+    vi.setSystemTime(new Date("2026-12-10T16:02:00Z"));
+    const jobs: (() => Promise<unknown>)[] = [];
+    const r = await todaysBookingsSWR(new Date(), (w) => jobs.push(w));
+    expect(r.source).toBe("stale");
+    expect(jobs).toHaveLength(1);
+    await jobs[0]();
+    expect(quinbookGet).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(new Date("2026-12-10T16:10:00Z"));
+    expect((await todaysBookingsSWR(new Date(), () => {})).source).toBe("load"); // older than 5 min: read now
+    vi.useRealTimers();
+  });
+});

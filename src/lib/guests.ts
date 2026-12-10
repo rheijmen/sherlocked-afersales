@@ -4,7 +4,7 @@ import { DEMO_GUESTS } from "@/lib/catalogue/demo";
 import { maskEmail, shortName } from "@/lib/format";
 import type { GuestDirectory } from "@/lib/order/types";
 import { weekendFromSkuName, type BookingInfo } from "@/lib/players";
-import { emailForRef, todaysBookingByEmail, todaysBookings, whenOf, type LiveBooking } from "@/lib/quinbook/bookings";
+import { emailForRef, todaysBookingByEmail, todaysBookings, todaysBookingsSWR, whenOf, type LiveBooking } from "@/lib/quinbook/bookings";
 
 // Bookings around now: who just finished or is about to play. Used by the voucher recipient
 // picker and by the Players flow. The tablet only gets a short name, a masked email and an
@@ -65,9 +65,11 @@ export async function bookingByEmail(email: string): Promise<BookingInfo | null>
   return i < 0 ? null : (demoBookings()[i] ?? null);
 }
 
-export async function guestButtons(): Promise<GuestButton[] | null> {
-  const list = await bookings();
-  return list ? list.map(({ weekend: _w, ...g }) => g) : null;
+export async function guestButtons(background?: (work: () => Promise<unknown>) => void): Promise<{ guests: GuestButton[]; source: string } | null> {
+  if (serverEnv().dataMode === "demo") return { guests: demoBookings().map(({ weekend: _w, ...g }) => g), source: "demo" };
+  const now = new Date();
+  const { list, source } = await todaysBookingsSWR(now, background);
+  return { guests: list.map((b) => { const { weekend: _w, ...g } = toInfo(b, now); return g; }), source };
 }
 
 export const guestDirectory: GuestDirectory = {

@@ -112,16 +112,47 @@ async function listOrders(today: string, search?: string): Promise<QbOrder[]> {
   return all;
 }
 
-const CACHE_MS = 60 * 1000;
+// Server cache per instance, stale-while-revalidate (2026-12-10): fresh for 45 s; up to 5 min old
+// it is served at once while a refresh runs in the background (the route passes next/server
+// after()). Concurrent requests share one Quinbook read. Guest data only lives in this memory.
+const FRESH_MS = 45 * 1000;
+const STALE_MS = 5 * 60 * 1000;
 let cache: { day: string; at: number; list: LiveBooking[] } | null = null;
+let inFlight: Promise<LiveBooking[]> | null = null;
+export let lastTiming: { listMs: number; pages: number; rows: number } | null = null;
 
-/** Today's bookings (cached 1 minute per server instance). */
-export async function todaysBookings(now = new Date()): Promise<LiveBooking[]> {
+async function load(day: string): Promise<LiveBooking[]> {
+  inFlight ??= (async () => {
+    const t0 = Date.now();
+    const orders = await listOrders(day);
+    const list = toBookings(orders, day);
+    lastTiming = { listMs: Date.now() - t0, pages: Math.max(1, Math.ceil(orders.length / 100)), rows: orders.length };
+    cache = { day, at: Date.now(), list };
+    return list;
+  })().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+/**
+ * Today's bookings. `background`: how to run a refresh after the response (route: after()).
+ * Returns where the answer came from, for the Server-Timing header.
+ */
+export async function todaysBookingsSWR(now = new Date(), background?: (work: () => Promise<unknown>) => void): Promise<{ list: LiveBooking[]; source: "fresh" | "stale" | "load" }> {
   const day = amsterdamDate(now);
-  if (cache && cache.day === day && Date.now() - cache.at < CACHE_MS) return cache.list;
-  const list = toBookings(await listOrders(day), day);
-  cache = { day, at: Date.now(), list };
-  return list;
+  const age = cache && cache.day === day ? Date.now() - cache.at : Infinity;
+  if (cache && age < FRESH_MS) return { list: cache.list, source: "fresh" };
+  if (cache && age < STALE_MS && background) {
+    background(() => load(day).catch(() => undefined));
+    return { list: cache.list, source: "stale" };
+  }
+  return { list: await load(day), source: "load" };
+}
+
+/** Today's bookings (fresh within 45 s, else read now). */
+export async function todaysBookings(now = new Date()): Promise<LiveBooking[]> {
+  return (await todaysBookingsSWR(now)).list;
 }
 
 /** Today's booking on this email (exact match after Quinbook's search), or null. */

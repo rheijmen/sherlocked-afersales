@@ -22,6 +22,7 @@ import { TEXT, type Lang } from "@/lib/i18n";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
+import { LiveLoader } from "./LiveLoader";
 import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, LogoutIcon, ScanIcon } from "./icons";
 
 // Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
@@ -206,6 +207,33 @@ export default function HostApp() {
   const [gmode, setGmode] = useState<"done" | "now" | "next" | "other" | null>(null);
   const [groom, setGroom] = useState<string | null>(null);
   const [guests, setGuests] = useState<GuestButton[] | null>(null);
+  // Today's guests kept in memory only (never on the device or in the service worker), prefetched
+  // when a host logs in so the picker usually opens without waiting.
+  const guestMem = useRef<{ at: number; list: GuestButton[] } | null>(null);
+  const [guestLoading, setGuestLoading] = useState(false);
+  const fetchGuests = useCallback(async (): Promise<GuestButton[] | null> => {
+    const d = (await fetch("/api/guests", { cache: "no-store" })
+      .then((r) => r.json())
+      .catch(() => null)) as { guests?: GuestButton[]; error?: string } | null;
+    if (!d) return null;
+    if (d.error === "guest_data_locked") return [];
+    const list = d.guests ?? [];
+    guestMem.current = { at: Date.now(), list };
+    return list;
+  }, []);
+  const loadGuests = useCallback(async () => {
+    const mem = guestMem.current;
+    if (mem && Date.now() - mem.at < 60_000) {
+      setGuests(mem.list);
+      void fetchGuests().then((l) => l && setGuests(l)); // refresh behind the scenes
+      return;
+    }
+    setGuestLoading(true);
+    const list = await fetchGuests();
+    setGuestLoading(false);
+    setGuests(list ?? []);
+    if (list && !list.length && guestMem.current === null) flash("Gastenlijst uit of leeg. Kies ander e-mailadres.");
+  }, [fetchGuests]);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [custom, setCustom] = useState("");
 
@@ -424,13 +452,7 @@ export default function HostApp() {
         setGroom(null);
         setRecipient(null);
         setStep("guest");
-        fetch("/api/guests")
-          .then((r) => r.json())
-          .then((d: { guests?: GuestButton[]; error?: string }) => {
-            if (d.error === "guest_data_locked") flash("Gastenlijst uit: toegang niet beveiligd. Kies ander e-mailadres.");
-            setGuests(d.guests ?? []);
-          })
-          .catch(() => setGuests([]));
+        void loadGuests();
       } else startPayment();
     } catch {
       flash("Geen verbinding. Probeer het opnieuw.");
@@ -651,12 +673,14 @@ export default function HostApp() {
           onHost={(h) => {
             setHost(h);
             void refresh(); // fresh prices, stock and items for every shift
+            void fetchGuests(); // warm the server cache and keep today's guests in memory
           }}
           catalogueInfo={{ fetchedAt, loading, error: catError, source: catalogue?.source ?? null, refresh }}
           location={location}
           dataMode={config?.dataMode ?? null}
           />
         {readerModalEl}
+        <LiveLoader active={!config} label="Hosts ophalen | Fetching hosts" onRetry={() => window.location.reload()} />
       </>
     );
   }
@@ -781,6 +805,8 @@ export default function HostApp() {
 
   return (
     <>
+      <LiveLoader active={guestLoading} label="Gasten ophalen | Fetching guests" onRetry={() => void loadGuests()} onClose={() => setGuestLoading(false)} />
+      <LiveLoader active={!catalogue && loading} label="Producten ophalen | Fetching products" onRetry={() => void refresh()} />
       <div className="app">
         <nav className="rail">
           {(catalogue?.source === "demo" || config?.dataMode === "demo") && <div className="demotag">DEMO</div>}
@@ -2160,12 +2186,14 @@ function PlayersView({
     };
   }, [booking, k, quoteKey]);
 
+  const [bookingsKey, setBookingsKey] = useState(0);
   useEffect(() => {
+    setList(null);
     fetch("/api/bookings", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => setList(d.bookings ?? []))
       .catch(() => setList([]));
-  }, []);
+  }, [bookingsKey]);
 
   const MODES = { done: ["Net gespeeld", "Groep die net uit een kamer komt"], now: ["Speelt nu", "Groep die nu in een kamer zit"], next: ["Moet nog beginnen", "Groep die zo gaat spelen"], other: ["Ander e-mailadres", "Zoek de boeking op e-mail"] } as const;
   const choose = (b: BookingInfo) => {
@@ -2405,6 +2433,7 @@ function PlayersView({
   const crumbs = mode && stage !== "mode" ? `${MODES[mode][0]}${room && stage !== "room" && mode !== "other" ? ` › ${room}` : ""}` : "";
   return (
     <>
+      <LiveLoader active={list === null && (stage === "room" || stage === "pick")} label="Boekingen ophalen | Fetching bookings" onRetry={() => setBookingsKey((n) => n + 1)} onClose={() => setStage("mode")} />
       <div className="top">
         <div>
           {stage !== "mode" && (
@@ -2693,9 +2722,9 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
   }
   return (
     <>
+      <LiveLoader active={orders === null && !error} label="Bestellingen ophalen | Fetching orders" onRetry={load} />
       <h1>Pickup</h1>
       {error && <p className="note">{error}</p>}
-      {orders === null && !error && <p className="note">Laden…</p>}
       {orders && !orders.length && !error && <p className="note">Niets op te halen.</p>}
       {orders?.map((o) => (
         <button
