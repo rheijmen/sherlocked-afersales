@@ -587,3 +587,12 @@ Test data still open: order 11904022 + coupon 4580830 (to cancel and disable onc
 | P5 | Today's bookings per room with booker, time, group size | Phase 1 section 2 (2026-12-08) | `GET /v2/order?iEvent={room}&dateField=serviceAt&dateFrom=today&dateTo=today`: `serviceAt`, `customer` (first/last name, email), `orderItems[].quantity` (= players), `eventName`. Detail adds `iEventSlot`, `slotStart`. Permission **LIST-BOOKINGS** (the API user has it). Sherlocked-quinbook26 was not read in this session | req dfcbd83715c3490696fef25f71746a13 and others in Phase 1 section 2 | Usable as is. Show the first name and a masked email only |
 
 Writes that would settle the open points (only with Rik's OK): (a) PATCH `internalInfo` on TEST order 11904022 twice, to confirm replace vs append and the encoding; (b) sell one unit of a TEST stock item with `hasStock:true` and read stock before and after.
+
+### Cleanup of TEST-VOUCHER test sale 2 (2026-12-10, Rik's direct OK "Mail binnen, ruim op")
+
+| Step | Result | Evidence |
+|---|---|---|
+| Disable coupon 4580830 | 200 `{success:true, disabled:true}` | req 1a5b85dc21e3419595d9c1e6fb772d2d |
+| Cancel order 11904022 (refundMethod onsite, ref TEST-NO-REAL-MONEY) | 200 success; post-check status 8, totalPayed 0; coupon now 404 | req 4f7a0e6a8a2148388616b00e538e01c1, 8c117e6142d14550b5a055182aa1b63b, 7feb3117350d4b89977b50a97e9c52a2 |
+
+Test data still open: item TEST-VOUCHER sku 238525 only (stays unless Rik says otherwise). Cancelled orders 11896426, 11903446, 11904022 stay visible in Quinbook as cancelled. Carts expire by themselves.
