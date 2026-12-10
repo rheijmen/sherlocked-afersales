@@ -600,3 +600,13 @@ Test data still open: item TEST-VOUCHER sku 238525 only (stays unless Rik says o
 ### Internal note test, attempt 1 (2026-12-10, Rik's direct OK "Test de notitie")
 
 `PATCH /v2/order/11904022/flags` (cancelled TEST order) with `internalInfo` and with `silent` only: every call **409 V2_ORDER_CANCELLED** (req 191d57de83154dc09679bc9062240741, 8fae7c43221c480e9f9fc24a4fc1d5f3, ef80cfc74965455b96187a389d8a0f62, 64baab45bf9b4192882a1625baaf5254). Note unchanged. Finding: **notes cannot be written on a cancelled order** (fine for Pickup: only active orders matter). There is no active TEST order now, so the replace-vs-append test needs a new silent TEST-VOUCHER sale (EUR 1 fake payment, no mail), cancelled afterwards.
+
+### Rik's Pickup test order 11906599 (2026-12-10 ~16:13 UTC, read-only, for the app stream)
+
+| # | Question | Result | Evidence |
+|---|---|---|---|
+| 1 | vendorType | `onsite`, paymentHandler `transfer`. The order was made by Rik (in the backend, apparently), so it does not show which value a real online shop sale would get. That stays unknown until an online test order exists | detail req f78a206fc7ad4bc8a586fe2168fd2574 |
+| 2 | Lines | 1 line: `type:"stockitems"`, iSku 238753, skuName "Hat \| Blue", quantity 1, iOrderItem 14431204, slotStart/iEvent/iEventSlot null, unitPrice 25. No ticket line, so this is a shop-only order, not tied to a booking | same |
+| 3 | status / cancelled / serviceAt / customer | status 4 (PAYPENDING), cancelled false, completed false, totalPayed 0, customer 6736797 (Rik's test contact). `serviceAt` is **null in the detail** but **2026-12-10T16:09:32 (= createdAt) in the list row**: for a shop-only order the list falls back to the creation time. Customer (firstName, lastName, emailAddress, phone1, address, shipment) **is in the list row**, so no detail call is needed for name or email. List row lines (`orderItems`) carry iOrderItem, iSku, skuName, type, quantity, unitPrice, iEvent, eventName | list `dateField=serviceAt&dateFrom=2026-12-10&dateTo=2026-12-10&search=11906599` req 13fd6f6830d64291bd591b31a9b02468 |
+| 4 | Upsell markers | None, in neither the detail nor the list (no `isUpselling`, no priceAdjustments, `i_upselling` absent on the stock line) | same |
+| 5 | internalInfo | Detail: empty. List row: field **absent** (the list never returns internalInfo, so a detail call is needed to read the note) | same |
