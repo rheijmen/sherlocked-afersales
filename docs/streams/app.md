@@ -365,7 +365,7 @@ Rik decided the in-flight state goes in `aftersales_app_sessions` (OS migration 
 
 | Item | Status | Where / evidence |
 |---|---|---|
-| Report category on every quoted line | Done: vouchers, players, clothing, shop, specials, free_amount, test. Tote bag fixed to "shop" via `FIXED_REPORT_CATEGORY` (proposal, Rik has not confirmed) | `src/config/app.ts`, `src/lib/order/quote.ts` |
+| Report category on every quoted line | Done: vouchers, players, clothing, shop, specials, free_amount, test. Tote bag: the tab it was sold from (Rik, 2026-12-10; the earlier fixed "shop" proposal is removed) | `src/config/app.ts`, `src/lib/order/quote.ts` |
 | Host name snapshot, test-host flag, payment time | Done: `Sale.hostName`, `Sale.testHost`, `Sale.paidAt` | `src/lib/order/types.ts`, `service.ts` |
 | OS writer | Done: pending insert (`sold_at` = creation time, channel sumup/none), lines (free amount as "Vrij bedrag", players as `booking:<ref>`, test host as `test-account` + category test), paid (payment time + SumUp code), booked (Quinbook order; giveaway-only straight from pending), failed. ON CONFLICT DO NOTHING; updates guarded by previous status, booked never touched | `src/lib/order/os-log.ts` |
 | Durable state store | Done against the agreed shape (`sale_id` pk, `state` jsonb, `updated_at`); purge of finished sales after 7 days | `createSessionStore` in os-log.ts |
@@ -472,4 +472,17 @@ The cart-before-payment idea is parked for the quinbook stream.
 
 ## Voucher balance text (Rik, 2026-12-10)
 
-A voucher keeps its remaining balance after partial use (Quinbook voucher 926D7IS1: 159.00, 149.00 redeemed, 10.00 left). All "single use / remainder expires" wording in src/lib/i18n.ts (info line, terms, FAQ "What if my booking costs less?", NL and EN) now says: "Remaining balance stays on the voucher until it expires. Not refundable in cash." (NL: "Een restant blijft op de voucher staan tot hij verloopt. Niet in te wisselen voor geld."). "One voucher per booking" stays. Test: tests/voucher-text.test.ts. Not changed (not mine): docs/prototype/host-app.html still has the old wording.
+A voucher keeps its remaining balance after partial use (Quinbook voucher 926D7IS1: 159.00, 149.00 redeemed, 10.00 left). All "single use / remainder expires" wording in src/lib/i18n.ts (info line, terms, FAQ "What if my booking costs less?", NL and EN) now says the voucher-template sentence: "Any remaining balance stays on the voucher until it expires. Not refundable or exchangeable for cash." (NL: "Een restbedrag blijft op de voucher staan tot de einddatum. Niet restitueerbaar en niet inwisselbaar voor contant geld."). "One voucher per booking" stays. Test: tests/voucher-text.test.ts. Not changed (not mine): docs/prototype/host-app.html still has the old wording.
+
+## Tote bag report category (Rik via the os stream, 2026-12-10)
+
+The Tote bag stays in Clothing and Shop. `FIXED_REPORT_CATEGORY` is removed. The cart line carries the tab it was added from (`category`), the server quote picks the product in that tab, and the OS line's `category_id` is that tab. A request without a tab (older tablet) falls back to the first match. Lines are keyed by item, so if the same tote is added from both tabs into one cart, the tab of the first add wins. Tests in tests/quote.test.ts.
+
+## Faster start (2026-12-10)
+
+Measured (sandbox, read-only): L1nda layers 0.89 s, each layer's metrics call 0.85-0.96 s, sequential 4 layers 3.6 s vs parallel 1.7 s; SumUp /me 0.33 s, readers 0.17 s, status 0.25 s. Quinbook not measured (token freeze). Functions run in iad1 (Vercel logs).
+
+- Client stale-while-revalidate for `/api/config`: the stored config (host names only) is shown at once, the fresh one replaces it. When L1nda is unreachable the stored list stays; auth/config errors stay visible. Playwright: with `/api/config` delayed 4 s, the login letters were usable after 131 ms.
+- L1nda metrics calls per layer now run in parallel (test: all three in flight at once).
+- The device/reader check runs once per gate state, not on every config refresh.
+- Held (orchestrator): function region fra1 (`vercel.json` `"regions": ["fra1"]`) until the OS database location is known; persistent server cache (Data Cache) for hosts and catalogue. Quote and sale keep using fresh data.

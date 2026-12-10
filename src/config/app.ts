@@ -137,14 +137,9 @@ export const allowsGiveaway = (name: string) => GIVEAWAY_ITEMS.some((g) => name.
 
 /** Report category of a sale line in Sherlocked OS (fixed list agreed with the os stream, 2026-12-09). */
 export type ReportCategory = "vouchers" | "players" | "clothing" | "shop" | "specials" | "free_amount" | "test";
-/**
- * Items in more than one app category always report under one fixed category, so counts do not
- * split (Tote bag: "shop" is a PROPOSAL, Rik has not confirmed). Matched on the start of the name.
- */
-export const FIXED_REPORT_CATEGORY: Record<string, ReportCategory> = { "tote bag": "shop" };
-export function reportCategoryFor(name: string, appCategory: AppCategoryId): ReportCategory {
-  const n = name.trim().toLowerCase();
-  for (const [prefix, cat] of Object.entries(FIXED_REPORT_CATEGORY)) if (n.startsWith(prefix)) return cat;
+// An item in several tabs (Tote bag in Clothing and Shop) reports under the tab it was sold from
+// (Rik via the os stream, 2026-12-10); there is no fixed report category.
+export function reportCategoryFor(_name: string, appCategory: AppCategoryId): ReportCategory {
   return appCategory === "players" ? "players" : appCategory;
 }
 

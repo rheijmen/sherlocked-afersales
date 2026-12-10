@@ -43,6 +43,8 @@ type CartLine = {
   priceCents: number;
   creditCents: number | null;
   kind: "voucher" | "merch" | "players" | "free" | "giveaway";
+  /** The tab the item was added from (Tote bag is in Clothing and Shop; OS counts it there). */
+  category?: AppCategoryId;
   label: string;
   detail: string;
 };
@@ -62,7 +64,7 @@ const toInput = (l: CartLine) =>
     ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
     : l.free
       ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
-      : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents, ...(l.kind === "giveaway" ? { giveaway: true } : {}) };
+      : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents, ...(l.category ? { category: l.category } : {}), ...(l.kind === "giveaway" ? { giveaway: true } : {}) };
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
 const validUntilLabel = () => {
   const d = new Date();
@@ -149,22 +151,41 @@ export default function HostApp() {
   const [readerModal, setReaderModal] = useState<null | "show" | "required">(null);
   useEffect(() => setReader(readStoredReader()), []);
   // Device gate on: the server's binding for this iPad is the truth; the local copy only holds the name.
+  // Either way the chosen reader is checked against SumUp's current list: after a Solo is paired again
+  // it gets a new id, and a stale id must lead to the reader picker, not to a failed sale.
+  const configKey = config ? (config.gate ?? "ok") : null;
   useEffect(() => {
     if (!config || config.gate) return;
+    const pairedList = async (): Promise<PairedReader[] | null> => {
+      const res = await fetch("/api/readers", { cache: "no-store" }).catch(() => null);
+      if (!res?.ok) return null; // unknown (offline, SumUp down): keep the choice, the sale re-checks it
+      return ((await res.json().catch(() => null)) as { readers?: PairedReader[] } | null)?.readers ?? null;
+    };
+    const forget = () => {
+      setReader(null);
+      try {
+        localStorage.removeItem(READER_KEY);
+      } catch {
+        /* ignore */
+      }
+      setReaderModal("required");
+    };
     fetch("/api/device", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then(async (d: { gate: boolean; device: string | null; readerId: string | null } | null) => {
-        if (!d?.gate) return;
-        setDeviceName(d.device);
-        if (!d.readerId) return setReader(null);
         const local = readStoredReader();
-        if (local?.id === d.readerId) return setReader(local);
-        const list = (await (await fetch("/api/readers", { cache: "no-store" })).json().catch(() => ({ readers: [] }))) as { readers: PairedReader[] };
-        const r = list.readers.find((x) => x.id === d.readerId);
-        setReader({ id: d.readerId, name: r?.name ?? d.readerId });
+        const id = d?.gate ? d.readerId : local?.id;
+        if (d?.gate) setDeviceName(d.device);
+        if (!id) return d?.gate ? setReader(null) : undefined;
+        const list = await pairedList();
+        if (!list) return setReader(local?.id === id ? local : { id, name: id });
+        const r = list.find((x) => x.id === id);
+        if (!r) return forget(); // re-paired Solo: the stored id no longer exists
+        setReader({ id, name: r.name });
       })
       .catch(() => {});
-  }, [config]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configKey]);
   const [giveawayAsk, setGiveawayAsk] = useState<{ product: Product; variant: Variant } | null>(null);
   const [soldOut, setSoldOut] = useState<{ product: Product; variant: Variant } | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -186,8 +207,16 @@ export default function HostApp() {
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
-    // Keep the last good config on the device, so an offline start still has the host list.
-    // No connection and nothing stored: an error, never the demo names.
+    // Stale-while-revalidate: show the last good config (host names) at once, then replace it with a
+    // fresh one from the server. Cold L1nda reads take seconds; the login screen must not wait for them.
+    // Host names only (no guest data). No connection and nothing stored: an error, never demo names.
+    let stored: Config | null = null;
+    try {
+      stored = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? "null");
+    } catch {
+      /* ignore */
+    }
+    if (stored && Array.isArray(stored.hosts) && stored.hosts.length) setConfig(stored);
     fetch("/api/config", { cache: "no-store" })
       .then(async (r) => {
         if (r.status === 401) {
@@ -199,6 +228,8 @@ export default function HostApp() {
         return r.json();
       })
       .then((c: Config) => {
+        // L1nda unreachable but a stored list exists: keep showing it. Auth/config errors stay visible.
+        if (c.hostsError === "l1nda_unreachable" && !c.gate && stored?.hosts?.length) return setConfig({ ...c, hosts: stored.hosts, hostsError: undefined });
         setConfig(c);
         if (!c.hostsError && !c.gate)
           try {
@@ -208,12 +239,6 @@ export default function HostApp() {
           }
       })
       .catch(() => {
-        let stored: Config | null = null;
-        try {
-          stored = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? "null");
-        } catch {
-          /* ignore */
-        }
         setConfig(stored ?? { hosts: [], hostsError: "l1nda_unreachable", defaultLocation: "beurs", dataMode: "live", ordersEnabled: false });
       });
   }, []);
@@ -290,6 +315,7 @@ export default function HostApp() {
       // Same Quinbook item, separate line: sold and given-away units are booked apart.
       key: giveaway ? `giveaway:${v.itemId}` : `item:${v.itemId}`,
       itemId: v.itemId,
+      category: p.category,
       priceCents: giveaway ? 0 : v.priceCents,
       creditCents: null,
       kind: giveaway ? "giveaway" : "merch",

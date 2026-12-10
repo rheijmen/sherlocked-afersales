@@ -7,7 +7,8 @@ import { quotePlayers, type BookingInfo, type PlayersQuote } from "@/lib/players
 // and the host sees what changed before the guest pays.
 
 /** `giveaway`: the same item given away for free (promo, GIVEAWAY_ITEMS); price must be 0. */
-export type ItemLineInput = { type?: "item"; itemId: number; qty: number; priceCents: number; giveaway?: boolean };
+/** `category`: the app tab the item was sold from; it decides the OS report category for items in several tabs. */
+export type ItemLineInput = { type?: "item"; itemId: number; qty: number; priceCents: number; giveaway?: boolean; category?: string };
 /** Extra players on an existing booking: one line per booking, `add` players. */
 export type PlayersLineInput = { type: "players"; bookingRef: string; add: number; priceCents: number };
 /**
@@ -182,7 +183,8 @@ export function quoteCart(
       problems.push({ key, reason: "invalid_qty" });
       continue;
     }
-    const found = findVariant(catalogue, l.itemId);
+    // Item in several tabs (Tote bag in Clothing and Shop): take the tab it was sold from.
+    const found = (l.category ? findVariant(catalogue, l.itemId, (p) => p.category === l.category) : null) ?? findVariant(catalogue, l.itemId);
     if (!found) {
       problems.push({ key, reason: "not_found" });
       continue;
