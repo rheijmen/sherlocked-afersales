@@ -91,13 +91,13 @@ Things to watch:
 |------|-------|--------|
 | Device gate on the preview | Live: 401 `device_not_enrolled` without a code | Orchestrator |
 | `DEVICE_CODES`, `DEVICE_GATE_SECRET` | Set by Rik | Orchestrator |
-| `ORDERS_ENABLED`, `SUMUP_READER_ID` | Set by Rik | Orchestrator. See the two notes below |
+| `ORDERS_ENABLED`, `SUMUP_READER_ID`, `SUMUP_MAX_AMOUNT_CENTS` | Corrected by Rik on 2026-12-10, in this session: `ORDERS_ENABLED` is false (payment simulated), `SUMUP_READER_ID` is removed, the cap is 100 cents. An earlier report said orders were on | Rik |
 | Hostname `aftersalesshop.sherlocked.nl` | Not attached. Adding it with Git branch `stream/app` was refused: "not found in the connected Git repository" | Orchestrator |
 | DNS record Vercel recommends | CNAME `aftersalesshop` to `cbccfd420da46587.vercel-dns-016.com`; DNS is at one.com | Orchestrator, from Vercel. Re-read the value in Settings > Domains before creating it: it is project-specific and only final once the domain is on the project |
 | Project domains | Still only the three `*.vercel.app` names; no production deployment | Vercel connector `get_project`, 2026-12-10 |
 | Latest deployments | Four previews of the same commit 22e929c with `githubCommitRef: stream/app`, the last at 00:39 UTC; `stream/app` head 2685c52 was pushed at 00:40 UTC | Vercel connector `list_deployments`; git log |
 
-Two notes on the variables:
+Two notes on the variables (kept for when orders are switched on; both are handled for now):
 - `SUMUP_READER_ID` should stay unset with more than one tablet. It is only a fallback in `src/lib/payment/sumup.ts:38` when a sale carries no reader. With the gate on, a sale without a bound reader is refused earlier (`reader_required`), so the fallback should not fire; but if it ever did, the amount would go to that one Solo whatever tablet sent it. Safer to remove it and use the tablet's own choice or `DEVICE_READERS`.
 - `ORDERS_ENABLED` on means real Quinbook orders and real card payments from the preview. The cap `SUMUP_MAX_AMOUNT_CENTS` defaults to 100 (EUR 1.00) when unset. That is Rik's decision; it is noted here because this document said "payment simulated" for milestone 1.
 
@@ -194,11 +194,19 @@ C. App instellen (in de app van het icoon)
 16. Kies de Solo die bij deze iPad hoort. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
 17. Controleer: links staat nu "Solo: <naam>".
 
-D. Testverkoop: echte betaling van EUR 1,00
+D. Testverkoop
 
-Stand 2026-12-10: op de preview staan bestellen en pinnen AAN (door Rik ingesteld: `ORDERS_ENABLED`, `SUMUP_READER_ID`, `SUMUP_MAX_AMOUNT_CENTS`). Elke verkoop is dus een echte Quinbook-bestelling en een echte pinbetaling.
+Stand 2026-12-10 (Rik): `ORDERS_ENABLED` staat op false, `SUMUP_READER_ID` is verwijderd en `SUMUP_MAX_AMOUNT_CENTS` is 100 (maximaal EUR 1,00 per betaling). De preview draait dus in simulatie: er gaat niets naar de Solo en er komt geen bestelling in Quinbook.
 
-Regel: op de preview mag alleen het artikel TEST-VOUCHER (EUR 1,00) verkocht worden, ingelogd als Test Account. Geen ander artikel, geen echte gast, geen e-mailadres van een gast.
+Nu, in simulatie (dit is de test voor mijlpaal 1):
+- Log in als "Test Account" (letter A). Kies een voucher, loop de uitleg door, tik op Payment, kies een gast en tik op "Afrekenen".
+- Je ziet "Laat de gast pinnen" met de regel "Simulatie: betalen staat uit".
+- Tik op "Simuleer: betaald". Je ziet een vouchercode. Tik op "Klaar, uitloggen".
+- Doe daarna stap 27.
+
+Later, als bestellen bewust wordt aangezet (`ORDERS_ENABLED` op true): dan is elke verkoop een echte Quinbook-bestelling en een echte pinbetaling. Volg dan stap 18 tot en met 27.
+
+Regel zodra bestellen aan staat: op de preview mag alleen het artikel TEST-VOUCHER (EUR 1,00) verkocht worden, ingelogd als Test Account. Geen ander artikel, geen echte gast, geen e-mailadres van een gast.
 
 18. Log in als "Test Account" (letter A). Alleen dit account ziet de categorie Test.
 19. Tik links op Test en kies TEST-VOUCHER. Controleer dat er EUR 1,00 staat. Staat er een ander bedrag: stop en meld het (SumUp weigert bedragen onder EUR 1,00).
@@ -213,9 +221,7 @@ Regel: op de preview mag alleen het artikel TEST-VOUCHER (EUR 1,00) verkocht wor
 
 Gaat er iets mis: bij "Betaling mislukt" is er niets afgeschreven. Bij een melding dat je de Solo moet controleren: niet opnieuw proberen, eerst melden.
 
-Let op `SUMUP_READER_ID`: die instelling wijst één vaste Solo aan als noodwaarde. Haal hem weg voordat de tweede iPad wordt ingesteld. Elke iPad gebruikt dan zijn eigen keuze uit stap 16, of de vaste koppeling in `DEVICE_READERS`.
-
-Alternatief, als bestellen UIT staat (`ORDERS_ENABLED` niet gezet): kies een voucher, loop de uitleg door, kies een gast en tik op "Afrekenen". Je ziet "Simulatie: betalen staat uit"; er gaat niets naar de Solo. Tik op "Simuleer: betaald" en daarna op "Klaar, uitloggen". Doe dan stap 27.
+`SUMUP_READER_ID` is verwijderd (Rik, 2026-12-10) en moet leeg blijven: elke iPad gebruikt zijn eigen keuze uit stap 16, of de vaste koppeling in `DEVICE_READERS`.
 
 E. Hosts in de app houden (Begeleide toegang)
 28. Instellingen > Toegankelijkheid > Begeleide toegang: zet aan.
@@ -488,7 +494,7 @@ Checklist voor Rik (iPad mini 4, A1550):
 6. Typ de koppelcode als erom wordt gevraagd en tik op "Koppelen".
 7. Log in als "Test Account" (letter A).
 8. Tik door de schermen (Vouchers, Clothing, Shop, Players) zonder af te rekenen. Kijk of alles netjes in beeld staat en of tikken vlot genoeg gaat.
-9. Let op: op de preview staat betalen aan. Doe hier geen verkoop met een gewone voucher; volg voor de testverkoop deel D van de handleiding in sectie 3 (alleen TEST-VOUCHER, EUR 1,00).
+9. Doe een testverkoop in simulatie volgens deel D van de handleiding in sectie 3 ("Simuleer: betaald"). Je moet een vouchercode zien.
 10. Werkt dit allemaal: ga verder met de handleiding in sectie 3 vanaf stap 8 (app op het beginscherm).
 11. Laat weten: de softwareversie, of het scherm goed vulde, en of het snel genoeg voelde.
 
