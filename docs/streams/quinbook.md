@@ -520,3 +520,19 @@ Created and left in place (not redeemed, refunded or cancelled; Rik decides): ca
 | Order (TEST-VOUCHER template test) | 11903446 / 01905170.00027568 | COMPLETED, 1.00 recorded as `sumup` "TEST-NO-REAL-MONEY" (payment 16293901) | Rik: keep or refund + cancel |
 | Coupon from that order | 4580644 | active, value 1.00, valid until 2029-12-10 | Rik |
 | Item TEST-VOUCHER | sku 238525 | offline only, no category | Rik: delete when testing ends |
+
+### Mary's Dream Journal re-check (2026-12-10 ~01:15 UTC, read-only, `GET /v1/stock/en` on api.quinbook.com)
+
+| Field | Value |
+|---|---|
+| sku | 239188 |
+| Name (exact) | Mary's Dream Journal |
+| Items with this name | 1 (search on dream/journal/mary over 177 items) |
+| price | 15.00 |
+| iTaxgroup | **13174, not 13136** |
+| categoryIds | 5545 (Shop) |
+| visibleOffline / visibleOnline | true / false |
+| hasStock / totalStock | true / 0 |
+| digitalType | GENERIC |
+
+Conclusion: the tax group does not match Rik's decision (booklet at 9% = group 13136). Group 13174 also holds Time Crimes, TC Off-site, ROOM10, Assisted Booking (Admin fee) and four BotB bar/cocktail items. The API exposes no tax-group endpoint and `taxrate` is always 0 in the catalogue, so the rate of 13174 cannot be read; Rik must set the item to 13136 in the backend. Second point: stock is tracked (`hasStock` true) with `totalStock` 0, so the tablet may be unable to sell it until stock is added or tracking is switched off (not tested). Nothing was changed.
