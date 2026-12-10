@@ -85,6 +85,7 @@ type Config = {
   /** Why the gate refused (401): this address is not on the IP whitelist, or no whitelist and no code yet. */
   gateInfo?: { reason?: "ip_not_allowed" | "no_code"; ip?: string | null; adminRoute?: boolean };
   ordersEnabled: boolean;
+  testPayment?: boolean;
   scanEnabled?: boolean;
 };
 const CONFIG_KEY = "aftersales:config:v1";
@@ -261,6 +262,29 @@ export default function HostApp() {
     setToast(t);
     window.setTimeout(() => setToast((cur) => (cur === t ? null : cur)), 1600);
   }, []);
+
+  async function startTestPayment() {
+    const res = await fetch("/api/test-payment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hostId: host?.id, location, readerId: reader?.id }),
+    }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    if (!res?.ok) return flash(data?.error === "rate_limited" ? "Even wachten: één testbetaling per minuut" : "Testbetaling lukt niet");
+    flash("Testbetaling € 1 staat op de Solo");
+    const id = data.payment.id as string;
+    for (let i = 0; i < 90; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const p = await fetch(`/api/test-payment/${id}`, { cache: "no-store" })
+        .then((r) => r.json())
+        .catch(() => null);
+      const st = p?.payment?.status;
+      if (st === "refunded") return flash("Testbetaling gelukt en teruggestort");
+      if (st === "refund_failed") return alert("Testbetaling gelukt, maar terugstorten mislukt. Stort € 1 handmatig terug in SumUp.");
+      if (st === "failed") return flash("Testbetaling geweigerd of geannuleerd");
+    }
+    flash("Testbetaling: geen uitslag. Kijk in SumUp.");
+  }
 
   function reset() {
     setHost(null);
@@ -670,9 +694,9 @@ export default function HostApp() {
         onPaid={simulatePaid}
         onDeclined={simulateDeclined}
         onCancel={cancelPayment}
-        // Real EUR 1.00 test: server side not built yet (plan with the orchestrator). In simulation the
-        // button only confirms that nothing goes to the Solo.
-        onTestPayment={config?.ordersEnabled ? undefined : () => flash("Simulatie: er gaat geen € 1 naar de Solo")}
+        // EUR 1.00 test on this tablet's Solo, refunded automatically (server: /api/test-payment). In
+        // simulation the button only confirms that nothing goes to the Solo.
+        onTestPayment={config?.testPayment ? startTestPayment : config?.ordersEnabled ? undefined : () => flash("Simulatie: er gaat geen € 1 naar de Solo")}
       />
     );
   else if (step === "fail") body = <FailStep onRetry={startPayment} onBack={cancelPayment} />;

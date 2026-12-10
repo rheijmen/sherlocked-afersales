@@ -486,3 +486,9 @@ Measured (sandbox, read-only): L1nda layers 0.89 s, each layer's metrics call 0.
 - L1nda metrics calls per layer now run in parallel (test: all three in flight at once).
 - The device/reader check runs once per gate state, not on every config refresh.
 - Held (orchestrator): function region fra1 (`vercel.json` `"regions": ["fra1"]`) until the OS database location is known; persistent server cache (Data Cache) for hosts and catalogue. Quote and sale keep using fresh data.
+
+## Guests live, pay screen, Testbetaling (2026-12-10)
+
+- Guests: today's bookings from Quinbook (`src/lib/quinbook/bookings.ts`, GET /v2/order for today as the host cockpit), per room, played / playing / upcoming, group size; only behind the access check (`src/lib/guest-access.ts`: gate off 503, not marked by the proxy 401; demo open). No guest data in logs. Not tested against live Quinbook (token freeze in the sandbox).
+- Pay screen: drawn white Solo with gold rings growing around it, amount and buttons beside it, less text.
+- Testbetaling EUR 1.00 (`src/lib/test-payment.ts`, `POST /api/test-payment`, `GET /api/test-payment/{id}`): fixed amount, no tip, no Quinbook order/voucher/stock. OS audit row (sale + one line, category `test`, vat 0) written before the Solo is touched; after success the payment is refunded once (SumUp `POST /v1.0/merchants/{merchant_code}/payments/{transaction_id}/refunds`, no body = full refund, 201; checked in the SumUp API docs via Context7), and `payment_reference` = `<transaction code>|refund:ok` or `|refund:failed:<status>`. Refund failure: state `refund_failed`, a `TEST_PAYMENT_REFUND_FAILED` log line, and an alert on the tablet to refund by hand in SumUp. One per tablet per minute. Switches: `TEST_PAYMENT_ENABLED=1` AND `ORDERS_ENABLED` AND gate on and passed AND OS log (`OS_SALES_LOG_ENABLED` + `DATABASE_URL`). Not run for real: the first run is with Rik present.
