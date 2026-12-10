@@ -118,6 +118,17 @@ export function visibleCategories(host: Host | null, location: LocationId): AppC
 // Fixed display order (Rik, 2026-12-08), used in every room picker and the room prices modal. Not Quinbook's order.
 export const ROOMS = ["The Architect", "The Vault", "The Alchemist", "Sherlock's Brain Fog"] as const;
 
+/**
+ * Quinbook iEvent per room and the game length (minutes), as the host cockpit uses them
+ * (rheijmen/sherlocked-hostcockpit lib/rooms.js, 2026-12-09). Used for today's guest list.
+ */
+export const ROOM_EVENTS: Record<number, { room: (typeof ROOMS)[number]; gameMinutes: number }> = {
+  12943: { room: "The Architect", gameMinutes: 60 },
+  12770: { room: "The Vault", gameMinutes: 80 },
+  14287: { room: "The Alchemist", gameMinutes: 90 },
+  21097: { room: "Sherlock's Brain Fog", gameMinutes: 75 },
+};
+
 /** Payment retries on the reader after a decline, before the sale is dropped. */
 export const MAX_PAYMENT_ATTEMPTS = 3;
 

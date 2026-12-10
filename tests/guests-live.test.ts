@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+const quinbookGet = vi.fn();
+vi.mock("@/lib/quinbook/client", () => ({ quinbookGet: (p: string) => quinbookGet(p) }));
+import { amsterdamToIso, toBookings, whenOf } from "@/lib/quinbook/bookings";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetModules();
+  quinbookGet.mockReset();
+});
+
+const orders = [
+  { iOrder: 1, serviceAt: "2026-12-10 18:00:00", customer: { firstName: "Sanne", lastName: "Vermeulen", emailAddress: "sanne@example.com" }, orderItems: [{ iEvent: 12770, quantity: 4, skuName: "Weekdays" }, { iEvent: 999, quantity: 1 }] },
+  { iOrder: 2, serviceAt: "2026-12-10 17:00:00", customer: { firstName: "Tom", lastName: "Willems", emailAddress: "tom@example.com" }, orderItems: [{ iEvent: 12943, quantity: 3, skuName: "Weekends" }] },
+  { iOrder: 3, cancelled: true, serviceAt: "2026-12-10 17:00:00", customer: { firstName: "X" }, orderItems: [{ iEvent: 12943, quantity: 2 }] },
+  { iOrder: 4, serviceAt: "2026-12-11 10:00:00", customer: { firstName: "Y" }, orderItems: [{ iEvent: 14287, quantity: 2 }] },
+];
+
+describe("today's bookings from Quinbook (read-only)", () => {
+  it("Amsterdam wall time -> UTC (winter CET)", () => {
+    expect(amsterdamToIso("2026-12-10 18:00:00")).toBe("2026-12-10T17:00:00.000Z");
+    expect(amsterdamToIso("2026-07-10 18:00:00")).toBe("2026-07-10T16:00:00.000Z");
+  });
+  it("one row per order and room, room order fixed, cancelled and other days skipped, masked email", () => {
+    const b = toBookings(orders, "2026-12-10");
+    expect(b.map((x) => [x.room, x.shortName, x.players, x.maskedEmail, x.weekend])).toEqual([
+      ["The Architect", "Tom W.", 3, expect.stringContaining("@"), true],
+      ["The Vault", "Sanne V.", 4, expect.stringContaining("@"), false],
+    ]);
+    expect(b.every((x) => !x.maskedEmail.includes("sanne@") && !x.maskedEmail.includes("tom@"))).toBe(true);
+    expect(b[1].end).toBe("2026-12-10T18:20:00.000Z"); // Vault 80 minutes
+  });
+  it("played / playing / still to start", () => {
+    const b = { start: "2026-12-10T17:00:00.000Z", end: "2026-12-10T18:00:00.000Z" };
+    expect(whenOf(b, new Date("2026-12-10T16:59:00Z"))).toBe("next");
+    expect(whenOf(b, new Date("2026-12-10T17:30:00Z"))).toBe("now");
+    expect(whenOf(b, new Date("2026-12-10T18:00:00Z"))).toBe("done");
+  });
+  it("an error never carries the searched email", async () => {
+    quinbookGet.mockRejectedValue(Object.assign(new Error("Quinbook GET /v2/order?...search=sanne%40example.com failed (HTTP 500)"), { status: 500 }));
+    const { todaysBookingByEmail } = await import("@/lib/quinbook/bookings");
+    const err = await todaysBookingByEmail("sanne@example.com").catch((e: Error) => e);
+    expect(String(err)).toBe("Error: Quinbook order list failed (HTTP 500)");
+  });
+});
+
+describe("guest data only behind the access check", () => {
+  const call = async (headers: Record<string, string> = {}) => {
+    const { GET } = await import("@/app/api/guests/route");
+    return GET(new Request("https://x/api/guests", { headers }));
+  };
+  it("gate off (DEVICE_GATE=off), live: 503 and Quinbook is never called", async () => {
+    vi.stubEnv("DATA_MODE", "live");
+    vi.stubEnv("DEVICE_GATE", "off");
+    const res = await call({ "x-aftersales-access": "ip" }); // a forged header does not help either
+    expect([res.status, (await res.json()).reason]).toEqual([503, "access_check_off"]);
+    expect(quinbookGet).not.toHaveBeenCalled();
+  });
+  it("gate on but the proxy did not mark the request: 401", async () => {
+    vi.stubEnv("DATA_MODE", "live");
+    vi.stubEnv("DEVICE_GATE", "on");
+    const res = await call();
+    expect([res.status, (await res.json()).reason]).toEqual([401, "not_allowed"]);
+    expect(quinbookGet).not.toHaveBeenCalled();
+  });
+  it("gate on and whitelisted (proxy header): today's guests with group size, no full email", async () => {
+    vi.stubEnv("DATA_MODE", "live");
+    vi.stubEnv("DEVICE_GATE", "on");
+    vi.stubEnv("QUINBOOK_CLIENT_ID", "x");
+    vi.stubEnv("QUINBOOK_CLIENT_SECRET", "y");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T16:30:00Z"));
+    quinbookGet.mockResolvedValue(orders);
+    const res = await call({ "x-aftersales-access": "ip" });
+    vi.useRealTimers();
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.guests.map((g: { room: string; players: number; when: string }) => [g.room, g.players, g.when])).toEqual([
+      ["The Architect", 3, "now"], // 17:00-18:00 local, now 17:30
+      ["The Vault", 4, "next"],
+    ]);
+    expect(JSON.stringify(body)).not.toMatch(/sanne@example\.com|tom@example\.com|Vermeulen|Willems/);
+  });
+  it("demo data stays available (fake)", async () => {
+    vi.stubEnv("DATA_MODE", "demo");
+    vi.stubEnv("DEVICE_GATE", "off");
+    expect((await call()).status).toBe(200);
+  });
+});

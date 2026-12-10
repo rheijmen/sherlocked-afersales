@@ -14,7 +14,8 @@ export type BookingInfo = {
   ref: string;
   room: string;
   start: string; // ISO
-  when: "done" | "next";
+  /** Played, playing now, or still to start (relative to now). */
+  when: "done" | "now" | "next";
   shortName: string;
   maskedEmail: string;
   players: number;

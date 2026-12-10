@@ -49,7 +49,7 @@ type CartLine = {
   detail: string;
 };
 
-type GuestButton = { ref: string; shortName: string; maskedEmail: string; room: string; start: string; when: "done" | "next" };
+type GuestButton = { ref: string; shortName: string; maskedEmail: string; room: string; start: string; when: "done" | "now" | "next"; players?: number };
 type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email: string };
 type PaidVoucher = { code: string; creditCents: number; validUntil: string | null };
 type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null };
@@ -201,7 +201,7 @@ export default function HostApp() {
 
   // guest picker
   const [gs, setGs] = useState<GuestStage>("mode");
-  const [gmode, setGmode] = useState<"done" | "next" | "other" | null>(null);
+  const [gmode, setGmode] = useState<"done" | "now" | "next" | "other" | null>(null);
   const [groom, setGroom] = useState<string | null>(null);
   const [guests, setGuests] = useState<GuestButton[] | null>(null);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
@@ -401,7 +401,10 @@ export default function HostApp() {
         setStep("guest");
         fetch("/api/guests")
           .then((r) => r.json())
-          .then((d) => setGuests(d.guests ?? []))
+          .then((d: { guests?: GuestButton[]; error?: string }) => {
+            if (d.error === "guest_data_locked") flash("Gastenlijst uit: toegang niet beveiligd. Kies ander e-mailadres.");
+            setGuests(d.guests ?? []);
+          })
           .catch(() => setGuests([]));
       } else startPayment();
     } catch {
@@ -1403,8 +1406,8 @@ function CartView(props: {
 function GuestStep(props: {
   stage: GuestStage;
   setStage: (s: GuestStage) => void;
-  mode: "done" | "next" | "other" | null;
-  setMode: (m: "done" | "next" | "other" | null) => void;
+  mode: "done" | "now" | "next" | "other" | null;
+  setMode: (m: "done" | "now" | "next" | "other" | null) => void;
   room: string | null;
   setRoom: (r: string | null) => void;
   guests: GuestButton[] | null;
@@ -1418,10 +1421,10 @@ function GuestStep(props: {
   onPay: () => void;
 }) {
   const { stage, mode, room, guests, recipient } = props;
-  const MODES = { done: ["Net klaar", "Speler die net uit een kamer komt"], next: ["Begint straks", "Speler die zo gaat spelen"], other: ["Ander e-mailadres", "Nieuw adres invoeren"] } as const;
+  const MODES = { done: ["Net klaar", "Speler die net uit een kamer komt"], now: ["Speelt nu", "Groep die nu in een kamer zit"], next: ["Begint straks", "Speler die zo gaat spelen"], other: ["Ander e-mailadres", "Nieuw adres invoeren"] } as const;
   const crumbs = [stage !== "mode" && mode ? MODES[mode][0] : "", room && (stage === "pick" || (stage === "confirm" && recipient?.type === "guest")) ? room : ""].filter(Boolean).join(" › ");
 
-  const pickMode = (m: "done" | "next" | "other") => {
+  const pickMode = (m: "done" | "now" | "next" | "other") => {
     props.setMode(m);
     props.setRecipient(null);
     props.setStage(m === "other" ? "other" : "room");
@@ -1436,7 +1439,7 @@ function GuestStep(props: {
   let body: React.ReactNode = null;
   if (stage === "mode")
     body = (
-      <div className="choices">
+      <div className="choices four">
         {(Object.keys(MODES) as (keyof typeof MODES)[]).map((k) => (
           <button key={k} className="tile choice" onClick={() => pickMode(k)}>
             <b>{MODES[k][0]}</b>
@@ -1464,7 +1467,7 @@ function GuestStep(props: {
                 }}
               >
                 <b>{r}</b>
-                <span className="sub">{x ? `${mode === "done" ? "Gestart" : "Begint"} ${hm(x.start)}` : "Geen boeking"}</span>
+                <span className="sub">{x ? `${mode === "next" ? "Begint" : "Gestart"} ${hm(x.start)}` : "Geen boeking"}</span>
               </button>
             );
           })}
@@ -1498,6 +1501,7 @@ function GuestStep(props: {
             <span className="t">{hm(g.start)}</span>
             <span>
               <b>{g.shortName}</b>
+              {g.players ? ` · ${g.players} sp.` : ""}
               <br />
               <span className="e">{g.maskedEmail}</span>
             </span>
@@ -2069,7 +2073,7 @@ function PlayersView({
   const [committing, setCommitting] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [stage, setStage] = useState<PlayersStage>("mode");
-  const [mode, setMode] = useState<"done" | "next" | "other" | null>(null);
+  const [mode, setMode] = useState<"done" | "now" | "next" | "other" | null>(null);
   const [room, setRoom] = useState<string | null>(null);
   const [list, setList] = useState<BookingInfo[] | null>(null);
   const [booking, setBooking] = useState<BookingInfo | null>(null);
@@ -2099,7 +2103,7 @@ function PlayersView({
       .catch(() => setList([]));
   }, []);
 
-  const MODES = { done: ["Net gespeeld", "Groep die net uit een kamer komt"], next: ["Moet nog beginnen", "Groep die zo gaat spelen"], other: ["Ander e-mailadres", "Zoek de boeking op e-mail"] } as const;
+  const MODES = { done: ["Net gespeeld", "Groep die net uit een kamer komt"], now: ["Speelt nu", "Groep die nu in een kamer zit"], next: ["Moet nog beginnen", "Groep die zo gaat spelen"], other: ["Ander e-mailadres", "Zoek de boeking op e-mail"] } as const;
   const choose = (b: BookingInfo) => {
     setBooking(b);
     setK(1);
@@ -2130,7 +2134,7 @@ function PlayersView({
   if (stage === "mode")
     body = (
       <>
-        <div className="choices">
+        <div className="choices four">
           {(Object.keys(MODES) as (keyof typeof MODES)[]).map((m) => (
             <button
               key={m}
@@ -2167,7 +2171,7 @@ function PlayersView({
                 }}
               >
                 <b>{r}</b>
-                <span className="sub">{x ? `${mode === "done" ? "Gestart" : "Begint"} ${hm(x.start)}` : "Geen boeking"}</span>
+                <span className="sub">{x ? `${mode === "next" ? "Begint" : "Gestart"} ${hm(x.start)}` : "Geen boeking"}</span>
               </button>
             );
           })}
