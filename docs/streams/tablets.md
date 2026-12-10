@@ -516,6 +516,22 @@ Checklist voor Rik (iPad mini 4, A1550):
 10. Werkt dit allemaal: ga verder met de handleiding in sectie 3 vanaf stap 8 (app op het beginscherm).
 11. Laat weten: de softwareversie, of het scherm goed vulde, en of het snel genoeg voelde.
 
+### Blank screen on the iPad mini 4 (2026-12-10)
+
+Rik: the iPad is on 15.8 and the screen stays blank on `https://aftersalesshop.sherlocked.nl`.
+
+| Question | Tried | Result | Conclusion |
+|----------|-------|--------|------------|
+| Is the Safari 15 build what is deployed? | Vercel deployment list; git | Latest deployment is `stream/app` e46938d, which contains the `browserslist` commit c606cff | Yes |
+| Syntax Safari 15 cannot read? | Built e46938d locally; parsed all 16 client files with acorn and checked every regex | 0 class static blocks, 0 lookbehind, no regex beyond ES2021, all files parse. A core-js polyfill file is included | Not a syntax problem in the files as built here |
+| CSS that hides the page on Safari 15? | Read the built stylesheet | No `:has`, nesting, `@layer`, `dvh`, `color-mix`; only `max()`/`env()`, grid, flex gap | Not the CSS |
+| Is anything visible without JavaScript? | Fetched the server HTML | The login screen (logo, "Who is selling?", letter buttons) is in the HTML itself | A truly blank screen means the HTML or stylesheet did not render at all, or JavaScript removed it afterwards |
+| A missing browser function? | Chromium with about 100 post-Safari-15 functions removed (findLast, toSorted, groupBy, withResolvers, AbortSignal.timeout, Set methods, byte streams, Navigation API, requestIdleCallback, lookbehind via RegExp, and more), gate on | App starts, enrol works, login screen shows, no errors | Not reproduced. This is an imitation, not Safari 15 |
+
+Cause not found from here. Next step: read the error on the iPad itself. Added `src/lib/debug-overlay.ts` and one line in `src/app/layout.tsx`: with `?debug=1` in the address, a white box at the bottom of the screen shows the browser version, missing features, scripts or stylesheets that failed to load, JavaScript errors, and after 3 and 10 seconds what is on the page. Without `?debug=1` it does nothing. It is plain ES5 (checked with a parser), sends nothing anywhere, and reads no secrets. Tested in Chromium: absent by default, present with `?debug=1`, reports a blocked script. To be removed when the iPad question is settled.
+
+For Rik, after the orchestrator has deployed this: open `https://aftersalesshop.sherlocked.nl/?debug=1` in Safari on the iPad, wait 15 seconds, take a screenshot (top button + volume up) and send it.
+
 ### Tablet names and DEVICE_CODES
 
 Names (Rik, via the orchestrator): "Aftersales Shop | Vault Architect" (first), "Aftersales Shop | Alchemist" (second), "Aftersales Shop | Brain Fog" (third, later). The runbook now uses them.
