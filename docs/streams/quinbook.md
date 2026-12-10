@@ -536,3 +536,7 @@ Created and left in place (not redeemed, refunded or cancelled; Rik decides): ca
 | digitalType | GENERIC |
 
 Conclusion: the tax group does not match Rik's decision (booklet at 9% = group 13136). Group 13174 also holds Time Crimes, TC Off-site, ROOM10, Assisted Booking (Admin fee) and four BotB bar/cocktail items. The API exposes no tax-group endpoint and `taxrate` is always 0 in the catalogue, so the rate of 13174 cannot be read; Rik must set the item to 13136 in the backend. Second point: stock is tracked (`hasStock` true) with `totalStock` 0, so the tablet may be unable to sell it until stock is added or tracking is switched off (not tested). Nothing was changed.
+
+### Mary's Dream Journal re-check 2 (2026-12-10 ~01:21 UTC, read-only, `GET /v1/stock/en`)
+
+After Rik reported the item "on 9%" with stock booked in: sku 239188, price 15.00, categoryIds 5545, visibleOffline true, hasStock true, **totalStock 4** (was 0), **iTaxgroup still 13174** (not 13136). Stock is fixed; the tax group is unchanged. If Rik changed the rate of group 13174 itself to 9% instead of moving the item to 13136, that change also hits Time Crimes, TC Off-site, ROOM10, Assisted Booking (Admin fee) and the four BotB bar items in that group. The API cannot show group rates, so this needs a look in the backend. Nothing was changed.
