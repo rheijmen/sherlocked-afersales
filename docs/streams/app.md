@@ -521,3 +521,7 @@ The host name in the rail is now one button ("<name>" with "Solo: <reader> · Me
 ## Backlog: light/dark mode (plan only, Rik 2026-12-10: "laat even als plan bestaan")
 
 Not built. Estimate 6-10 h (+~2 h for a separate gold for light). Work: a light palette for the `:root` variables (`--bg`, `--panel`, `--tile`, `--line`, `--ink`, `--mut`) with a darker gold for text on white; convert ~63 hard-coded colours in globals.css (tags, Solo art, overlays, warnings) and a few inline colours to variables; outline/shadow for the white Solo illustration; check voucher tiles and gold amounts, product photos (dark/white backgrounds), spinner, overlays and modals; a toggle in the host menu, remembered per tablet (localStorage) or following the iPad setting (`prefers-color-scheme`); contrast pass on the iPad mini 4 in both modes.
+
+## Rail: add-to-cart flight, full-width gold cart, outlined selection (Rik, 2026-12-10)
+
+Adding an item shows the white bar for ~0.65 s, then it flies into the cart block and shrinks (0.5 s, transform/opacity only, pointer-events none); on arrival the cart bumps and its counter updates. prefers-reduced-motion: no flight, the bar plus the counter. The cart block is full rail width and always gold filled with dark text; the selected menu item is dark with a gold outline and gold text (one filled gold block in the rail). Rail fits 768 px with Pickup on.

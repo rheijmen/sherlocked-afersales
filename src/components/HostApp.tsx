@@ -341,6 +341,42 @@ export default function HostApp() {
     saleRef.current = null;
   }
 
+  // Add-to-cart flight (Rik, 2026-12-10): the white bar shows briefly, then flies into the cart block
+  // and shrinks; on arrival the cart bumps and its counter updates. Transform/opacity only; taps keep
+  // working (the bar has pointer-events none). prefers-reduced-motion: no flight, just bar + counter.
+  const [fly, setFly] = useState<{ id: number; text: string } | null>(null);
+  const flyRef = useRef<HTMLDivElement>(null);
+  const cartRef = useRef<HTMLSpanElement>(null);
+  const [bump, setBump] = useState(0);
+  const [shown, setShown] = useState({ count: 0, total: 0 });
+  useEffect(() => {
+    if (!fly) setShown({ count: cartCount, total: cartTotal });
+  }, [fly, cartCount, cartTotal]);
+  useEffect(() => {
+    if (!fly) return;
+    const hold = window.setTimeout(() => {
+      const bar = flyRef.current;
+      const cart = cartRef.current;
+      if (!bar || !cart) return setFly(null);
+      const a = bar.getBoundingClientRect();
+      const b = cart.getBoundingClientRect();
+      const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+      const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+      bar.style.transition = "transform .5s cubic-bezier(.5,0,.75,0), opacity .5s ease-in";
+      bar.style.transform = `translateX(-50%) translate(${dx}px, ${dy}px) scale(${Math.max(0.15, b.width / a.width / 2)})`;
+      bar.style.opacity = "0.3";
+    }, 650);
+    const land = window.setTimeout(() => {
+      setFly(null);
+      setBump((n) => n + 1);
+    }, 1170);
+    return () => {
+      window.clearTimeout(hold);
+      window.clearTimeout(land);
+    };
+  }, [fly]);
+  const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
   function add(line: Omit<CartLine, "qty" | "key"> & { key?: string }) {
     const key = line.key ?? `item:${line.itemId}`;
     setCart((c) => {
@@ -350,7 +386,10 @@ export default function HostApp() {
       return f ? c.map((l) => (l === f ? { ...l, qty: l.qty + 1 } : l)) : [...c, { ...line, key, qty: 1 }];
     });
     setQuoteProblems(null);
-    flash(`${line.label} toegevoegd`);
+    if (reducedMotion()) {
+      flash(`${line.label} toegevoegd`);
+      setBump((n) => n + 1);
+    } else setFly({ id: Date.now(), text: `${line.label} toegevoegd` });
   }
 
   function chooseVoucher(p: Product) {
@@ -866,11 +905,11 @@ export default function HostApp() {
               <EuroIcon />
               Payment
             </span>
-            <span className="cartbtn">
+            <span className="cartbtn" ref={cartRef} key={bump} data-bump={bump > 0 ? "1" : undefined}>
               <small>
                 <CartIcon /> Winkelwagen
               </small>
-              <b>{cartCount ? `${cartCount} × · ${eur(cartTotal)}` : "Leeg"}</b>
+              <b>{shown.count ? `${shown.count} × · ${eur(shown.total)}` : "Leeg"}</b>
             </span>
           </button>
         </nav>
@@ -1013,6 +1052,11 @@ export default function HostApp() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {fly && (
+        <div key={fly.id} ref={flyRef} className="toast show flybar" role="status">
+          {fly.text}
         </div>
       )}
       <div className={`toast ${toast ? "show" : ""}`} role="status">
