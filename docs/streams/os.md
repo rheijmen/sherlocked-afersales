@@ -372,3 +372,11 @@ Beurs Settings is a top-level menu entry with tabs IP whitelisting, Shifts, Lead
 | Browser / real DB / real services | not tested |
 
 Status: LIVE. Rik OK'd merge and deploy in this session (2026-12-10). PR #37 squash-merged as c0a1767 (on top of #38); deploy run 48581403395 success, no migration. Not verified in a browser: os.sherlocked.nl is blocked from this container (proxy 403). Cockpit whitelist switch remains a separate step.
+
+## Pickup table and cockpit note per room (2026-12-10, live)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Pickup table (OS PR #39) | Live. `aftersales_pickups` (text ids, qty CHECK > 0, unique (quinbook_order_item_id, collect_id)) plus optional `aftersales_pickup_orders`. Schema matches app stream cefb667. | squash 8363705; migration run 48643972011; deploy run 48644175418 (then 2de47a8 by another session, contains it) |
+| Cockpit note per room (hostcockpit PR #8) | Live. Each room card shows only its own team-captain phone clause; full note behind "All notes". | squash 4eadc35 on stream/mvp; 113/113 tests; production dpl_EY8cw8SyD4J44GStL87J6E2gPua3 |
+| Not verified | Live cockpit in a browser (IP whitelist), live pickup write from the app | - |
