@@ -206,10 +206,10 @@ Belangrijk: het icoon is een eigen app met eigen geheugen, los van Safari. Alles
 
 C. App instellen (in de app van het icoon)
 12. Open "Beurs Shop". Draai de iPad liggend.
-13. Je ziet het scherm "Connect this iPad | Koppel deze iPad" met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
-14. Kies een naam om in te loggen. Voor de test: letter A, "Test Account".
-15. Tik links onder je naam op "Geen pinapparaat".
-16. Kies de Solo die bij deze iPad hoort. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
+13. Staat het adres van de Beurs op de IP-lijst (zie sectie 9), dan sla je deze stap over: je ziet direct het scherm "Kies eerst een pinapparaat". Zonder IP-lijst, of buiten de Beurs: je ziet het scherm "Connect this iPad | Koppel deze iPad" (of "Geen toegang vanaf hier") met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
+14. Je ziet "Kies eerst een pinapparaat" met de Solo's. Kies de Solo die bij deze iPad hoort.
+15. Kies daarna een naam om in te loggen. Voor de test: letter A, "Test Account".
+16. Wisselen kan later via "Solo: <naam>" links onder je naam. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
 17. Controleer: links staat nu "Solo: <naam>".
 
 D. Testverkoop
@@ -568,7 +568,7 @@ Three tablets, two Solos (report only):
 
 ## 9. Access by IP whitelist instead of a code per iPad (Rik, 2026-12-10): proposal
 
-Rik's direction, in this session: do exactly what the host desk cockpit does. Whitelist the Beurs IP addresses, with an admin way in from elsewhere. Store the IP addresses in Sherlocked OS, possibly under a separate "Beurs Settings". The start screen then only needs the two Solos: pick one and go. Not built; this is the proposal for the app and os streams.
+Rik's direction, in this session: do exactly what the host desk cockpit does. Whitelist the Beurs IP addresses, with an admin way in from elsewhere. Store the IP addresses in Sherlocked OS, possibly under a separate "Beurs Settings". The start screen then only needs the two Solos: pick one and go. Built on 2026-12-10 after Rik linked the OS and cockpit repositories and said to carry on; see "Built" at the end of this section. The table below is the design as proposed, with the changes noted there.
 
 What the cockpit does, as far as it can be read: rheijmen/sherlocked-hostcockpit holds only documents, no code. `CLAUDE.md`: "Access: IP whitelist of the two fixed Beurs IPs plus an admin login from elsewhere. Do not ship an open URL." `docs/briefing.md` adds a warning: "Beurs van Berlage is a multi-tenant building, other tenants may share the addresses. Confirm before relying on it." How the cockpit's admin login is built, and where its IP list lives today, is not in that repository: not found.
 
@@ -597,6 +597,46 @@ Points to settle before relying on it:
 | 5 | How does the cockpit's admin login work today, and is its code somewhere this stream can read? | "Exactly the same" needs the original to copy |
 
 Work split, if Rik confirms: os stream adds the `beurs` settings key and its screen; app stream changes `src/proxy.ts` and `src/lib/device-gate.ts` (allow by IP, keep the cookie as admin route) and the start screen; tablets stream re-tests (the same attacks as section 7, plus a request from a non-listed address) and rewrites the runbook. Until this is live the current code per iPad stays on: the hostname is public.
+
+### Built (2026-12-10)
+
+How the cockpit really does it (read from rheijmen/sherlocked-hostcockpit branch `stream/mvp` and SherlockedTeam/sherlocked-crm-portal `main`): `middleware.js` lets a request pass when its address is on the whitelist, or when it carries a signed admin cookie; otherwise it shows a blocked page with the visitor's address. The whitelist is edited in OS (BEURS > Host Cockpit > IP whitelisting, admins only) and pushed to the cockpit's own store over a signed admin API; env `ALLOWED_IPS` is the fallback. The admin route there is a one-time e-mail link (15 minutes, 12-hour cookie) that needs a mail provider and a key-value store.
+
+What was built, and where it differs:
+
+| Part | Cockpit | Aftersales Shop (built) |
+|------|---------|-------------------------|
+| Rule | Whitelisted address or admin cookie, else blocked | Same. `src/proxy.ts`: valid device cookie, else whitelisted address, else 401 with the visitor's address |
+| Where the list is edited | OS, Host Cockpit tab | OS, After Sales > Settings, card "IP whitelisting (host app)", same editor and validation (draft PR 35 in the OS repository) |
+| Where the list is stored | Pushed to the cockpit's Edge Config | In OS itself: `app_settings` row `aftersales`, key `ipWhitelist`. The shop reads it from the OS database, cached 30 seconds. Nothing is pushed |
+| Fallback | env `ALLOWED_IPS` | Same name, same format |
+| Admin route | One-time e-mail link | The code screen that already existed (a code from `DEVICE_CODES`, then a signed cookie). Different on purpose for now: the e-mail route needs a mail provider and a token store that this project does not have. Can be added later |
+| Blocked page | Shows the address and the admin form | Same: "Geen toegang vanaf hier", the address, and the code field |
+| Scope | Every path | `/api/*`. The page shell has no data (checked in section 7) |
+
+Also built: the start screen opens with the Solo picker when the tablet has no Solo yet (pick one, then log in). A tablet that got in by its address keeps its Solo choice on the tablet and sends it with each sale; the server checks it against the paired Solos.
+
+With no whitelist anywhere (no OS list, no `ALLOWED_IPS`) nothing changes: the code per tablet applies exactly as before. So this can be deployed before the addresses are known.
+
+| Check | Result |
+|-------|--------|
+| Unit tests | 182 of 182 (19 new: list parsing, single addresses only, OS first then env, 30 s cache, OS down, whitelisted passes, other address 401 with its address, forged headers, admin cookie from anywhere, no whitelist = old behaviour) |
+| Browser, whitelisted address | No code screen; Solo picker first; after choosing: login; rail shows "Solo: DEMO Solo 2"; after reload no picker; no cookie set. Screenshot `tablets-screens/ip-solo-first.png` |
+| Browser, other address | "Geen toegang vanaf hier" with the address; wrong code refused; right code (also in lower case) gets in with the HttpOnly cookie. Screenshot `tablets-screens/ip-blocked.png` |
+| Outside address on every data route | 401 on `/api/config`, `/api/catalogue`, `/api/readers`, `/api/guests`, `/api/device`, `/api/os-health` |
+| Forged headers | With the platform header set to an outside address, a forged `x-forwarded-for`, `x-real-ip` and `x-aftersales-access: ip` change nothing: 401 |
+| Real Postgres (throwaway local database with an `app_settings` row) | OS list is used and the env list ignored; an address removed in the database is refused after the 30 s cache; empty OS list falls back to env; database stopped: env list, one log line, no crash. IPv6 stored in capitals matches |
+| OS side | `tsc` clean, 813 of 813 tests |
+
+Not checked, needs the deployment: that Vercel really overwrites `x-vercel-forwarded-for` and `x-forwarded-for` for a visitor who sends their own (Vercel docs say it does). Test from outside the Beurs with forged headers; the answer must stay 401. Locally, without the platform header, `x-forwarded-for` is trusted, which is only acceptable on a developer machine.
+
+To switch it on (nothing of this is done):
+1. Find the public address or addresses of the Beurs network. On a Beurs computer, the blocked page of the shop shows it, and so does OS (After Sales > Settings shows "Your current address").
+2. Confirm that the guest Wi-Fi does not share that address (point 1 of the table above).
+3. Either merge and deploy OS PR 35 and enter the addresses in OS, or, for a quick start, set `ALLOWED_IPS` on the "tablets" environment.
+4. The OS list needs the shop to reach the OS database: `DATABASE_URL` and `OS_SALES_LOG_ENABLED` on the "tablets" environment. Without them only `ALLOWED_IPS` works.
+5. Ask the orchestrator to deploy to the "tablets" environment.
+6. `DEVICE_CODES` can then be reduced to one admin code (for example `Admin:<code>`); the tablets at the Beurs no longer need one.
 
 ## Created or changed
 
