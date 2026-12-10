@@ -4,7 +4,10 @@
 // - Product images (cdn.quinbook.com), fonts and the QR decoder (/zxing/*.wasm): cache first.
 // - Every other /api/* call (quote, sales): network only. A sale never runs on cached data.
 
-const VERSION = "v6"; // v6: no logo on the start screen (Rik, 2026-12-10); v5: logo as PNG
+// The cache names follow the build: the page registers /sw.js?v=<commit sha>, so every deploy
+// installs a new worker and drops the old caches (2026-12-10; before, a fixed VERSION string had
+// to be bumped by hand).
+const VERSION = new URL(self.location.href).searchParams.get("v") || "dev";
 const SHELL = `shell-${VERSION}`;
 const STATIC = `static-${VERSION}`;
 const IMAGES = `images-${VERSION}`;
@@ -39,7 +42,8 @@ async function trim(cacheName, max) {
 async function networkFirst(request, cacheName, fallbackUrl) {
   const cache = await caches.open(cacheName);
   try {
-    const res = await fetch(request);
+    // no-store: never take the page from the HTTP cache; the cached copy is only for offline.
+    const res = await fetch(request, { cache: "no-store" });
     if (res.ok) cache.put(fallbackUrl || request, res.clone());
     return res;
   } catch (e) {

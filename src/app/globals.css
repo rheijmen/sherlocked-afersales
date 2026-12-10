@@ -270,3 +270,6 @@ input.codedisplay::placeholder{color:var(--line)}
 @keyframes ll-pulse{50%{transform:scale(1.6);opacity:.5}}
 @media(prefers-reduced-motion:reduce){.ll-dial,.ll-glass,.ll-dot{animation:none}}
 .tag.warn{background:#5a2a1a;color:#ffb38a}
+/* Footer: version, hard refresh, login (small, bottom) */
+.appfoot{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(6px,env(safe-area-inset-bottom));z-index:50;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--mut);background:rgba(16,17,20,.88);border:1px solid var(--line);border-radius:999px;padding:0 10px}
+.appfoot .linkbtn{font-size:11px;min-height:32px;padding:0 4px}

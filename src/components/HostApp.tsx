@@ -23,6 +23,8 @@ import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
 import { LiveLoader } from "./LiveLoader";
+import { AppFooter } from "./AppFooter";
+import { setAppBusy } from "./ServiceWorker";
 import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, LogoutIcon, ScanIcon } from "./icons";
 
 // Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
@@ -207,6 +209,7 @@ export default function HostApp() {
   const [gmode, setGmode] = useState<"done" | "now" | "next" | "other" | null>(null);
   const [groom, setGroom] = useState<string | null>(null);
   const [guests, setGuests] = useState<GuestButton[] | null>(null);
+  useEffect(() => setAppBusy(cart.length > 0 || step === "pay"), [cart.length, step]);
   // Today's guests kept in memory only (never on the device or in the service worker), prefetched
   // when a host logs in so the picker usually opens without waiting.
   const guestMem = useRef<{ at: number; list: GuestButton[] } | null>(null);
@@ -805,6 +808,7 @@ export default function HostApp() {
 
   return (
     <>
+      <AppFooter busy={step === "pay" ? "payment" : cart.length ? "cart" : "idle"} onLogin={reset} />
       <LiveLoader active={guestLoading} label="Gasten ophalen | Fetching guests" onRetry={() => void loadGuests()} onClose={() => setGuestLoading(false)} />
       <LiveLoader active={!catalogue && loading} label="Producten ophalen | Fetching products" onRetry={() => void refresh()} />
       <div className="app">
@@ -1012,15 +1016,13 @@ function Login(props: {
 }) {
   const { hosts, letter, setLetter, onHost, catalogueInfo: ci } = props;
   const have = new Set(hosts.map((h) => surname(h.name)[0].toUpperCase()));
+  // One refresh control only: the footer's hard refresh (AppFooter) replaces the catalogue refresh here.
   const footer = (
-    <p className="note" style={{ marginTop: 28 }}>
-      {LOCATIONS[props.location].name} · {(ci.source ?? props.dataMode) === "demo" ? "DEMO" : (ci.source ?? props.dataMode) === "live" ? "Quinbook" : "…"}
-      {ci.fetchedAt ? ` · ${new Date(ci.fetchedAt).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
-      {ci.error ? ` · Error | Fout` : ""}{" "}
-      <button className="linkbtn" onClick={ci.refresh} disabled={ci.loading}>
-        {ci.loading ? "…" : "Refresh | Vernieuwen"}
-      </button>
-    </p>
+    <AppFooter
+      busy="idle"
+      info={`${LOCATIONS[props.location].name} · ${(ci.source ?? props.dataMode) === "demo" ? "DEMO" : (ci.source ?? props.dataMode) === "live" ? "Quinbook" : "…"}${ci.fetchedAt ? ` · ${new Date(ci.fetchedAt).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}${ci.error ? " · Error | Fout" : ""}`}
+      onLogin={() => props.setLetter(null)}
+    />
   );
   if (!letter) {
     return (

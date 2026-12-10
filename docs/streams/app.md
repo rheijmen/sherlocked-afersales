@@ -507,3 +507,9 @@ Rail item "Pickup" (only when `PICKUP_ENABLED`), behind the access check like th
 
 ### Pickup rules after Rik's answers (2026-12-10)
 Online upsells and items staff added to a booking both show (order must have a booking line; desk sales without a booking never show, host-app sales never show). Unpaid orders show with "Nog betalen" and "Meegegeven" asks for a confirmation. `PICKUP_SINCE` defaults to 2027-01-10 (env overrides).
+
+## New deploys always reach the tablet; footer with version, hard refresh, login (2026-12-10)
+
+- Service worker: the page registers `/sw.js?v=<7-char commit sha>` (`VERCEL_GIT_COMMIT_SHA`, "dev" locally, via `NEXT_PUBLIC_BUILD_SHA` in next.config); the worker names its caches after that version, so every deploy installs a new worker (skipWaiting, clients.claim) and deletes the old caches. Before, the cache names used a hand-bumped `VERSION` ("v6"), which was not bumped in 308f6fc/b1be207. Navigations are network-first with `cache: "no-store"`; the cached shell is only used offline. When a new worker takes over the page reloads once, but not while a cart or payment is open (then it waits until idle). A resumed Home Screen app checks for a new worker every 2 minutes when it becomes visible.
+- Cause of the old logo: not established with certainty. Navigations were already network-first, so a stale shell needs a failed/slow network fetch, or an old worker still controlling the page (unchanged sw.js bytes mean no update). The fix above removes both paths.
+- Footer (`AppFooter`, small, bottom right) on the login and app screens: `v <sha> · <build time>`, "Refresh" (unregister workers, empty Cache Storage, drop the stored catalogue and host list, reload `/?refresh=<time>`; the reader choice stays) and "Login" (back to the host picker). Never during a payment; with a cart it asks first. It replaces the old catalogue "Refresh | Vernieuwen" link.
