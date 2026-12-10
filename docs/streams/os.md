@@ -383,7 +383,7 @@ Status: LIVE. Rik OK'd merge and deploy in this session (2026-12-10). PR #37 squ
 
 ## Plan: commission month close and "My Sherlocked" for hosts (Rik, 2026-12-10)
 
-Status: plan approved by Rik; phases 1, 2 and 3 to be built ("in de steigers"), each as its own draft PR in OS. Merge, migration and deploy per step only with Rik's OK.
+Status: PLAN ONLY (Rik, 2026-12-10: "Hou het bij een plan"). Nothing is built. Execution moves later to a separate OS chat with its own orchestrator and streams (commission, hosts, roster/handbook); not started. Merge, migration and deploy per step only with Rik's OK.
 
 ### Decisions (Rik, 2026-12-10)
 - Login basis is L1nda: a host is whoever L1nda lists as an employee. OS signs them in with its existing e-mail link, sent to the e-mail L1nda holds.
