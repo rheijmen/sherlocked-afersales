@@ -45,6 +45,8 @@ Rik (2026-12-10, via the orchestrator): IP whitelisting moves out of the Host Co
 | 7 | Switch the cockpit over: the old tab becomes read-only with a link to Beurs Settings; the first save in Beurs Settings pushes the (identical) list | Cockpit edits now come only from Beurs Settings | Lockout if a wrong list is pushed: mitigated by step 5, own-address warning, the cockpit's own refusal of an empty list, version check | The switch |
 | 8 | Remove the old tab editor and any `app_settings.aftersales.ipWhitelist` fallback | Code cleanup | None | Merge + deploy |
 
+Import rule (Rik, 2026-12-10): the Beurs address is already in the cockpit's live allowlist and must be kept. Step 4 copies every live cockpit entry unchanged (address and label exactly as stored; nothing dropped, merged or retyped). Step 5 proves it: the page lists the live cockpit entries and the table's `host_cockpit` rows side by side, with a count and a per-address match, and step 7 stays blocked until every live entry has an identical active row. Nobody asks Rik for the address again.
+
 Who may edit: admins only (OS role admin), as the cockpit whitelist today. Not tied to `AFTERSALES_EMAILS`, because the list also guards the cockpit.
 
 ## Tote bag in the report (Rik, 2026-12-10)
