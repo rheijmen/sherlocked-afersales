@@ -1,4 +1,5 @@
 import "server-only";
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 import { OS_WHITELIST_SQL, osWhitelistEnabled } from "@/lib/ip-allowlist";
 import { osDbConnection } from "@/lib/os-db";
 

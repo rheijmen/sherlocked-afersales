@@ -1,4 +1,5 @@
 import "server-only";
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 import type { LocationId } from "@/config/app";
 
 // Server-only environment. Nothing here may be imported by a client component:

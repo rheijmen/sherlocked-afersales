@@ -1,4 +1,5 @@
 import "server-only";
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 
 // Read-only connection check of the Sherlocked OS database for the preview, before the sale log
 // is switched on. Works with DATABASE_URL alone (OS_SALES_LOG_ENABLED may still be off).

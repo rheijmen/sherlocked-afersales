@@ -1,4 +1,5 @@
 import "server-only";
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 import { serverEnv } from "@/lib/env";
 import type { SqlClient } from "@/lib/order/os-log";
 

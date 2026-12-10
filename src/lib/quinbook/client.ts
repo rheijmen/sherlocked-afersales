@@ -1,4 +1,5 @@
 import "server-only";
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 import { quinbookCredentials, serverEnv } from "@/lib/env";
 
 // The only module that talks to Quinbook. Server-side only: the client secret and

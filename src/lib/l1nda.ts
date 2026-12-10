@@ -1,4 +1,5 @@
 import "server-only";
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 
 // L1nda (rostering) read-only client: who are the hosts. Server-side only; the API key
 // never reaches the browser.

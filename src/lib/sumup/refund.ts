@@ -1,3 +1,4 @@
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 import { sumUpApiKey } from "./api-key";
 
 // Full refund of one SumUp transaction (SumUp REST API, "Refund a transaction", checked 2026-12-10

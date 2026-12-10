@@ -1,3 +1,4 @@
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 // Wires the module from environment variables (Vercel project settings).
 // Only names are listed here; values live in Vercel / .env.local, never in git.
 //

@@ -1,4 +1,5 @@
 import "server-only";
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 import { describeKeyRefusal, sumUpApiKey } from "@/lib/sumup/api-key";
 import { serverEnv } from "@/lib/env";
 

@@ -1,4 +1,5 @@
 import "server-only";
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 import { NextResponse } from "next/server";
 import { getCatalogue } from "@/lib/catalogue/source";
 import { ACCESS_HEADER, gateConfig } from "@/lib/device-gate";

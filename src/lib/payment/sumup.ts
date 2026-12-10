@@ -1,4 +1,5 @@
 import "server-only";
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 import { SumUpApiError, SumUpClient } from "@/lib/sumup";
 import { sumUpApiKey } from "@/lib/sumup/api-key";
 import type { CheckoutRequest, CheckoutStarted, PaymentProvider, PaymentResult } from "./types";

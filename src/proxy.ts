@@ -1,3 +1,4 @@
+import "@/lib/demo-pin"; // DEMO PIN, branch demo/pickup only
 import { NextResponse, type NextRequest } from "next/server";
 import { ACCESS_HEADER, DEVICE_COOKIE, DEVICE_HEADER, DEVICE_READER_HEADER, encodeDeviceHeader, gateConfig, logGateProblems, verifyDevice } from "@/lib/device-gate";
 import { clientIp, isIpAllowed, loadAllowlist } from "@/lib/ip-allowlist";
