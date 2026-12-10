@@ -273,3 +273,8 @@ input.codedisplay::placeholder{color:var(--line)}
 /* Footer: version, hard refresh, login (small, bottom) */
 .appfoot{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(6px,env(safe-area-inset-bottom));z-index:50;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--mut);background:rgba(16,17,20,.88);border:1px solid var(--line);border-radius:999px;padding:0 10px}
 .appfoot .linkbtn{font-size:11px;min-height:32px;padding:0 4px}
+/* Login screens centred in the visible screen (Rik, 2026-12-10): spacers above and below take the
+   free height and shrink to 0 when the content is taller, so long lists still scroll from the top. */
+.login{display:flex;flex-direction:column;align-items:stretch}
+.login::before,.login::after{content:"";flex:1 0 0}
+.login>*{flex:none}
