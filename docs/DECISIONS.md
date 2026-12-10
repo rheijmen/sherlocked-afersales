@@ -68,3 +68,4 @@
 - 2026-12-10: Pickup orders are always online orders that were already paid online (Rik, given in the quinbook stream: "In werkelijkheid zijn er echt alleen maar online bestellingen die al online zijn afgerekend. Het kan niet anders online."). So Pickup shows paid orders only; unpaid orders are not shown.
 - 2026-12-10: Guest list works on the iPad at the Beurs (Rik sees guests per room). Loading takes 4 to 5 seconds: while live data loads the app shows a playful, "magical" loading animation that says live information is being fetched, and the page ignores touches and taps until loading is done.
 - 2026-12-10: Pickup never shows desk sales; those go through the normal shop route. Pickup is the path online booking, then the slot (playing), then the shop.
+- 2026-12-10: Pickup start date is 10 January 2027 (PICKUP_SINCE=2027-01-10); Rik preferred this over today.
