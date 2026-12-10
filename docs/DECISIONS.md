@@ -69,3 +69,5 @@
 - 2026-12-10: Guest list works on the iPad at the Beurs (Rik sees guests per room). Loading takes 4 to 5 seconds: while live data loads the app shows a playful, "magical" loading animation that says live information is being fetched, and the page ignores touches and taps until loading is done.
 - 2026-12-10: Pickup never shows desk sales; those go through the normal shop route. Pickup is the path online booking, then the slot (playing), then the shop.
 - 2026-12-10: Pickup start date is 10 January 2027 (PICKUP_SINCE=2027-01-10); Rik preferred this over today.
+- 2026-12-10: Pickup rules changed (Rik, confirmed to the orchestrator); this replaces the "paid orders only" line above. Items that staff add to a booking count too, so a booking line is required but the order need not be made online. Unpaid orders are shown with the tag "Nog betalen" and handing over asks "Nog niet betaald. Toch meegeven?" first. Desk sales without a booking and host-app sales never show.
+- 2026-12-10: Production deployed from stream/app b1be207 (loading animation with touch lock, guest list cache and prefetch, Pickup rules above; all Pickup switches off, ordering off).
