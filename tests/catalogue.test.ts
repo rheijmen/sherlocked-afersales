@@ -182,3 +182,64 @@ describe("hats renamed to 'Hat | Black' / 'Hat | Blue' (Rik, 2026-12-09)", () =>
     expect(hats[0].variants.map((v) => [v.size, v.sku])).toEqual([["Black", 238759], ["Blue", 238753]]);
   });
 });
+
+describe("TEST_SKUS: TEST-VOUCHER in Test for test hosts only (2026-12-10)", () => {
+  const stock: QuinbookStockResponse = {
+    categories: [{ iStockCategory: 5548, name: "Aftersale Specials", sort: 0 }] as never,
+    items: [
+      it_({ name: "TEST-VOUCHER", price: 1, iSku: 238525, categoryIds: null, categorySorts: null, hasStock: false, totalStock: 2, type: "DIGITAL", digitalType: "VOUCHER", digitalValue: 1, taxrate: 0, iTaxgroup: 13136 } as never),
+      it_({ name: "Other uncategorised", price: 5, categoryIds: null, categorySorts: null }),
+    ],
+  } as never;
+  const c = buildCatalogue(stock, { source: "live" });
+  it("lists sku 238525 in Test even without a Quinbook category, and nothing else uncategorised", () => {
+    const test = c.products.filter((p) => p.category === "test");
+    expect(test.flatMap((p) => p.variants.map((v) => v.sku))).toEqual([238525]);
+    expect(c.products.some((p) => p.name === "Other uncategorised")).toBe(false);
+    expect(test[0].variants[0].stock).toBeNull(); // hasStock false: not limited
+  });
+  it("Test is visible to test hosts only", async () => {
+    const { visibleCategories, TEST_HOST } = await import("@/config/app");
+    expect(visibleCategories(TEST_HOST, "beurs").some((x) => x.id === "test")).toBe(true);
+    expect(visibleCategories({ id: "l1nda-1", name: "Host" }, "beurs").some((x) => x.id === "test")).toBe(false);
+  });
+});
+
+describe("VAT from the Quinbook tax group (2026-12-10)", () => {
+  it("13136 is 9%; an unknown group is null, never 0", async () => {
+    const { taxRateOf } = await import("@/lib/catalogue/build");
+    expect(taxRateOf({ iTaxgroup: 13136, taxrate: 0 })).toBe(9);
+    expect(taxRateOf({ iTaxgroup: 99999, taxrate: 0 })).toBeNull();
+    expect(taxRateOf({ iTaxgroup: 99999, taxrate: 21 })).toBe(21);
+  });
+  it("OS line gets 900 bps for 9% and null for unknown", async () => {
+    const { toOsRows } = await import("@/lib/order/os-log");
+    const sale = {
+      id: "s1", status: "pending", hostId: "l1nda-1", hostName: "Host", location: "beurs", testHost: false, createdAt: "2026-12-10T10:00:00Z", totalCents: 100,
+      lines: [
+        { key: "a", itemId: 1, sku: 1, kind: "merch", category: "shop", name: "Mug", size: null, qty: 1, priceCents: 100, taxRate: 9 },
+        { key: "b", itemId: 2, sku: 2, kind: "merch", category: "shop", name: "Odd", size: null, qty: 1, priceCents: 0, taxRate: null },
+      ],
+    } as never;
+    expect(toOsRows(sale).lines.map((l) => l.vat_rate_bps)).toEqual([900, null]);
+  });
+});
+
+describe("tax group 14214 = 21% (Quinbook order evidence, 2026-12-10)", () => {
+  it("maps Products to 21", async () => {
+    const { taxRateOf } = await import("@/lib/catalogue/build");
+    expect(taxRateOf({ iTaxgroup: 14214, taxrate: 0 })).toBe(21);
+  });
+});
+
+describe("OS vat_rate_bps per line kind (os stream, 2026-12-10)", () => {
+  it("900 vouchers, 2100 products, host choice for Vrij bedrag, 0 for a giveaway", async () => {
+    const { toOsRows } = await import("@/lib/order/os-log");
+    const l = (kind: string, taxRate: number | null, priceCents = 100) => ({ key: kind, itemId: 1, sku: 1, kind, category: "shop", name: kind, size: null, qty: 1, priceCents, taxRate, note: "x" });
+    const sale = {
+      id: "s2", status: "pending", hostId: "l1nda-1", hostName: "Host", location: "beurs", testHost: false, createdAt: "2026-12-10T10:00:00Z", totalCents: 300,
+      lines: [l("voucher", 9), l("merch", 21), l("free", 21), { ...l("giveaway", 21, 0), key: "g" }],
+    } as never;
+    expect(toOsRows(sale).lines.map((x) => x.vat_rate_bps)).toEqual([900, 2100, 2100, 0]);
+  });
+});

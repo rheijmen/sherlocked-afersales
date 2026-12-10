@@ -123,7 +123,7 @@ describe("OS sale log mapping", () => {
     const { sale: s, lines } = toOsRows(sale);
     expect(s).toMatchObject({ host_id: "l1nda-7", host_name: "Zoë de Vries", payment_channel: "none", sold_at: "2026-12-09T10:00:00.000Z" });
     expect(lines.map((l) => [l.line_id, l.product_id, l.product_name, l.category_id, l.unit_price_paid_cents, l.vat_rate_bps])).toEqual([
-      ["giveaway:1", "1", "Tote bag", "shop", 0, 2100],
+      ["giveaway:1", "1", "Tote bag", "shop", 0, 0], // EUR 0.00 giveaway: no VAT (os stream, 2026-12-10)
       ["free:x", "1", "Vrij bedrag", "free_amount", 1000, 900], // the note never goes to OS
       ["players:qb-1-2", "booking:qb-1-2", "+1 player The Vault", "players", 1000, 900],
     ]);

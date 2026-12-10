@@ -457,3 +457,19 @@ Not covered by a syntax scan: runtime APIs newer than Safari 15.0 in client code
 Order for the preview: (1) Rik sets `DATABASE_URL` (Preview only); (2) call `/api/os-health` from an enrolled iPad or browser; (3) only when it says `ok: true`, Rik sets `OS_SALES_LOG_ENABLED=1`. Writes still only happen on a sale, and sales need `ORDERS_ENABLED` (off).
 
 Still untested against the real table: the INSERT/UPDATE statements and the jsonb session store (only against a fake client with the OS constraints), the conflict handling on the real unique keys, the purge of old sessions, the pooler with `prepare: false`, and connection limits on Vercel (pool max 3 per instance).
+
+## Sale guards, TEST-VOUCHER, VAT mapping (2026-12-10)
+
+| Change | What |
+|---|---|
+| G-A | `POST /api/sales` answers 503 `durable_log_required` when `ORDERS_ENABLED` is on but the OS sale log is off (`OS_SALES_LOG_ENABLED` + `DATABASE_URL`). Checked before the quote and before the Solo. The tablet shows "Afrekenen staat uit. Meld het de manager." Orders off: unchanged (`orders_disabled`, simulation). |
+| G-B | Every `needs_repair` and `amount_mismatch` logs one `NEEDS_REPAIR {json}` line: saleId, hostId, device, location, totalCents, SumUp transaction code, error (emails masked, max 300 chars). No guest data, no secrets. |
+| G-C | Two 404s while polling a sale: the tablet shows "Status onbekend / Kijk in SumUp of er betaald is. Niet opnieuw laten betalen." instead of polling forever. |
+| TEST_SKUS | `TEST_SKUS = [238525]` (TEST-VOUCHER) in src/config/app.ts: listed in the Test category whatever its Quinbook category. Test is visible to test hosts only, and the server quote refuses test items for other hosts. The server uses the same `buildCatalogue`, so price check and order see the same item. |
+| VAT | `TAX_GROUP_RATES = { 13136: 9, 14214: 21 }`: the rate as Quinbook charges it (quinbook stream, order evidence 2026-12-10): 13136 "In Person Players" 9% = vouchers and TEST-VOUCHER; 14214 "Products" 21% = all clothing and shop items. The project note said 9% for everything; the accountant has not confirmed, Rik decides separately. The live API gives taxrate 0, so the rate comes from iTaxgroup. An item with any other group is refused at sale start (quote problem `tax_unknown`, host sees "btw onbekend, nu niet te verkopen. Meld het de manager", server logs the item and sku), so a line never reaches the OS log with an unknown rate (OS `vat_rate_bps` is INTEGER NOT NULL, migration 0015). Per line: 900 (13136), 2100 (14214), the host-chosen 900/2100 for Vrij bedrag, 0 for a EUR 0.00 giveaway. `/api/os-health` also reports `vatRateNullable`. |
+
+The cart-before-payment idea is parked for the quinbook stream.
+
+## Voucher balance text (Rik, 2026-12-10)
+
+A voucher keeps its remaining balance after partial use (Quinbook voucher 926D7IS1: 159.00, 149.00 redeemed, 10.00 left). All "single use / remainder expires" wording in src/lib/i18n.ts (info line, terms, FAQ "What if my booking costs less?", NL and EN) now says: "Remaining balance stays on the voucher until it expires. Not refundable in cash." (NL: "Een restant blijft op de voucher staan tot hij verloopt. Niet in te wisselen voor geld."). "One voucher per booking" stays. Test: tests/voucher-text.test.ts. Not changed (not mine): docs/prototype/host-app.html still has the old wording.

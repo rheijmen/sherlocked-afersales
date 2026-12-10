@@ -33,6 +33,8 @@ export type QuoteProblem = { key: string } & (
   | { reason: "not_found" }
   | { reason: "invalid_qty" }
   | { reason: "not_allowed" }
+  /** The item's Quinbook tax group is not in TAX_GROUP_RATES: refused before payment. */
+  | { reason: "tax_unknown" }
   | { reason: "price_changed"; priceCents: number }
   | { reason: "out_of_stock" }
   | { reason: "insufficient_stock"; available: number }
@@ -60,7 +62,7 @@ export type QuotedLine = {
   category: ReportCategory;
   name: string;
   size: string | null;
-  taxRate: number;
+  taxRate: number | null;
   /** Players lines only. */
   booking?: { ref: string; room: string; from: number; to: number };
   /** Free-amount lines only: the host's mandatory note. */
@@ -203,6 +205,10 @@ export function quoteCart(
     // Sold and given-away units of one item share one stock.
     const wanted = itemQty.get(l.itemId) ?? l.qty;
     const available = availableStock(variant);
+    if (variant.taxRate == null) {
+      console.error(`sale refused: unknown Quinbook tax group for item ${variant.itemId} (sku ${variant.sku}); add it to TAX_GROUP_RATES`);
+      problems.push({ key, reason: "tax_unknown" });
+    }
     if (available <= 0) problems.push({ key, reason: "out_of_stock" });
     else if (available < wanted) problems.push({ key, reason: "insufficient_stock", available });
     lines.push({

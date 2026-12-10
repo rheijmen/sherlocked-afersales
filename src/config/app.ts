@@ -60,6 +60,22 @@ export const HOSTS: Host[] = [
   { id: "h-fleur-de-wit", name: "Fleur de Wit" },
 ];
 
+/**
+ * Quinbook items shown in the Test category (test hosts only) by iSku, whatever their Quinbook
+ * category. 238525 = TEST-VOUCHER, EUR 1.00 price and value, for the EUR 1 real-payment test.
+ */
+export const TEST_SKUS: number[] = [238525];
+
+/**
+ * VAT rate (%) per Quinbook tax group. The live stock API returns taxrate 0 for every item, so the
+ * rate comes from iTaxgroup. Rate as Quinbook charges it (order evidence, 2026-12-10; quinbook
+ * stream, x-request-id 50805f170fcb46049e1ad569e0cf8a16): 13136 "In Person Players" = 9% (vouchers,
+ * TEST-VOUCHER), 14214 "Products" = 21% (all clothing and shop items). The project note said 9% for
+ * everything; the accountant has not confirmed. Any other group is unknown: a sale with such an item
+ * is refused at start (never logged as 0%).
+ */
+export const TAX_GROUP_RATES: Record<number, number> = { 13136: 9, 14214: 21 };
+
 export type AppCategoryId = "vouchers" | "players" | "clothing" | "shop" | "specials" | "test";
 
 export type AppCategory = {

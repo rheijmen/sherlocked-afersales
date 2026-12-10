@@ -13,7 +13,7 @@ function fakeDb(opts: { drop?: string; dropColumn?: [string, string]; deny?: [st
     }
     if (text.includes("information_schema.columns")) {
       const t = String(params[0]);
-      return EXPECTED[t].filter((c) => !(opts.dropColumn?.[0] === t && opts.dropColumn[1] === c)).map((c) => ({ column_name: c }));
+      return EXPECTED[t].filter((c) => !(opts.dropColumn?.[0] === t && opts.dropColumn[1] === c)).map((c) => ({ column_name: c, is_nullable: c === "vat_rate_bps" ? "YES" : "NO" }));
     }
     if (text.includes("has_table_privilege")) {
       const t = String(params[0]).replace("public.", "");
@@ -31,6 +31,7 @@ describe("OS read-only health check", () => {
     const r = await checkOs(q);
     expect(r.ok).toBe(true);
     expect(r.hostListMode).toBe("recent");
+    expect(r.vatRateNullable).toBe(true);
     expect(seen.every((s) => /^select /i.test(s))).toBe(true); // reads only
   });
   it("reports a missing table, column or privilege by name", async () => {

@@ -25,6 +25,8 @@ export type OsHealth = {
   connected: boolean;
   tables: Record<string, { exists: boolean; missingColumns: string[]; missingPrivileges: string[] }>;
   hostListMode: string | null;
+  /** Lines with an unknown tax group are written with vat_rate_bps = null; false means such a line would fail. */
+  vatRateNullable: boolean | null;
   error?: string;
 };
 
@@ -32,13 +34,19 @@ export type OsHealth = {
 export async function checkOs(q: Query): Promise<OsHealth> {
   await q("select 1");
   const tables: OsHealth["tables"] = {};
+  let vatRateNullable: boolean | null = null;
   for (const [t, cols] of Object.entries(EXPECTED)) {
     const [{ reg }] = (await q("select to_regclass($1)::text as reg", [`public.${t}`])) as { reg: string | null }[];
     if (!reg) {
       tables[t] = { exists: false, missingColumns: cols, missingPrivileges: NEEDS[t] };
       continue;
     }
-    const have = new Set((await q("select column_name from information_schema.columns where table_schema = 'public' and table_name = $1", [t])).map((r) => String(r.column_name)));
+    const colRows = await q("select column_name, is_nullable from information_schema.columns where table_schema = 'public' and table_name = $1", [t]);
+    const have = new Set(colRows.map((r) => String(r.column_name)));
+    if (t === "aftersales_sale_lines") {
+      const vat = colRows.find((r) => r.column_name === "vat_rate_bps");
+      vatRateNullable = vat ? vat.is_nullable === "YES" : null;
+    }
     const missingPrivileges: string[] = [];
     for (const p of NEEDS[t]) {
       const [{ ok }] = (await q("select has_table_privilege(current_user, $1, $2) as ok", [`public.${t}`, p])) as { ok: boolean }[];
@@ -53,7 +61,7 @@ export async function checkOs(q: Query): Promise<OsHealth> {
     hostListMode = mode === "recent" || mode === "today" ? mode : mode == null ? null : "unknown value";
   }
   const ok = Object.values(tables).every((t) => t.exists && !t.missingColumns.length && !t.missingPrivileges.length);
-  return { ok, connected: true, tables, hostListMode };
+  return { ok, connected: true, tables, hostListMode, vatRateNullable };
 }
 
 /** Opens a short-lived connection with DATABASE_URL, runs checkOs in a READ ONLY transaction, closes. */

@@ -15,7 +15,8 @@ export type Variant = {
   creditCents: number | null;
   /** Units in stock; null = stock not tracked (unlimited, e.g. vouchers). */
   stock: number | null;
-  taxRate: number;
+  /** VAT %; null = unknown tax group (never shown as 0). */
+  taxRate: number | null;
   /** Quinbook imageMediumUrl of this item (each size is its own item); null if none. */
   imageUrl?: string | null;
 };
