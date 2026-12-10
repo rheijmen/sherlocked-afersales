@@ -477,3 +477,13 @@ Rik (via orchestrator, 2026-12-09): the room is called **Sherlock's Brain Fog** 
 | Whole catalogue | Only "Sherlock's Brain Fog Presale Deal" (225421) mentions it, with the correct name | same |
 | Event 21097 | name "Sherlock's Brain Fog" (correct); shortname **"HOLMS"** (internal code, may show in backend lists or exports) | `f7217a3c1e0845a59844be665f1f22cf` |
 | Mail / coupon templates | Not readable by API (no endpoint in the public spec); Rik checks in the backend | - |
+
+### TEST-VOUCHER template test sale: blocked by permissions (2026-12-10, Rik's direct OK)
+
+| Step | Call | Result | Evidence (x-request-id) |
+|---|---|---|---|
+| Pre-check | `GET /v1/stock/en` | TEST-VOUCHER sku 238525: value 1.00, price 1.00, validity 36, 13136, offline only, `generateDocument: false` | `a4fd1d327015463492a8d6402e1b6dba` |
+| Add to cart | `POST /v2/order/cart/items {iSku:238525, quantity:1}` | **403 `AUTH_INSUFFICIENT_PERMISSIONS`, missing `ADD-BOOKINGS`**. Nothing created | `1ce38271c63b42a1b1618e9829d332a0` |
+| Token | `GET /v1/me?compact=true` | 200, company 1905170; the token's `perm` claim is a bitmask, so the exact set is not readable here | `40d8eff7a6c74e5aab607852b78b6a86` |
+
+On 2026-12-06/08 the same flow worked (Q4, add-players test), so the API user behind the secret rotated on 2026-12-09 has lost "Add Orders" (and probably "Edit Orders" / "Cancellation"), or the new secret belongs to a different API user. Rik to check in the backend: API user "after-sales-beurs" needs Add Orders (`ADD-BOOKINGS`), Edit Orders (`EDIT-BOOKINGS`), List Orders (`LIST-BOOKINGS`), Cancellation (`8-BOOKINGS`), List Items (`LIST-STOCK`). Also: TEST-VOUCHER has `generateDocument: false`; if the PDF should be attached, switch on document generation for the item.
