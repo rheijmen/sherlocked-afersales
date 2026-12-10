@@ -151,19 +151,36 @@ export default function HostApp() {
   const [readerModal, setReaderModal] = useState<null | "show" | "required">(null);
   useEffect(() => setReader(readStoredReader()), []);
   // Device gate on: the server's binding for this iPad is the truth; the local copy only holds the name.
+  // Either way the chosen reader is checked against SumUp's current list: after a Solo is paired again
+  // it gets a new id, and a stale id must lead to the reader picker, not to a failed sale.
   useEffect(() => {
     if (!config || config.gate) return;
+    const pairedList = async (): Promise<PairedReader[] | null> => {
+      const res = await fetch("/api/readers", { cache: "no-store" }).catch(() => null);
+      if (!res?.ok) return null; // unknown (offline, SumUp down): keep the choice, the sale re-checks it
+      return ((await res.json().catch(() => null)) as { readers?: PairedReader[] } | null)?.readers ?? null;
+    };
+    const forget = () => {
+      setReader(null);
+      try {
+        localStorage.removeItem(READER_KEY);
+      } catch {
+        /* ignore */
+      }
+      setReaderModal("required");
+    };
     fetch("/api/device", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then(async (d: { gate: boolean; device: string | null; readerId: string | null } | null) => {
-        if (!d?.gate) return;
-        setDeviceName(d.device);
-        if (!d.readerId) return setReader(null);
         const local = readStoredReader();
-        if (local?.id === d.readerId) return setReader(local);
-        const list = (await (await fetch("/api/readers", { cache: "no-store" })).json().catch(() => ({ readers: [] }))) as { readers: PairedReader[] };
-        const r = list.readers.find((x) => x.id === d.readerId);
-        setReader({ id: d.readerId, name: r?.name ?? d.readerId });
+        const id = d?.gate ? d.readerId : local?.id;
+        if (d?.gate) setDeviceName(d.device);
+        if (!id) return d?.gate ? setReader(null) : undefined;
+        const list = await pairedList();
+        if (!list) return setReader(local?.id === id ? local : { id, name: id });
+        const r = list.find((x) => x.id === id);
+        if (!r) return forget(); // re-paired Solo: the stored id no longer exists
+        setReader({ id, name: r.name });
       })
       .catch(() => {});
   }, [config]);
