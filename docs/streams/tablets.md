@@ -85,6 +85,24 @@ Things to watch:
 - The SumUp, L1nda and Quinbook variables must exist for the Preview environment (they can be set for the branch `stream/app` only). Rik sets the secrets himself.
 - The iPads are set up on this exact address. Moving it later from the preview branch to production keeps the address, so the iPads keep their settings.
 
+### Live: `aftersalesshop.sherlocked.nl` works (2026-12-10 01:37 UTC)
+
+This replaces the "not attached" rows in the state table below and the attach procedure above; both are kept as history.
+
+| Item | State | Source |
+|------|-------|--------|
+| Hostname | `https://aftersalesshop.sherlocked.nl` is live. DNS by CNAME, not misconfigured | Orchestrator (Vercel domain check) |
+| Without a code | `/api/config` answers 401 `device_not_enrolled`; no Vercel login page | Orchestrator. Not re-checked from this session: its network settings do not allow this host (proxy 403) |
+| Why the branch domain was refused | The Vercel project is linked to the team repository SherlockedTeam/sherlocked-aftersales, not to rheijmen/sherlocked-afersales, so the branch `stream/app` does not exist for Vercel. This is cause 1 of the analysis below | Orchestrator |
+| Relinking | Not done, on purpose (Rik): it would also switch on automatic production deploys | Orchestrator |
+| Route used instead | A custom environment "tablets" (type preview) with all variables copied; the hostname is attached to that environment; the orchestrator deploys `stream/app` to it through the API | Orchestrator |
+| The per-deployment alias stopgap | Not needed, not used | Orchestrator |
+
+What this means in practice:
+- A push to `stream/app` does not reach the iPads. A new app version is on the iPads only after the orchestrator has deployed to the "tablets" environment. Ask the orchestrator to deploy.
+- Variables live per environment. A change must be made on the "tablets" environment as well as on Preview, and it takes effect with the next deploy to "tablets".
+- The hostname stays the same if it later moves to production, so the iPads keep their settings.
+
 ### State on 2026-12-10 (reported by the orchestrator, plus read-only checks)
 
 | Item | State | Source |
@@ -232,7 +250,7 @@ E. Hosts in de app houden (Begeleide toegang)
 
 F. Dagelijks en bij problemen
 33. Begin van de dag: open de app en kijk of links "Solo: <naam>" staat en of de Solo aan staat.
-34. Nieuwe versie van de app: stop Begeleide toegang, veeg de app weg, open hem opnieuw. Daarna Begeleide toegang weer starten. Het icoon hoef je niet opnieuw te maken.
+34. Nieuwe versie van de app: die komt er pas als de orchestrator hem naar de iPad-omgeving heeft gezet; vraag daar dus om. Daarna: stop Begeleide toegang, veeg de app weg, open hem opnieuw. Daarna Begeleide toegang weer starten. Het icoon hoef je niet opnieuw te maken.
 35. iPad opnieuw opgestart: Begeleide toegang kan dan uit staan. Start hem opnieuw (stap 31).
 36. Verandert het webadres van de app ooit: doe stap 8 tot en met 27 opnieuw.
 
@@ -346,7 +364,7 @@ Kort, op volgorde van wat mijlpaal 1 (iPad mini 1 draait de app, gekoppeld aan d
 
 Blokkeert mijlpaal 1:
 1. Beantwoord: het webadres is `aftersalesshop.sherlocked.nl` (jouw keuze, 2026-12-09).
-2. Wie beheert de DNS van sherlocked.nl en kan daar een record aanmaken? Zonder dat record werkt het adres niet. Welk record precies: zie "Attaching the hostname" in sectie 1. Dit hoeft pas als de toegangscontrole aan staat.
+2. Beantwoord: het adres werkt sinds 2026-12-10; het DNS-record staat bij one.com. Oorspronkelijke vraag: wie beheert de DNS van sherlocked.nl en kan daar een record aanmaken? Zonder dat record werkt het adres niet. Welk record precies: zie "Attaching the hostname" in sectie 1. Dit hoeft pas als de toegangscontrole aan staat.
 3. Akkoord dat mijlpaal 1 op een preview draait met gesimuleerd betalen, en dat productie pas later komt met jouw expliciete OK?
 4. BLOKKEERT: de eerste iPad mini meldt software 10.1 (14B72). De app heeft minimaal iPadOS 16.4 nodig, en dat haalt alleen een iPad mini 5 of nieuwer. Beantwoord: het is een A1550, een iPad mini 4. Die komt tot iPadOS 15.8. Er ligt een proefversie van de app klaar die daarop zou kunnen werken; dat kan alleen op de iPad zelf worden getest (checklist in sectie 8). Advies blijft: voor de definitieve set een iPad mini 5 of nieuwer.
 5. Kun je de acht controles uit sectie 3 op iPad mini 1 doen zodra het adres werkt? Die kan ik van hieruit niet bevestigen.
@@ -489,7 +507,7 @@ Checklist voor Rik (iPad mini 4, A1550):
 1. Zet de iPad aan de lader en op wifi.
 2. Instellingen > Algemeen > Software-update. Installeer wat er wordt aangeboden en herhaal dit tot er niets meer komt. Vanaf 10.1 kan dat in twee of drie stappen gaan en ruim een uur duren.
 3. Controleer: Instellingen > Algemeen > Info > Softwareversie. Daar moet 15.8 of hoger staan (15.8.8 is de nieuwste die ik heb gevonden).
-4. Open Safari en ga naar het testadres dat je van de orchestrator krijgt.
+4. Open Safari en ga naar `https://aftersalesshop.sherlocked.nl`.
 5. Kijk: zie je het Sherlocked-logo en het koppelscherm of het inlogscherm? Dan werkt de basis. Blijft het scherm leeg of zwart: stop, maak een foto en stuur die door. Dan werkt deze iPad niet.
 6. Typ de koppelcode als erom wordt gevraagd en tik op "Koppelen".
 7. Log in als "Test Account" (letter A).
