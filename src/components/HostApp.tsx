@@ -661,7 +661,20 @@ export default function HostApp() {
         onPay={startPayment}
       />
     );
-  else if (step === "pay") body = <PayStep total={cartTotal} attempt={attempt} simulate={!config?.ordersEnabled} onPaid={simulatePaid} onDeclined={simulateDeclined} onCancel={cancelPayment} />;
+  else if (step === "pay")
+    body = (
+      <PayStep
+        total={cartTotal}
+        attempt={attempt}
+        simulate={!config?.ordersEnabled}
+        onPaid={simulatePaid}
+        onDeclined={simulateDeclined}
+        onCancel={cancelPayment}
+        // Real EUR 1.00 test: server side not built yet (plan with the orchestrator). In simulation the
+        // button only confirms that nothing goes to the Solo.
+        onTestPayment={config?.ordersEnabled ? undefined : () => flash("Simulatie: er gaat geen € 1 naar de Solo")}
+      />
+    );
   else if (step === "fail") body = <FailStep onRetry={startPayment} onBack={cancelPayment} />;
   else if (step === "repair") body = <RepairStep onDone={reset} />;
   else if (step === "unknown") body = <UnknownStep onDone={reset} />;
@@ -1594,41 +1607,57 @@ function GuestStep(props: {
   );
 }
 
-function PayStep(props: { total: number; attempt: number; simulate: boolean; onPaid: () => void; onDeclined: () => void; onCancel: () => void }) {
+function PayStep(props: {
+  total: number;
+  attempt: number;
+  simulate: boolean;
+  onPaid: () => void;
+  onDeclined: () => void;
+  onCancel: () => void;
+  /** EUR 1.00 test on the Solo. Only offered where the server allows it (simulation: simulated). */
+  onTestPayment?: () => void;
+}) {
   const retry = props.attempt > 1;
   return (
     <div className="center">
-      <div>
-        <div className="solo">
-          <i>{eur(props.total)}</i>
+      <div className="paystep">
+        <div className="paysolo" aria-hidden="true">
+          <span className="ring" />
+          <span className="ring r2" />
+          <span className="ring r3" />
+          <SoloArt online={true} />
         </div>
-        {retry && (
-          <div className="retry">
-            Geweigerd. Poging {props.attempt} van {MAX_PAYMENT_ATTEMPTS}: het bedrag staat weer op de Solo.
-          </div>
-        )}
-        <h1>{retry ? "Probeer het nog een keer" : "Laat de gast pinnen"}</h1>
-        <p className="note">
-          {retry
-            ? "Tip: steek de pas in de chipsleuf en toets de pincode, of gebruik een andere pas of telefoon."
-            : "Bedrag staat op de SumUp Solo. Dit scherm springt vanzelf door."}
-        </p>
-        <p className="actions">
-          {props.simulate && (
-            <>
-              <button className="go" onClick={props.onPaid}>
-                Simuleer: betaald
-              </button>
-              <button className="ghost" onClick={props.onDeclined}>
-                Simuleer: geweigerd
-              </button>
-            </>
+        <div className="paytext">
+          <div className="payamount">{eur(props.total)}</div>
+          {retry && (
+            <div className="retry">
+              Geweigerd. Poging {props.attempt} van {MAX_PAYMENT_ATTEMPTS}
+            </div>
           )}
-          <button className="ghost" onClick={props.onCancel}>
-            Annuleer
-          </button>
-        </p>
-        {props.simulate && <p className="note">Simulatie: betalen staat uit (ORDERS_ENABLED). Er gaat geen bedrag naar de Solo.</p>}
+          <h1>{retry ? "Probeer het nog een keer" : "Laat de gast pinnen"}</h1>
+          {retry && <p className="note">Pas in de chipsleuf en pincode, of een andere pas.</p>}
+          <p className="actions">
+            {props.simulate && (
+              <>
+                <button className="go" onClick={props.onPaid}>
+                  Simuleer: betaald
+                </button>
+                <button className="ghost" onClick={props.onDeclined}>
+                  Simuleer: geweigerd
+                </button>
+              </>
+            )}
+            {props.onTestPayment && (
+              <button className="ghost" onClick={props.onTestPayment}>
+                Testbetaling € 1
+              </button>
+            )}
+            <button className="ghost" onClick={props.onCancel}>
+              Annuleer
+            </button>
+          </p>
+          {props.simulate && <p className="note">Simulatie: betalen staat uit.</p>}
+        </div>
       </div>
     </div>
   );

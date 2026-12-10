@@ -241,3 +241,15 @@ input.codedisplay::placeholder{color:var(--line)}
 .soloart .dots circle[fill=none]{fill:none}
 .soloart.off{opacity:.45}
 @media(max-width:480px){.readercards{grid-template-columns:1fr}}
+/* Pay step (Rik, 2026-12-10): the drawn white Solo with rings growing from small to large around it */
+.paystep{display:flex;align-items:center;justify-content:center;gap:48px;flex-wrap:wrap;text-align:left}
+.paysolo{position:relative;width:260px;height:260px;display:grid;place-items:center;flex:none}
+.paysolo .soloart{width:150px;height:160px;margin:0;position:relative;z-index:1}
+.paysolo .ring{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;border:3px solid var(--gold);opacity:0;animation:grow 2.4s ease-out infinite}
+.paysolo .ring.r2{animation-delay:.8s}
+.paysolo .ring.r3{animation-delay:1.6s}
+@keyframes grow{0%{transform:scale(.55);opacity:.9}100%{transform:scale(1.7);opacity:0}}
+@media(prefers-reduced-motion:reduce){.paysolo .ring{animation:none;opacity:.35;transform:scale(1.2)}}
+.paytext{max-width:420px}
+.paytext .payamount{font-size:44px;font-weight:800;color:var(--gold2);font-variant-numeric:tabular-nums}
+.paytext .actions{justify-content:flex-start}
