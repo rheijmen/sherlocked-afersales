@@ -234,8 +234,8 @@ input.codedisplay::placeholder{color:var(--line)}
 .readerpick .dot.ok{background:#4fb477}
 .readerpick .dot.off{background:var(--bad)}
 .soloart{width:120px;height:128px;margin-bottom:6px}
-.soloart .bumper{fill:#c98f7c}
-.soloart .screen{fill:#f4f6f5}
+.soloart .bumper{fill:#fbfbf9;stroke:#c3c7cd;stroke-width:1.5}
+.soloart .screen{fill:#eceff1;stroke:#d5d9de;stroke-width:1}
 .soloart .ink{stroke:#1b1c20}
 .soloart .dots circle{fill:#1b1c20;stroke:#1b1c20}
 .soloart .dots circle[fill=none]{fill:none}
