@@ -271,10 +271,13 @@ input.codedisplay::placeholder{color:var(--line)}
 @media(prefers-reduced-motion:reduce){.ll-spin{animation-duration:2.5s}}
 .tag.warn{background:#5a2a1a;color:#ffb38a}
 /* Footer: version, hard refresh, login (small, bottom) */
-.appfoot{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(6px,env(safe-area-inset-bottom));z-index:50;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--mut);background:rgba(16,17,20,.88);border:1px solid var(--line);border-radius:999px;padding:0 10px}
+.appfoot{position:fixed;left:0;right:0;bottom:max(6px,env(safe-area-inset-bottom));z-index:50;display:flex;justify-content:center;align-items:center;gap:10px;font-size:11px;color:var(--mut);text-shadow:0 0 4px #000,0 0 8px #000;pointer-events:none}
+.appfoot .linkbtn{pointer-events:auto}
 .appfoot .linkbtn{font-size:11px;min-height:32px;padding:0 4px}
 /* Login screens centred in the visible screen (Rik, 2026-12-10): spacers above and below take the
    free height and shrink to 0 when the content is taller, so long lists still scroll from the top. */
 .login{display:flex;flex-direction:column;align-items:stretch}
 .login::before,.login::after{content:"";flex:1 0 0}
 .login>*{flex:none}
+/* room under the footer line, so the last row can scroll clear of it */
+.main{padding-bottom:calc(40px + env(safe-area-inset-bottom))}

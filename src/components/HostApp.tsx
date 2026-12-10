@@ -1020,7 +1020,8 @@ function Login(props: {
   const footer = (
     <AppFooter
       busy="idle"
-      info={`${LOCATIONS[props.location].name} · ${(ci.source ?? props.dataMode) === "demo" ? "DEMO" : (ci.source ?? props.dataMode) === "live" ? "Quinbook" : "…"}${ci.fetchedAt ? ` · ${new Date(ci.fetchedAt).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}${ci.error ? " · Error | Fout" : ""}`}
+      // One date/time only in the footer: the deploy time (Rik, 2026-12-10); no catalogue time.
+      info={`${LOCATIONS[props.location].name} · ${(ci.source ?? props.dataMode) === "demo" ? "DEMO" : (ci.source ?? props.dataMode) === "live" ? "Quinbook" : "…"}${ci.error ? " · Error | Fout" : ""}`}
       onLogin={() => props.setLetter(null)}
     />
   );
