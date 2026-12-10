@@ -252,3 +252,8 @@ input.codedisplay::placeholder{color:var(--line)}
 .paytext{max-width:420px}
 .paytext .payamount{font-size:44px;font-weight:800;color:var(--gold2);font-variant-numeric:tabular-nums}
 .paytext .actions{justify-content:flex-start}
+/* Pickup */
+.pickuplines{display:grid;gap:10px;max-width:640px;margin:14px 0}
+.pickupline{display:flex;justify-content:space-between;align-items:center;gap:14px;background:var(--tile);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.pickupline .qty{display:flex;align-items:center;gap:10px}
+.pickupline .qty button{min-width:44px;min-height:44px}

@@ -1,0 +1,149 @@
+import "server-only";
+import { NextResponse } from "next/server";
+import { getCatalogue } from "@/lib/catalogue/source";
+import { ACCESS_HEADER, gateConfig } from "@/lib/device-gate";
+import { serverEnv } from "@/lib/env";
+import { amsterdamDate } from "@/lib/l1nda";
+import { osDb, osDbEnabled } from "@/lib/os-db";
+import { appendNote, HOST_APP_NOTE, pickupNoteLine, sortPickups, toPickupOrders, type PickupOrder, type QbPickupOrder } from "@/lib/pickup";
+import { quinbookGet, quinbookWrite } from "@/lib/quinbook/client";
+
+const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim());
+export const pickupEnabled = (env: Record<string, string | undefined> = process.env) => on(env.PICKUP_ENABLED);
+const noteEnabled = (env: Record<string, string | undefined> = process.env) => on(env.PICKUP_NOTE_ENABLED);
+/** YYYY-MM-DD; unset = Pickup shows nothing (Rik names the date). */
+export const pickupSince = (env: Record<string, string | undefined> = process.env) => (/^\d{4}-\d{2}-\d{2}$/.test((env.PICKUP_SINCE ?? "").trim()) ? env.PICKUP_SINCE!.trim() : null);
+
+/** Off, or (live) not behind the access check: refuse. Demo data is fake and stays available. */
+export function pickupRefusal(req: Request, env: Record<string, string | undefined> = process.env): NextResponse | null {
+  if (!pickupEnabled(env)) return NextResponse.json({ error: "pickup_disabled" }, { status: 503 });
+  if (serverEnv().dataMode === "demo") return null;
+  if (!gateConfig(env).enabled) return NextResponse.json({ error: "guest_data_locked", reason: "access_check_off" }, { status: 503 });
+  const a = req.headers.get(ACCESS_HEADER);
+  if (a !== "ip" && a !== "device") return NextResponse.json({ error: "guest_data_locked", reason: "not_allowed" }, { status: 401 });
+  return null;
+}
+
+// ---- demo ----
+const demoCollected = new Map<number, number>();
+function demoOrders(today: string): QbPickupOrder[] {
+  const paid = { vendorType: "online", total: 50, totalPayed: 50 };
+  return [
+    { iOrder: 900001, ...paid, serviceAt: `${today}T18:00:00`, customer: { firstName: "Julia", lastName: "Schneider", emailAddress: "julia.schneider@example.com" }, orderItems: [{ iOrderItem: 1, type: "stockitems", iSku: 950048, quantity: 1 }, { iOrderItem: 2, type: "ticketpools", iEvent: 14287, quantity: 4 }] },
+    { iOrder: 900002, ...paid, serviceAt: `${today}T20:15:00`, customer: { firstName: "Lucas", lastName: "Martin", emailAddress: "lucas.martin@example.com" }, orderItems: [{ iOrderItem: 3, type: "stockitems", iSku: 950048, quantity: 2 }] },
+    { iOrder: 900003, ...paid, serviceAt: "2026-12-01T19:00:00", customer: { firstName: "Emma", lastName: "Laurent", emailAddress: "emma.laurent@example.com" }, orderItems: [{ iOrderItem: 4, type: "stockitems", iSku: 950048, quantity: 1 }] },
+  ];
+}
+
+async function merchMap() {
+  const cat = await getCatalogue();
+  const m = new Map<number, { name: string; size: string | null }>();
+  for (const p of cat.products) if (p.category === "clothing" || p.category === "shop" || p.category === "specials") for (const v of p.variants) m.set(v.sku, { name: p.name, size: v.size });
+  return m;
+}
+
+/** OS store for "collected" (os stream migration). Missing table -> null. */
+async function osStore() {
+  if (!osDbEnabled()) return null;
+  const sql = await osDb();
+  const [{ reg }] = (await sql.query("select to_regclass('public.aftersales_pickups')::text as reg", [])) as { reg: string | null }[];
+  return reg ? sql : null;
+}
+
+async function listRange(from: string, to: string): Promise<QbPickupOrder[]> {
+  const all: QbPickupOrder[] = [];
+  for (let offset = 0; offset < 5000; offset += 100) {
+    let j: QbPickupOrder[] | { items?: QbPickupOrder[]; data?: QbPickupOrder[] };
+    try {
+      j = await quinbookGet(`/v2/order?dateField=serviceAt&dateFrom=${from}&dateTo=${to}&sort=service_at&direction=asc&limit=100&offset=${offset}`);
+    } catch (e) {
+      throw new Error(`Quinbook order list failed (HTTP ${(e as { status?: number }).status ?? 0})`);
+    }
+    const rows = Array.isArray(j) ? j : (j.items ?? j.data ?? []);
+    all.push(...rows);
+    if (rows.length < 100) break;
+  }
+  return all;
+}
+
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+let cache: { at: number; list: PickupOrder[] } | null = null;
+
+export async function openPickups(): Promise<{ orders: PickupOrder[]; store: boolean }> {
+  const today = amsterdamDate(new Date());
+  if (serverEnv().dataMode === "demo") {
+    return { orders: sortPickups(toPickupOrders(demoOrders(today), { since: "2026-01-01", merch: await merchMap(), appOrderIds: new Set(), collected: demoCollected }), today), store: true };
+  }
+  const since = pickupSince();
+  const sql = await osStore().catch(() => null);
+  if (!since) return { orders: [], store: !!sql };
+  if (cache && Date.now() - cache.at < 2 * 60_000) return { orders: cache.list, store: !!sql };
+  const raw = await listRange(since, addDays(today, 14));
+  const ids = raw.map((o) => o.iOrder);
+  const appOrderIds = new Set<number>();
+  const collected = new Map<number, number>();
+  if (osDbEnabled() && ids.length) {
+    const db = await osDb();
+    for (const r of await db.query("select quinbook_order_id from aftersales_sales where quinbook_order_id = any($1::text[])", [ids.map(String)])) appOrderIds.add(Number(r.quinbook_order_id));
+    if (sql) for (const r of await sql.query("select i_order_item, sum(quantity)::int as q from aftersales_pickups where i_order = any($1::bigint[]) group by i_order_item", [ids])) collected.set(Number(r.i_order_item), Number(r.q));
+  }
+  const list = sortPickups(toPickupOrders(raw, { since, merch: await merchMap(), appOrderIds, collected }), today);
+  cache = { at: Date.now(), list };
+  return { orders: list, store: !!sql };
+}
+
+export type CollectInput = { collectId: string; iOrder: number; lines: { iOrderItem: number; qty: number }[]; hostId: string; hostName: string; device: string | null };
+export type CollectResult = { ok: true; note: "written" | "off" | "failed" } | { ok: false; error: "pickup_store_missing" | "not_open" | "too_many" | "order_cancelled"; status: number };
+
+export async function collect(input: CollectInput): Promise<CollectResult> {
+  const today = amsterdamDate(new Date());
+  if (serverEnv().dataMode === "demo") {
+    const open = toPickupOrders(demoOrders(today), { since: "2026-01-01", merch: await merchMap(), appOrderIds: new Set(), collected: demoCollected }).find((o) => o.iOrder === input.iOrder);
+    if (!open) return { ok: false, error: "not_open", status: 409 };
+    for (const l of input.lines) {
+      const line = open.lines.find((x) => x.iOrderItem === l.iOrderItem);
+      if (!line || l.qty < 1 || l.qty > line.open) return { ok: false, error: "too_many", status: 409 };
+    }
+    for (const l of input.lines) demoCollected.set(l.iOrderItem, (demoCollected.get(l.iOrderItem) ?? 0) + l.qty);
+    return { ok: true, note: "off" };
+  }
+  const sql = await osStore();
+  if (!sql) return { ok: false, error: "pickup_store_missing", status: 503 };
+  const since = pickupSince() ?? "9999-12-31";
+  const detail = await quinbookGet<QbPickupOrder & { items?: QbPickupOrder["orderItems"] }>(`/v2/order/${input.iOrder}`);
+  if (detail.cancelled || detail.status === 8) return { ok: false, error: "order_cancelled", status: 409 };
+  const order: QbPickupOrder = { ...detail, orderItems: detail.items ?? detail.orderItems, iOrder: input.iOrder };
+  const collectedRows = await sql.query("select i_order_item, sum(quantity)::int as q from aftersales_pickups where i_order = $1 group by i_order_item", [input.iOrder]);
+  const collected = new Map(collectedRows.map((r) => [Number(r.i_order_item), Number(r.q)]));
+  const appIds = new Set<number>((await sql.query("select quinbook_order_id from aftersales_sales where quinbook_order_id = $1", [String(input.iOrder)])).map((r) => Number(r.quinbook_order_id)));
+  const open = toPickupOrders([order], { since, merch: await merchMap(), appOrderIds: appIds, collected })[0];
+  if (!open || HOST_APP_NOTE.test(detail.internalInfo ?? "")) return { ok: false, error: "not_open", status: 409 };
+  for (const l of input.lines) {
+    const line = open.lines.find((x) => x.iOrderItem === l.iOrderItem);
+    if (!line || !Number.isInteger(l.qty) || l.qty < 1 || l.qty > line.open) return { ok: false, error: "too_many", status: 409 };
+  }
+  const at = new Date();
+  for (const l of input.lines) {
+    const line = open.lines.find((x) => x.iOrderItem === l.iOrderItem)!;
+    await sql.query(
+      `insert into aftersales_pickups (pickup_id, collect_id, i_order, i_order_item, sku, product_name, quantity, host_id, host_name, device, collected_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (collect_id, i_order_item) do nothing`,
+      [`${input.collectId}:${l.iOrderItem}`, input.collectId, input.iOrder, l.iOrderItem, line.sku, line.size ? `${line.name} · ${line.size}` : line.name, l.qty, input.hostId, input.hostName, input.device, at.toISOString()],
+    );
+  }
+  cache = null;
+  if (!noteEnabled()) return { ok: true, note: "off" };
+  // Mirror into Quinbook (unproven until the quinbook stream's TEST with Rik's OK): PATCH flags
+  // replaces the whole note, so read -> decode -> append -> write back; re-read once right before.
+  try {
+    const hm = new Intl.DateTimeFormat("nl-NL", { timeZone: "Europe/Amsterdam", dateStyle: "short", timeStyle: "short" }).format(at);
+    const lineText = pickupNoteLine(hm, input.lines.map((l) => { const x = open.lines.find((y) => y.iOrderItem === l.iOrderItem)!; return { qty: l.qty, name: x.name, size: x.size }; }), input.hostName);
+    const fresh = await quinbookGet<{ internalInfo?: string | null }>(`/v2/order/${input.iOrder}`);
+    await quinbookWrite("PATCH", `/v2/order/${input.iOrder}/flags`, { internalInfo: appendNote(fresh.internalInfo, lineText) }, `pickup-${input.collectId}`);
+    await sql.query("update aftersales_pickups set note_written = true where collect_id = $1", [input.collectId]);
+    return { ok: true, note: "written" };
+  } catch (e) {
+    console.error("pickup note failed", { iOrder: input.iOrder, status: (e as { status?: number }).status ?? 0 });
+    return { ok: true, note: "failed" };
+  }
+}

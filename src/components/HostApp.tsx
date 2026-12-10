@@ -86,6 +86,7 @@ type Config = {
   gateInfo?: { reason?: "ip_not_allowed" | "no_code"; ip?: string | null; adminRoute?: boolean };
   ordersEnabled: boolean;
   testPayment?: boolean;
+  pickup?: boolean;
   scanEnabled?: boolean;
 };
 const CONFIG_KEY = "aftersales:config:v1";
@@ -135,7 +136,7 @@ export default function HostApp() {
 
   const [host, setHost] = useState<Host | null>(null);
   const [letter, setLetter] = useState<string | null>(null);
-  const [view, setView] = useState<AppCategoryId | "cart">("vouchers");
+  const [view, setView] = useState<AppCategoryId | "cart" | "pickup">("vouchers");
   const [prod, setProd] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [terms, setTerms] = useState<Terms | null>(null);
@@ -730,6 +731,7 @@ export default function HostApp() {
         }}
       />
     );
+  else if (view === "pickup") body = <PickupView hostId={host?.id ?? ""} flash={flash} />;
   else if (view === "cart")
     body = (
       <CartView
@@ -808,6 +810,21 @@ export default function HostApp() {
               {c.name}
             </button>
           ))}
+          {config?.pickup && (
+            <button
+              className={`nav ${view === "pickup" && !step && !terms ? "on" : ""}`}
+              onClick={() => {
+                setView("pickup");
+                setProd(null);
+                setStep(null);
+                setTerms(null);
+                setChatOpen(false);
+              }}
+            >
+              <CheckIcon size={20} />
+              Pickup
+            </button>
+          )}
           {/* "Payment" header + cart summary are one block that opens the cart / checkout (Rik, 2026-12-09). */}
           <button
             className={`paybox ${cartCount ? "has" : ""} ${view === "cart" && !step ? "on" : ""}`}
@@ -2590,5 +2607,114 @@ function FreeAmountModal({
         </div>
       </div>
     </div>
+  );
+}
+
+// Pickup (Rik, 2026-12-10): paid online orders to hand over at the desk. No prices. "Meegegeven"
+// records the handover in Sherlocked OS; stock is never touched.
+type PickupLineView = { iOrderItem: number; sku: number; name: string; size: string | null; open: number };
+type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; lines: PickupLineView[] };
+function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => void }) {
+  const [orders, setOrders] = useState<PickupOrderView[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sel, setSel] = useState<PickupOrderView | null>(null);
+  const [qty, setQty] = useState<Record<number, number>>({});
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    fetch("/api/pickup", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { orders?: PickupOrderView[]; error?: string; since?: string | null }) => {
+        setError(d.error === "guest_data_locked" ? "Pickup staat uit: toegang niet beveiligd" : d.error ? "Pickup niet beschikbaar" : null);
+        setOrders(d.orders ?? []);
+      })
+      .catch(() => setError("Geen verbinding"));
+  }, []);
+  useEffect(load, [load]);
+  const today = new Date().toISOString().slice(0, 10);
+  const label = (d: string) => (d.slice(0, 10) === today ? `Vandaag ${d.slice(11, 16)}` : new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }));
+
+  if (sel) {
+    const chosen = sel.lines.filter((l) => (qty[l.iOrderItem] ?? 0) > 0);
+    const give = async () => {
+      setBusy(true);
+      const res = await fetch("/api/pickup/collect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ collectId: crypto.randomUUID(), iOrder: sel.iOrder, hostId, lines: chosen.map((l) => ({ iOrderItem: l.iOrderItem, qty: qty[l.iOrderItem] })) }),
+      }).catch(() => null);
+      setBusy(false);
+      const d = res ? await res.json().catch(() => ({})) : {};
+      if (!res?.ok) return flash(d.error === "pickup_store_missing" ? "Ophalen kan nog niet worden opgeslagen (OS)" : d.error === "too_many" || d.error === "not_open" ? "Al meegegeven of gewijzigd" : "Meegeven lukt niet");
+      flash(`Meegegeven: ${chosen.map((l) => `${qty[l.iOrderItem]}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", ")}`);
+      setSel(null);
+      setQty({});
+      load();
+    };
+    return (
+      <>
+        <button className="ghost" onClick={() => setSel(null)}>
+          ‹ Terug
+        </button>
+        <h1>{sel.shortName}</h1>
+        <p className="note">{label(sel.date)}</p>
+        <div className="pickuplines">
+          {sel.lines.map((l) => {
+            const n = qty[l.iOrderItem] ?? 0;
+            return (
+              <div key={l.iOrderItem} className="pickupline">
+                <span>
+                  <b>{l.name}</b>
+                  {l.size ? ` · ${l.size}` : ""}
+                  <br />
+                  <span className="isku">Code {l.sku}</span>
+                </span>
+                <span className="qty">
+                  <button className="ghost" disabled={n <= 0} onClick={() => setQty({ ...qty, [l.iOrderItem]: n - 1 })}>
+                    −
+                  </button>
+                  <b>
+                    {n}/{l.open}
+                  </b>
+                  <button className="ghost" disabled={n >= l.open} onClick={() => setQty({ ...qty, [l.iOrderItem]: n + 1 })}>
+                    +
+                  </button>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        <p className="actions">
+          <button className="go" disabled={!chosen.length || busy} onClick={give}>
+            Meegegeven
+          </button>
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      <h1>Pickup</h1>
+      {error && <p className="note">{error}</p>}
+      {orders === null && !error && <p className="note">Laden…</p>}
+      {orders && !orders.length && !error && <p className="note">Niets op te halen.</p>}
+      {orders?.map((o) => (
+        <button
+          key={o.iOrder}
+          className="guest"
+          onClick={() => {
+            setSel(o);
+            setQty(Object.fromEntries(o.lines.map((l) => [l.iOrderItem, l.open])));
+          }}
+        >
+          <span className="t">{label(o.date)}</span>
+          <span>
+            <b>{o.shortName}</b>
+            <br />
+            <span className="e">{o.lines.map((l) => `${l.open}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", ")}</span>
+          </span>
+          <span className="tag">Open</span>
+        </button>
+      ))}
+    </>
   );
 }

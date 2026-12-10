@@ -26,6 +26,7 @@ export async function GET(req: Request) {
     dataMode: env.dataMode,
     misconfigured: env.misconfigured,
     ordersEnabled: env.ordersEnabled,
+    pickup: /^(1|true|on|yes)$/i.test((process.env.PICKUP_ENABLED ?? "").trim()),
     // Testbetaling EUR 1.00 (refunded): only offered when the server allows it; the route re-checks everything.
     testPayment: env.ordersEnabled && /^(1|true|on|yes)$/i.test((process.env.TEST_PAYMENT_ENABLED ?? "").trim()),
     scanEnabled: env.scanEnabled,
