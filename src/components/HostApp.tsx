@@ -17,7 +17,7 @@ import { availableStock, findVariantBySku, productInStock } from "@/lib/catalogu
 import { parseScanCode } from "@/lib/scan";
 import dynamic from "next/dynamic";
 import { isSize } from "@/lib/catalogue/build";
-import { eur, eurShort, maskEmail, shortDeviceName, titleLines } from "@/lib/format";
+import { bookingsFor, eur, eurShort, maskEmail, shortDeviceName, titleLines } from "@/lib/format";
 import { TEXT, type Lang } from "@/lib/i18n";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
@@ -1533,7 +1533,7 @@ function GuestStep(props: {
         {guests === null && <p className="note">Gasten laden…</p>}
         <div className="choices four">
           {ROOMS.map((r) => {
-            const x = guests?.find((g) => g.room === r && g.when === mode);
+            const x = bookingsFor(guests, r, mode)[0];
             return (
               <button
                 key={r}
@@ -1562,7 +1562,7 @@ function GuestStep(props: {
       </>
     );
   if (stage === "pick") {
-    const list = (guests ?? []).filter((g) => g.room === room && g.when === mode);
+    const list = bookingsFor(guests, room, mode);
     body = (
       <>
         <p className="note">Is dit de gast?</p>
@@ -2253,7 +2253,7 @@ function PlayersView({
         {list === null && <p className="note">Boekingen laden…</p>}
         <div className="choices four">
           {ROOMS.map((r) => {
-            const x = list?.find((b) => b.room === r && b.when === mode);
+            const x = bookingsFor(list, r, mode)[0];
             return (
               <button
                 key={r}
@@ -2276,9 +2276,7 @@ function PlayersView({
   }
   if (stage === "pick") {
     title = "Welke boeking?";
-    body = (list ?? [])
-      .filter((b) => b.room === room && b.when === mode)
-      .map((b) => (
+    body = bookingsFor(list, room, mode).map((b) => (
         <button key={b.ref} className="guest" onClick={() => choose(b)}>
           <span className="t">{hm(b.start)}</span>
           <span>

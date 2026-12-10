@@ -112,3 +112,19 @@ describe("guest list server cache (stale-while-revalidate)", () => {
     vi.useRealTimers();
   });
 });
+
+describe("room tile picks the right booking (Rik's bug report, 2026-12-10 18:29)", () => {
+  it("Net klaar = 16:00, Speelt nu = 18:00, Begint straks = 20:00 for the Vault", async () => {
+    const { bookingsFor } = await import("@/lib/format");
+    const now = new Date("2026-12-10T17:29:00Z"); // 18:29 Amsterdam
+    const slots = [10, 12, 14, 16, 18, 20].map((h) => {
+      const start = amsterdamToIso(`2026-12-10 ${String(h).padStart(2, "0")}:00:00`)!;
+      const end = new Date(Date.parse(start) + 80 * 60000).toISOString();
+      return { room: "The Vault", start, when: whenOf({ start, end }, now), h };
+    });
+    expect(bookingsFor(slots, "The Vault", "done")[0].h).toBe(16);
+    expect(bookingsFor(slots, "The Vault", "done").map((b) => b.h)).toEqual([16, 14, 12, 10]);
+    expect(bookingsFor(slots, "The Vault", "now")[0].h).toBe(18);
+    expect(bookingsFor(slots, "The Vault", "next")[0].h).toBe(20);
+  });
+});
