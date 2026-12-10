@@ -46,16 +46,17 @@ export function AppFooter({ busy, onLogin, info }: { busy: "idle" | "cart" | "pa
  * Large touch targets, bilingual, little text. Refresh keeps the cart/payment guard.
  */
 export function AppMenu(props: { readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void; lang: Lang; onLang: (l: Lang) => void; theme: Theme; onTheme: (t: Theme) => void }) {
+  const L = (nl: string, en: string) => (props.lang === "en" ? en : nl);
   const refresh = () => {
-    if (props.busy === "payment") return window.alert("Niet tijdens het betalen | Not during a payment");
-    if (props.busy === "cart" && !window.confirm("Winkelwagen gaat verloren. Toch vernieuwen? | Cart will be lost. Continue?")) return;
+    if (props.busy === "payment") return window.alert(L("Niet tijdens het betalen", "Not during a payment"));
+    if (props.busy === "cart" && !window.confirm(L("Winkelwagen gaat verloren. Toch vernieuwen?", "The cart will be lost. Refresh anyway?"))) return;
     void hardRefresh();
   };
   return (
     <div className="modal" role="dialog" aria-label="Menu" onClick={props.onClose}>
       <div className="panel appmenu" onClick={(e) => e.stopPropagation()}>
         <button className="menuitem" onClick={props.onSolo}>
-          <b>{props.readerName ? `Solo: ${props.readerName}` : "Solo koppelen | Connect Solo"}</b>
+          <b>{props.readerName ? `Solo: ${props.readerName}` : L("Solo koppelen", "Connect Solo")}</b>
           {props.deviceName && <span>{props.deviceName}</span>}
         </button>
         <div className="menuset">
@@ -69,11 +70,11 @@ export function AppMenu(props: { readerName: string | null; deviceName: string |
           </div>
         </div>
         <div className="menuset">
-          <span>{props.lang === "en" ? "Theme" : "Weergave"}</span>
+          <span>{L("Weergave", "Theme")}</span>
           <div className="lang" role="group" aria-label="Weergave | Theme">
             {(["dark", "light"] as const).map((t) => (
               <button key={t} className={props.theme === t ? "on" : ""} aria-pressed={props.theme === t} onClick={() => props.onTheme(t)}>
-                {t === "dark" ? (props.lang === "en" ? "Dark" : "Donker") : props.lang === "en" ? "Light" : "Licht"}
+                {t === "dark" ? L("Donker", "Dark") : L("Licht", "Light")}
               </button>
             ))}
           </div>
@@ -83,17 +84,17 @@ export function AppMenu(props: { readerName: string | null; deviceName: string |
         </button>
         <button className="menuitem" onClick={refresh}>
           <b>Refresh</b>
-          <span>Cache legen | Clear cache</span>
+          <span>{L("Cache legen", "Clear cache")}</span>
         </button>
         <button className="menuitem" onClick={props.onLogout}>
-          <b>Uitloggen | Log out</b>
+          <b>{L("Uitloggen", "Log out")}</b>
         </button>
         <p className="menuver">
           v {BUILD_SHA}
           {builtAt ? ` · ${builtAt}` : ""}
         </p>
         <button className="ghost" onClick={props.onClose}>
-          Sluiten | Close
+          {L("Sluiten", "Close")}
         </button>
       </div>
     </div>
