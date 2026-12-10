@@ -1,0 +1,467 @@
+# Stream: tablets (branch stream/tablets)
+
+Goal (Rik, 2026-12-09): the host PWA on two iPad minis at the Beurs, each with its own SumUp Solo. First milestone: iPad mini 1 runs the app and is linked to the one paired Solo ("TEST-beurs-solo", id ends ADGF).
+
+Status 2026-12-09: research, a viewport check and one small CSS fix. Nothing was deployed, no payment was made, no Quinbook call was made, no Vercel or SumUp setting was changed. Started from stream/app at 26f15e3.
+
+Sources and their limits:
+- Vercel: docs via Context7 (`/websites/vercel`) and the Vercel docs search; project settings read through the Vercel connector (read-only).
+- SumUp: docs via Context7 (`/llmstxt/developer_sumup_llms-full_txt`) and docs/streams/sumup.md. One read-only `GET /readers`.
+- iPadOS / Safari: apple.com, webkit.org and MDN could not be opened from this session (hosts not on the network allowlist). The claims below rest on search-engine excerpts of those pages. They are marked "excerpt"; anything marked DEVICE needs a real iPad mini.
+
+## Summary
+
+| # | Question | Tried | Result | Evidence | Conclusion |
+|---|----------|-------|--------|----------|------------|
+| 1 | How do the iPads reach the app without Vercel SSO? | Vercel docs, project settings | Vercel Authentication covers everything except custom domains on this project. Password Protection is paid (Pro, USD 20 per month per project), Trusted IPs is Enterprise | `ssoProtection: { deploymentType: "all_except_custom_domains" }`; docs quotes in section 1 | One hostname of our own (`aftersalesshop.sherlocked.nl`), first on a preview branch, later on production. Needs a DNS record from Rik and our own device gate |
+| 2 | What can an outsider with the URL do today? | Read every route in `src/app/api` | No route checks who is calling. Live mode exposes host names, stock, reader ids; with ORDERS_ENABLED an outsider can put an amount on a Solo | Section 2 table | Build a per-device enrolment gate before the app is reachable without SSO |
+| 3 | Can Rik set up an iPad mini himself? | Runbook written, claims checked | Yes, about 15 minutes per iPad. Several iPadOS points need a real device | Section 3 | Runbook ready; DEVICE list in section 3 |
+| 4 | What does the Solo need, and what if it is offline or the wrong one? | sumup.md, SumUp docs, app code | Wi-Fi, power, logged out, menu lock. Offline: sale fails after about 75 s, nothing is charged. Wrong Solo: amount shows on the other desk | Section 4 | Labels on iPad and Solo; three small app improvements proposed |
+| 5 | Does the app fit an iPad mini? | Playwright, 1133x744 and 744x1133, demo mode, long room name injected | No overflow, no clipped text, no console errors. Six tap targets under 44 px, three fixed | Section 5, screenshots in `docs/streams/tablets-screens/` | Fits both orientations. Remaining items listed |
+
+## 1. How the iPads reach the app
+
+Facts:
+
+| Fact | Evidence |
+|------|----------|
+| Project `sherlocked-aftersales`, team Sherlocked. No production deployment yet (`live: false`). Domains: `sherlocked-aftersales.vercel.app`, `sherlocked-aftersales-sherlocked.vercel.app`, `sherlocked-aftersales-git-main-sherlocked.vercel.app`. No custom domain | Vercel connector `get_project`, 2026-12-09 |
+| Vercel Authentication is on with `deploymentType: "all_except_custom_domains"`. Password protection off, Trusted IPs off | Same call |
+| "Vercel Authentication: Restricts access to only Vercel users with suitable access rights." All plans | vercel.com/docs/deployment-protection |
+| "Password Protection ... Available on Pro for $20 per month per protected project and included on Enterprise at the team level. Not available on Hobby" | vercel.com/docs/deployment-protection |
+| "Trusted IPs: Restricts access to users with the correct IP address. Available on the Enterprise plan" | vercel.com/docs/deployment-protection |
+| "The default scope, Standard Protection, leaves your production domains public. Production domains include custom domains such as example.com and the .vercel.app domains assigned to production." | vercel.com/docs/deployment-protection/methods-to-protect-deployments/password-protection |
+| A custom domain can be assigned to a Git branch (Settings > Domains > Edit > Preview > Git Branch). Vercel describes this for a staging environment | vercel.com/docs/domains/working-with-domains/assign-domain-to-a-git-branch, vercel.com/docs/deployments/environments |
+| A preview served from a branch custom domain has no `x-robots-tag: noindex`; "Search engines can index that domain unless you protect it or add the header yourself" | vercel.com/docs/deployments/environments |
+| "Protection Bypass for Automation is available on all plans": a project secret, sent as header `x-vercel-protection-bypass` or as query parameter; header `x-vercel-set-bypass-cookie: true` sets a cookie for later navigation | vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection |
+| The team's plan (Hobby or Pro) | Not found: the connector does not return it. Question for Rik |
+
+Not confirmed in the docs, to check with one `curl -I` when it exists:
+- Whether the setting `all_except_custom_domains` leaves the production `*.vercel.app` domain public (Standard Protection does; this value may be the older "all except custom domains" scope).
+- Whether a custom domain assigned to a preview branch is served without SSO under this setting. The setting's name and the noindex FAQ point to yes.
+
+Options:
+
+| Option | Needs from Rik | Cost / plan | Publicly exposed | Verdict |
+|--------|----------------|-------------|------------------|---------|
+| A. Own hostname on a production deployment | OK for a production deploy; one DNS record (CNAME) for the hostname; env vars in the Production environment | Free, all plans | The whole app and all `/api` routes, to anyone who knows the hostname | Good for go-live, only with the device gate (section 2) |
+| B. Production deployment on `sherlocked-aftersales.vercel.app` | OK for a production deploy; maybe switch protection to Standard Protection | Free | Same as A, on a guessable name | Works, but the name is guessable and not ours to move |
+| C. Own hostname assigned to a preview branch | One DNS record; choose the branch | Free | Same as A, but it stays a preview: simulated payment, flags off | Good for milestone 1. SSO behaviour to confirm with one curl |
+| D. Protection Bypass for Automation secret in the tablet's URL | Enable it in the project settings | Free, all plans | Nothing public; but the secret opens every deployment of the project | Not recommended: made for tests and webhooks, one secret for everything, and the cookie route on an installed web app is unproven |
+| E. Shareable link | Create a link per URL | Plan not confirmed in docs | One deployment URL | Not recommended: tied to a URL, cookie based, meant for reviewers |
+| F. Vercel Password Protection | Enable and choose a password | Pro, USD 20 per month for this project | Login page only | Works, but paid, one shared password, hosts must retype it when the cookie is lost |
+| G. Trusted IPs (Beurs IP only) | - | Enterprise only | - | Not available to us. An IP check in our own app is possible as an extra if the Beurs has a fixed IP |
+| H. Hosts as Vercel team members | A Vercel account per host | Seat cost on Pro | Nothing | No: hosts must not need accounts |
+
+Recommendation: one hostname of our own that never changes, `aftersalesshop.sherlocked.nl` (chosen by Rik, 2026-12-09, as relayed by the orchestrator).
+1. Milestone 1: assign it to a preview branch (option C). The app stays a preview: demo or read-only live data, payment simulated, `ORDERS_ENABLED` and `OS_SALES_LOG_ENABLED` off. No production deploy needed.
+2. Go-live: move the same hostname to the production deployment (option A). This needs Rik's explicit OK.
+
+Why one fixed hostname: the tablet stores the reader choice and the enrolment per web address. If the address changes, every iPad must be set up again (section 3).
+
+Conditions:
+- The device gate of section 2 is built and on before the hostname goes live. Until then the hostname must not point at a deployment with live data.
+- `SUMUP_READER_ID` stays unset.
+- A production deploy needs Rik's explicit OK. The orchestrator deploys; this stream does not.
+- Add `X-Robots-Tag: noindex` for the branch domain (the app already sends `robots: noindex` in its HTML metadata; the header covers the API routes too).
+
+### Attaching the hostname `aftersalesshop.sherlocked.nl` (not done; only after the device gate is live on stream/app)
+
+Nothing below has been done. The orchestrator does the Vercel steps; Rik (or whoever manages DNS for sherlocked.nl) does the DNS step.
+
+| Step | Who | What | Source |
+|------|-----|------|--------|
+| 1 | Orchestrator | In the project `sherlocked-aftersales`: Settings > Domains, add `aftersalesshop.sherlocked.nl` (only the subdomain, not sherlocked.nl) | vercel.com/docs/domains/working-with-domains/add-a-domain |
+| 2 | Orchestrator | On that domain: Edit > "Connect to an environment" > Preview > Git Branch `stream/app`. Check afterwards that it says Preview and the branch; Vercel warns that a domain otherwise goes to production | vercel.com/docs/domains/working-with-domains/assign-domain-to-a-git-branch, vercel.com/docs/deployments/environments |
+| 3 | Orchestrator | Read the DNS record Vercel now shows for this domain and pass it to Rik | "The dashboard will automatically display different methods for configuring it" |
+| 4 | Rik / DNS manager | Create that record at the DNS provider of sherlocked.nl. For a subdomain this is a CNAME record with name `aftersalesshop`. The target is specific to the project: "Use the project-specific target shown in Settings > Domains". It is not known until step 1 is done, so it is not written here | vercel.com/docs/domains/managing-dns-records |
+| 5 | Rik / DNS manager | Only if Vercel asks for it: a TXT record at `_vercel.sherlocked.nl` with the value Vercel shows. This happens when sherlocked.nl is already in use by another Vercel account or team | vercel.com/docs/domains/working-with-domains/add-a-domain ("Verify domain access") |
+| 6 | Orchestrator | Wait for the domain to show as valid in Settings > Domains (Vercel issues the certificate itself). Push or redeploy `stream/app` so a preview deployment is on the domain | vercel.com/docs/deployments/environments |
+| 7 | Tablets stream | `curl -I https://aftersalesshop.sherlocked.nl/` and one `/api` route: expect the app (not the Vercel login), and 401 from the device gate on `/api/*` without a cookie | Section 1, unconfirmed points |
+
+Things to watch:
+- A CNAME cannot sit next to other records with the same name. If `aftersalesshop.sherlocked.nl` already exists in DNS, remove the old record first.
+- If sherlocked.nl has CAA records, they must allow Let's Encrypt (`0 issue "letsencrypt.org"`), or Vercel cannot issue the certificate.
+- The SumUp, L1nda and Quinbook variables must exist for the Preview environment (they can be set for the branch `stream/app` only). Rik sets the secrets himself.
+- The iPads are set up on this exact address. Moving it later from the preview branch to production keeps the address, so the iPads keep their settings.
+
+## 2. What protects the app once it is reachable
+
+Today the only "login" is the host name picker. It runs in the browser; the server never checks who is calling. There is no middleware and no session. What an outsider who knows the URL can do, per route (read from the code at 26f15e3):
+
+| Route | Demo mode | Live mode, orders off | Live mode, ORDERS_ENABLED on |
+|-------|-----------|-----------------------|------------------------------|
+| `GET /` and static files | See the app | See the app | See the app |
+| `GET /api/config` | Placeholder names | Full names of all hosts from L1nda (about 21 people) and who works today | Same |
+| `GET /api/catalogue` | Demo items | Items, prices and stock from Quinbook; each call hits Quinbook | Same |
+| `GET /api/readers` | Demo readers | Reader ids, names and status of the paired Solos | Same |
+| `POST /api/checkout/quote` | Demo quote | A fresh Quinbook read per call (load on Quinbook) | Same |
+| `POST /api/stock-reports` | Writes a log line | Writes a log line; `hostId: "test"` is always accepted | Same |
+| `GET /api/guests`, `GET /api/bookings` | Fake guests, masked | 501, no data | 501 until the booking read is built; then masked names and emails of today's guests |
+| `POST /api/players/quote` | Demo price | Refused ("staat uit") | Price and amount paid of any booking by order number (`qb-<number>`) |
+| `POST /api/players/commit` | Simulated | 503 | A EUR 0 change of the player count on a real booking, once the quinbook stream enables it |
+| `POST /api/sales` | 503 | 503 | Put an amount on either Solo (reader ids come from `/api/readers`, host `test` or any host id from `/api/config`), up to `SUMUP_MAX_AMOUNT_CENTS`. No money moves unless someone presents a card, but it blocks the Solo (READER_BUSY) and writes sale rows. If a card is presented, a voucher is mailed to the address the outsider chose and the commission goes to the host id the outsider chose |
+| `GET /api/sales/{id}`, `POST .../cancel` | 503 | 503 | Only with the sale's UUID (not guessable): status, masked email, voucher codes; cancel stops the payment |
+
+Plainly: in demo mode an outsider sees a demo. In live mode an outsider reads staff names and stock. With orders on, an outsider can disturb the till and misattribute sales. So the gate must be on before live data, and certainly before `ORDERS_ENABLED`.
+
+Proposal (orchestrator's go on 2026-12-09; the app stream builds it, this stream reviews and tries to break it in demo mode):
+
+| Part | Proposal |
+|------|----------|
+| Enrolment code | One long random code per iPad (for example 16 characters), set by Rik as a secret env var, for example `DEVICE_CODES` = `ipad1:<code>,ipad2:<code>`. Never in the repo |
+| Enrol screen | The first time the installed app opens it asks for the code. `POST /api/enrol` checks it on the server and sets a cookie: HttpOnly, Secure, SameSite=Strict, long life. The value is the device name plus a signature (HMAC with a server secret `DEVICE_GATE_SECRET`) |
+| Check | One central check in front of every `/api/*` route except `/api/enrol`: no valid cookie, answer 401. The page shell may stay public (it contains no data) and shows the enrol screen on 401 |
+| Revoke | Remove or change that iPad's code in the env: its cookie stops working. A lost iPad is out with one change |
+| Why a cookie, not localStorage | JavaScript cannot read it, it travels with every request by itself, and a server-set cookie is not subject to Safari's script-storage rules |
+| Bonus | The server now knows which iPad sent a sale: store the device name on the sale, and later bind each iPad to its Solo on the server instead of on the tablet |
+| Brute force | The code is long and random; no rate limiter needed for that length. A short PIN would need one, and serverless memory is not shared, so use the long code |
+| Not covered | A host choosing a colleague's name (commission). That needs a personal PIN or similar: a separate decision for Rik |
+| Next.js detail | Where the central check lives in Next.js 16 (middleware / proxy file convention) must be checked in the Next.js docs at build time; not checked here |
+
+Size: small, about half a day for the app stream including tests.
+
+## 3. Setup runbook per iPad mini (Dutch, for Rik)
+
+Namen van de iPads (Rik, 2026-12-09, via de orchestrator). Dezelfde naam komt in de iPad-instellingen en in `DEVICE_CODES`:
+
+| iPad | Naam | Wanneer |
+|------|------|---------|
+| 1 | Aftersales Shop \| Vault Architect | Nu |
+| 2 | Aftersales Shop \| Alchemist | Daarna |
+| 3 | Aftersales Shop \| Brain Fog | Later |
+
+Eerst controleren: Instellingen > Algemeen > Info > Softwareversie. Staat daar iets lager dan 16.4 en biedt Software-update niets hogers aan, stop dan: de app werkt niet op die iPad (zie sectie 8).
+
+Dit is de handleiding per iPad. Reken op ongeveer 15 minuten per iPad. Doe iPad 1 helemaal af voordat je aan iPad 2 begint.
+
+Nodig: de iPad, de Solo die erbij hoort, twee stickers met de naam van deze set (bijvoorbeeld "Vault Architect"; zie de namen hieronder), het webadres van de app, en straks de koppelcode van deze iPad.
+
+A. iPad klaarzetten
+1. Update de iPad: Instellingen > Algemeen > Software-update. Minimaal iPadOS 16.4 (anders start de app niet), liever 18.4 of nieuwer.
+2. Geef de iPad een naam: Instellingen > Algemeen > Info > Naam. Gebruik de naam van deze iPad uit de lijst hieronder, bijvoorbeeld "Aftersales Shop | Vault Architect".
+3. Verbind met de wifi van de Beurs: Instellingen > Wi-Fi. Gebruik hetzelfde netwerk als de Solo. Geen gastnetwerk met inlogpagina.
+4. Zet Automatisch slot op 15 minuten of Nooit: Instellingen > Scherm en helderheid > Automatisch slot. De iPad hangt aan de lader, dus Nooit mag.
+5. Zet Energiebesparingsmodus uit (Instellingen > Batterij). Die zet het automatisch slot anders vast op 2 minuten.
+6. Laat de iPad altijd aan de lader.
+7. Plak de sticker met de korte naam (bijvoorbeeld "Vault Architect") op de iPad.
+
+B. App op het beginscherm zetten
+8. Open Safari en ga naar `https://aftersalesshop.sherlocked.nl`.
+9. Tik op de Deel-knop (vierkant met pijl omhoog) en kies "Zet op beginscherm".
+10. Zie je de schakelaar "Open als webapp": laat die aan. Tik op "Voeg toe".
+11. Sluit Safari. Open vanaf nu alleen het icoon "Beurs Shop" op het beginscherm.
+
+Belangrijk: het icoon is een eigen app met eigen geheugen, los van Safari. Alles wat je hierna instelt doe je in de app van het icoon, niet in Safari. Haal je het icoon weg, dan is de instelling van deze iPad ook weg en begin je opnieuw bij stap 8.
+
+C. App instellen (in de app van het icoon)
+12. Open "Beurs Shop". Draai de iPad liggend.
+13. Je ziet het scherm "Connect this iPad | Koppel deze iPad" met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
+14. Kies een naam om in te loggen. Voor de test: letter A, "Test Account".
+15. Tik links onder je naam op "Geen pinapparaat".
+16. Kies de Solo die bij deze iPad hoort. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
+17. Controleer: links staat nu "Solo: <naam>".
+
+D. Testverkoop (simulatie)
+18. Tik op Vouchers, kies een voucher, loop de uitleg door en tik op "Akkoord".
+19. Tik linksonder op Payment en daarna op "Gast kiezen". Kies een gast.
+20. Tik op "Afrekenen". Je ziet "Laat de gast pinnen" met de regel "Simulatie: betalen staat uit". Er gaat niets naar de Solo.
+21. Tik op "Simuleer: betaald". Je ziet de vouchercode. Tik op "Klaar, uitloggen".
+22. Sluit de app helemaal af (veeg omhoog, veeg de app weg) en open hem opnieuw. Log in en controleer dat er nog steeds "Solo: <naam>" staat.
+
+E. Hosts in de app houden (Begeleide toegang)
+23. Instellingen > Toegankelijkheid > Begeleide toegang: zet aan.
+24. Tik op Toegangscode-instellingen > Stel toegangscode in. Kies een code die alleen jij en de managers kennen.
+25. Zet in hetzelfde scherm "Automatisch slot scherm" op de langste keuze.
+26. Open "Beurs Shop". Druk drie keer snel op de bovenste knop. Tik op "Start".
+27. Stoppen: drie keer op de bovenste knop, toegangscode, "Stop".
+
+F. Dagelijks en bij problemen
+28. Begin van de dag: open de app en kijk of links "Solo: <naam>" staat en of de Solo aan staat.
+29. Nieuwe versie van de app: stop Begeleide toegang, veeg de app weg, open hem opnieuw. Daarna Begeleide toegang weer starten. Het icoon hoef je niet opnieuw te maken.
+30. iPad opnieuw opgestart: Begeleide toegang kan dan uit staan. Start hem opnieuw (stap 26).
+31. Verandert het webadres van de app ooit: doe stap 8 tot en met 22 opnieuw.
+
+What the runbook rests on:
+
+| Claim | Status | Source |
+|-------|--------|--------|
+| A Home Screen web app has its own storage, separate from Safari. Adding it copies Safari's cookies but "no other kind of local storage is copied" (iOS/iPadOS 17.2+) | Verified (excerpt) | webkit.org/blog/14787/webkit-features-in-safari-17-2, bugs.webkit.org 181849 |
+| So the reader choice (localStorage key `aftersales:reader:v1`) must be made inside the installed app | Follows from the code and the claim above | `src/components/HostApp.tsx:86` |
+| Safari's 7-day cap on script-written storage does not apply to Home Screen web apps | Verified (excerpt) | webkit.org/blog/10218/full-third-party-cookie-blocking-and-more |
+| iPadOS can still evict storage under pressure; `navigator.storage.persist()` exists in Safari 17+, granted by heuristics such as being a Home Screen web app | Partly (excerpt); DEVICE | webkit.org/blog/14403/updates-to-storage-policy |
+| Share > Add to Home Screen; on iPadOS 26 an "Open as Web App" switch, on by default | Partly: the switch name comes from secondary sources. Dutch labels in the runbook are my translation; DEVICE | support.apple.com/guide/ipad (Bookmark a website), webkit.org WWDC25 post |
+| Home Screen web apps keep working in the EU | Verified for iOS (excerpt); iPadOS not stated separately; DEVICE | developer.apple.com/support/dma-and-apps-in-the-eu |
+| Guided Access: Settings > Accessibility > Guided Access; passcode; start with triple-click of the top button; "Display Auto-Lock" sets the lock time during a session | Verified (excerpt) | support.apple.com/guide/ipad/ipada16d1374, support.apple.com/en-us/ht202612 |
+| Guided Access works with a Home Screen web app; "Never" is offered under Display Auto-Lock; it survives a restart or an empty battery | Not found in Apple docs; community reports conflict; DEVICE | - |
+| Auto-Lock: Settings > Display & Brightness > Auto-Lock; Low Power Mode fixes it at 2 minutes | Partly (community); exact value list DEVICE | discussions.apple.com 255969612 |
+| Rename: Settings > General > About > Name | Verified (excerpt) | support.apple.com/guide/ipad/ipad79520415 |
+| The manifest's `orientation: "landscape"` is not honoured by Safari on iPadOS | Verified via MDN compat data (secondary) | caniuse.com/mdn-manifests_webapp_orientation |
+| A service worker checks for an update on navigation; a resumed app does not navigate, so it can stay on an old version until relaunched | General rule verified (web.dev, MDN); iOS behaviour DEVICE | web.dev/articles/service-worker-lifecycle |
+| A changed manifest (name, icon) is not picked up after install; remove and re-add the icon | Secondary only; DEVICE | bugs.webkit.org 183937 |
+| Screen Wake Lock works in Home Screen web apps only from iPadOS 18.4 | Verified (excerpt). The app does not use it today | webkit.org/blog/16574/webkit-features-in-safari-18-4, bugs.webkit.org 254545 |
+| Camera in Home Screen web apps works since 13.4; the permission is asked again per launch | Partly (bug comments); only matters if `QR_SCAN_ENABLED` goes on; DEVICE | bugs.webkit.org 185448, 215884 |
+| iPad mini viewport 744 x 1133 points | Secondary source; the installed app may differ slightly because of the status bar; DEVICE | useyourloaf.com/blog/ipad-2021-screen-sizes |
+
+Alternative to Guided Access: Single App Mode. It needs a supervised iPad (Apple Configurator on a Mac, which wipes the iPad, or an MDM). Whether it can lock to a Home Screen web app is not in Apple's docs, and community reports say it is unreliable. Not recommended for two iPads; Guided Access first.
+
+Only a real iPad mini can confirm (please note the iPadOS version):
+1. The app opens full screen from the icon, without Safari bars.
+2. The top of the app is not hidden under the status bar (clock, battery). The app uses `statusBarStyle: "black-translucent"` and has no safe-area padding.
+3. The reader choice survives closing the app, a restart of the iPad and a day of not being used.
+4. Guided Access starts on the web app, and the screen stays on with the chosen Display Auto-Lock.
+5. What happens to Guided Access after a restart.
+6. The app picks up a new deployment after swiping it away and reopening.
+7. Rotation: the app follows the iPad; lock rotation in Control Centre if wanted.
+8. The exact Dutch menu names in the runbook.
+
+## 4. The Solo side
+
+What the Solo needs to stay usable in API mode:
+
+| Need | Detail | Source |
+|------|--------|--------|
+| Logged out of the SumUp POS, paired through Connections > API > Connect | A paired Solo cannot serve the POS app at the same time | sumup.md S1b, physical test 2026-12-08 |
+| Network | Wi-Fi or mobile data. "when both mobile data and Wi-Fi are available, the Solo reader will always use Wi-Fi". Use the Beurs Wi-Fi. It needs internet, not the same network as the iPad: the iPad talks to our server, our server to SumUp, SumUp to the Solo | developer.sumup.com/terminal-payments/cloud-api |
+| Power | "We strongly recommend keeping the Solo terminal plugged in when using the Cloud API." Keep it on its charging base | Same page |
+| Firmware | 3.3.44.0 or higher for menu lock; ours had 3.3.44.1. Reader status needs 3.3.39.0+ | sumup.md; developer.sumup.com/api/readers/get-status |
+| Menu lock | A 4-digit passcode on the Solo menu, so nobody logs it in, disconnects the API or changes Wi-Fi. Not set yet (the first enable needs the passcode in the same call). Who keeps the passcode is open | sumup.md, live test 2026-12-08 |
+| Staying paired | A reader stays paired until it is deleted by API or disconnected on the device | sumup.md unpairing procedure |
+| Sleep behaviour on battery, and whether a sleeping Solo wakes for a checkout | Not found in the docs. Real-device check; another reason to keep it on power | - |
+
+Paired now (read-only `GET /v0.1/merchants/{code}/readers`, HTTP 200, 2026-12-09): one reader, "TEST-beurs-solo", status paired, model solo, id ends ADGF. The second Solo is not paired yet (sumup stream).
+
+How a host sees which Solo belongs to which iPad:
+- Same name in three places: the sticker on the iPad, the sticker on the Solo, and the reader's name in SumUp, which is what the app shows ("Solo: Vault Architect").
+- The current name "TEST-beurs-solo" is a test name. Rename the readers to the short tablet names ("Vault Architect", "Alchemist", "Brain Fog") before go-live. Whether a reader can be renamed by API without re-pairing: for the sumup stream to confirm; not checked here.
+- The rail shows the chosen Solo on every screen, in red "Geen pinapparaat" when none is chosen.
+
+What happens in the app:
+
+| Situation | Behaviour today | Source |
+|-----------|-----------------|--------|
+| No Solo chosen on this iPad | A sale with something to pay stops with the dialog "Kies eerst een pinapparaat". The server also refuses (`reader_required`) | `HostApp.tsx:325`, `service.ts:101` |
+| The chosen Solo is no longer paired | The server refuses the sale (`unknown_reader`). The host sees the general message "Afrekenen lukt niet. Probeer opnieuw.", not the reason | `service.ts:103`, `HostApp.tsx:383` |
+| Solo offline (no Wi-Fi, off) | SumUp answers 422 `READER_OFFLINE`. The attempt stays queued and is re-sent on each poll; after about 75 s the sale fails. Nothing is charged. The host sees the failed-payment screen | sumup.md phase 1, section 2 |
+| Solo busy (a checkout in the last 60 s) | 422 `READER_BUSY`; queued and re-sent, same as above | sumup.md |
+| No result arrives (connection lost during payment) | After 180 s: terminate, one last lookup, then status unknown ("check the Solo"). Never booked or retried automatically | sumup.md phase 1, section 1 |
+| Wrong Solo chosen (iPad 1 points at Solo 2) | The amount appears on the other desk's Solo. The guest here sees nothing. The host taps "Annuleer"; the cancel goes to the Solo that got the amount, because the reader id is stored with the attempt. Risk: if desk 2 is paying at that moment the request gets READER_BUSY and waits; a guest at desk 2 could in theory pay the wrong amount if it lands between two sales | `sumup.ts` attempt id, sumup.md per-tablet reader |
+| Both iPads choose the same Solo | Nothing warns. Same risk as above | `ReaderModal` |
+| The Home Screen icon is removed, or the web address changes | The choice is gone; the app asks again at the next sale | Section 3 |
+
+Proposed small improvements for the app stream (not built):
+1. In the reader picker, show ONLINE or OFFLINE and the battery level per Solo (`GET .../readers/{id}/status` exists and is read-only).
+2. Say why a sale was refused when the reader is unknown or offline ("Pinapparaat is niet bereikbaar"), instead of the general message.
+3. With the device gate of section 2: bind iPad to Solo on the server, so two iPads cannot share one Solo by mistake and the choice survives a reinstall.
+
+## 5. iPad mini viewport check
+
+Method: production build of stream/tablets, `DATA_MODE=demo`, payments simulated, Playwright with Chromium at 1133x744 (landscape) and 744x1133 (portrait), touch on, device scale factor 2. The room name "Brain Fog" was replaced by "Sherlock's Brain Fog" in the page scripts and API answers during the test (no source change). 23 steps per orientation: login, letter, vouchers, room prices, reader picker (none, chosen, show, change), players (rooms, booking, player count), clothing, shop, voucher terms, cart, guest picker, pay, done. Per step: horizontal scroll, elements off screen, clipped text, modal outside the screen, tap targets under 44x44, console errors.
+
+Limit: Chromium is not Safari. Fonts, the status bar and the keyboard behave differently on the iPad. This check finds layout and size problems, not Safari-specific ones.
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Horizontal scroll, off-screen elements, clipped text, modals outside the screen | None, in both orientations, all 23 steps | Script output |
+| Console and page errors | None | Script output |
+| Long room name "Sherlock's Brain Fog" | Wraps onto two lines in the room tiles; fits in the voucher terms text and the guest list. Nothing clipped | `tablets-screens/portrait-10-players-rooms.png`, `landscape-10-players-rooms.png` |
+| Portrait | The two-column layout (rail left) holds at 744 wide: voucher tiles 2 per row, product tiles scroll inside the main area. The single-column layout only starts under 700 px | `tablets-screens/portrait-13-clothing.png`, `portrait-17-cart.png` |
+| Reader picker | Buttons 60 px high, centred, current reader marked in gold | `tablets-screens/landscape-08-reader-change.png`, `portrait-06-reader-chosen.png` |
+| Pay screen | Fits; states clearly that payment is simulated | `tablets-screens/landscape-22-pay.png` |
+
+Defects:
+
+| # | Defect | Size measured | Action |
+|---|--------|---------------|--------|
+| 1 | Rail button "Solo: <name>" / "Geen pinapparaat" too small to tap | 98x17 px | Fixed: 44 px high, 13 px text |
+| 2 | Rail button "Uitloggen" | 94x36 px | Fixed: 44 px high |
+| 3 | "Annuleren" link in the reader picker and other dialogs | 76x23 px | Fixed: 44 px high |
+| 4 | Info button "i" next to the Vouchers title | 30x30 px | Fixed: same look, tap area enlarged by 8 px on each side (not visible to the measuring script) |
+| 5 | "Refresh / Vernieuwen" link on the login screen | 126x19 px | Open. Rarely used; for the app stream |
+| 6 | "ander e-mailadres" link under the guest list | 109x19 px | Open. Used in a sale; for the app stream to make it a button |
+| 7 | Room prices table: the "Weekend" header touches the right edge of the table | Visual | Open, cosmetic. `tablets-screens/landscape-04-roomprices.png` |
+| 8 | The manifest asks for landscape, but iPadOS ignores it | - | No action needed: portrait works |
+| 9 | No safe-area padding with a translucent status bar: the top of the rail may sit under the clock in the installed app | Not measurable here | DEVICE check 2 in section 3 |
+| 10 | No update check when the app is resumed; no wake lock | - | Open, for the app stream: check for a new version when the app becomes visible |
+
+The fix is one CSS block at the end of `src/app/globals.css` (5 lines). After it: the same 46 steps, no new findings. Tests 102/102, `tsc` clean.
+
+## 6. Open vragen voor Rik
+
+Kort, op volgorde van wat mijlpaal 1 (iPad mini 1 draait de app, gekoppeld aan de Solo) tegenhoudt.
+
+Blokkeert mijlpaal 1:
+1. Beantwoord: het webadres is `aftersalesshop.sherlocked.nl` (jouw keuze, 2026-12-09).
+2. Wie beheert de DNS van sherlocked.nl en kan daar een record aanmaken? Zonder dat record werkt het adres niet. Welk record precies: zie "Attaching the hostname" in sectie 1. Dit hoeft pas als de toegangscontrole aan staat.
+3. Akkoord dat mijlpaal 1 op een preview draait met gesimuleerd betalen, en dat productie pas later komt met jouw expliciete OK?
+4. BLOKKEERT: de eerste iPad mini meldt software 10.1 (14B72). De app heeft minimaal iPadOS 16.4 nodig, en dat haalt alleen een iPad mini 5 of nieuwer. Beantwoord: het is een A1550, een iPad mini 4. Die komt tot iPadOS 15.8. Er ligt een proefversie van de app klaar die daarop zou kunnen werken; dat kan alleen op de iPad zelf worden getest (checklist in sectie 8). Advies blijft: voor de definitieve set een iPad mini 5 of nieuwer.
+5. Kun je de acht controles uit sectie 3 op iPad mini 1 doen zodra het adres werkt? Die kan ik van hieruit niet bevestigen.
+
+Nodig voor de inrichting aan de balie:
+6. Beantwoord: de iPads heten "Aftersales Shop | Vault Architect", "Aftersales Shop | Alchemist" en later "Aftersales Shop | Brain Fog". Nieuw: er zijn twee Solo's en straks drie iPads. Krijgt de derde iPad een eigen Solo (aanrader), of deelt hij er een? Zie sectie 8.
+7. Wie kent de code van Begeleide toegang, en wie bewaart de code van het Solo-menuslot?
+
+Kan later:
+8. Heeft de wifi van de Beurs een vast publiek IP-adres? Dan kan de app daar extra op controleren.
+9. Moet een host een eigen pincode krijgen, of is je naam kiezen genoeg? Nu kan een host onder de naam van een collega verkopen (commissie).
+10. Zit het Vercel-team op Hobby of Pro? Alleen ter info; het advies heeft Pro niet nodig.
+
+In Vercel zet jij zelf (geheim, nooit in de repo of in een chat):
+- `DEVICE_CODES`: per iPad een naam en een code, in de vorm `Aftersales Shop | Vault Architect:<code>,Aftersales Shop | Alchemist:<code>`. Elke code minimaal 16 tekens, willekeurig. Gebruik alleen hoofdletters en cijfers, geen komma of dubbele punt (het toetsenbord van de iPad typt hoofdletters en de code moet exact kloppen).
+- `DEVICE_GATE_SECRET`: minimaal 32 willekeurige tekens. Hoef je nooit te typen of te onthouden.
+- De naam vóór de dubbele punt ("Aftersales Shop | Vault Architect") is de naam die op de verkoop komt te staan; houd hem gelijk aan de sticker.
+- Een iPad kwijt of weg: verander de code van die iPad in `DEVICE_CODES`; hij is dan direct afgesloten.
+
+Besloten door de orchestrator (2026-12-09): de toegangscontrole per iPad is gebouwd door de app-stream (e59c69f) en door deze stream getest (sectie 7). Het webadres gaat niet naar live data voordat die controle aan staat.
+
+## 7. Review of the device gate (stream/app e59c69f), 2026-12-09
+
+Asked by the orchestrator: review and try to break the gate, demo/stub mode only. Method: read `src/proxy.ts`, `src/lib/device-gate.ts`, `src/app/api/enrol`, `src/app/api/device*`, `src/lib/device-binding.ts`; production build of stream/app at e59c69f run locally with `DATA_MODE=demo`, `DEVICE_GATE=on`, two made-up test codes and a made-up test secret; attacked with curl. `ORDERS_ENABLED` off, no SumUp, Quinbook or L1nda call. Nothing in the gate was changed. Build: "Proxy (Middleware)" present; tests 109/109.
+
+What held:
+
+| Attack | Tried | Result | Conclusion |
+|--------|-------|--------|------------|
+| Every route without a cookie | 15 routes, plus `/api`, an unknown route, OPTIONS, HEAD, PUT | 401 on all. `GET /api/enrol` 405 | Holds |
+| Path tricks | `/api//config`, `/api\config`, trailing slash, `%63onfig`, `/api/enrol/../config`, `%2f..%2f`, `;/../`, `/api/enrol/config`, `%00`, `.json`, `/_next/data/...` | 401, or 308 to `/api/config` which is then 401. `/API/config` 404 | Holds; the open path matches only exactly `/api/enrol` |
+| Header tricks | `x-middleware-subrequest` (three spellings), spoofed `x-aftersales-device` and `-reader`, `x-forwarded-host`, `x-rewrite-url`, `x-original-url`, `x-invoke-path`, `x-matched-path`, RSC headers | 401 on all | Holds. With a valid cookie for Beurs 1, a spoofed `x-aftersales-device: Beurs 2` is dropped: `/api/device` answers Beurs 1 |
+| Forged and tampered cookies | Garbage, empty parts, a self-made payload with no, short or wrong signature, a JWT-style "alg none" value, 6000 characters, a real cookie with the device name changed, signature with one character added or removed, padded body | 401 on all | Holds |
+| Leaks before enrolment | `/`, `/print`, `/manifest.webmanifest`, `/sw.js` and all of `.next/static` searched for host names, reader ids, the merchant code, guest emails, the test codes and secret, env variable names | Nothing found | Holds. The page shell is public but empty of data |
+| Cookie attributes | `Set-Cookie` after a correct code | `Path=/; Max-Age=34560000; HttpOnly; SameSite=strict`. No `Secure` on plain http localhost, by design | To confirm on https: one look at the header on the preview |
+
+Defects and weak points (for the app stream; none fixed here):
+
+| # | Severity | Finding | Evidence | Suggested fix |
+|---|----------|---------|----------|---------------|
+| G1 | High before any SumUp key or `ORDERS_ENABLED` is set on a deployment | The gate is on by default only when `DATA_MODE=live`. A deployment in demo mode has no gate, but `/api/readers` talks to the real SumUp account as soon as `SUMUP_API_KEY` or `SUMUP_MERCHANT_CODE` is set, and `/api/sales` uses the real SumUp provider when `ORDERS_ENABLED` is on, whatever the data mode | `gateConfig` in `device-gate.ts:34`; `usesSumUp()` in `readers.ts`; `runtime.ts` wires `sumupProvider` unconditionally. Read from the code, not run | Default the gate to on, and require `DEVICE_GATE=off` to open it (local dev, demo). At least: on whenever `VERCEL` is set or any of the SumUp, L1nda, Quinbook or orders variables is present |
+| G2 | Medium (setup) | The code field has `autoCapitalize="characters"`, so the iPad types capitals, but the comparison is case-sensitive: a code with lower-case letters is refused | `{"code":"testcode-ipad1-0000001"}` gives 401 for the code `TESTCODE-ipad1-0000001`; `HostApp.tsx` EnrolScreen | Compare case-insensitively, or document "capitals and digits only" and reject other codes at start-up |
+| G3 | Low on Vercel, real elsewhere | The backoff key is the first entry of `x-forwarded-for`. Locally it is fully spoofable: 10 wrong codes with 10 different header values, no 429. On Vercel the header is overwritten ("we currently overwrite the X-Forwarded-For header and do not forward external IPs"), so it holds there | Local run; vercel.com/docs/headers/request-headers | Use `x-vercel-forwarded-for` or `ipAddress()` from `@vercel/functions` when present; keep the long code as the real protection (16 random characters cannot be guessed at any rate that matters) |
+| G4 | Low | The backoff can lock out a real iPad: the Beurs shares one public IP, so wrong codes from anyone on that Wi-Fi (or one typo) block a correct code from the same address for up to 5 minutes. Requests without the header share the key "unknown" | Wrong code, then the correct code from the same key: 429 | Check the code first and let a correct code through even during backoff; a correct code is proof enough |
+| G5 | Low | The failures map never shrinks: one entry per client key | `enrol/route.ts:11` | Drop expired entries, or cap the size |
+| G6 | Low | `String(code)` accepts an array: `{"code":["<right code>"]}` enrols | 200 | Require `typeof code === "string"` |
+| G7 | Medium (expectation) | "Force" lets the second iPad take a Solo, but the first iPad stays bound to it: both then send payments to the same Solo, and only the picker shows "in use". The registry is in memory per server instance, so on Vercel the warning can be missing altogether | Beurs 2 forced demo-solo-1; `/api/device` for Beurs 1 still says demo-solo-1 | For two fixed sets, set `DEVICE_READERS` (fixed binding): then the picker cannot go wrong and no registry is needed. Recommend this for go-live |
+| G8 | Low | Cookies are not rotated or revocable one by one: the cookie from before a reader was chosen stays valid next to the new one, and a copied cookie works from any device until the code in `DEVICE_CODES` changes | Old cookie: 200, reader null | Accepted for this size; document that changing the iPad's code is the revoke button |
+| G9 | Low | A revoked or lost iPad still holds the last host list and catalogue in its own storage (`aftersales:config:v1`, `aftersales:catalogue:v1`). The enrol screen hides them, but the data is on the device | Code read | Clear those keys when the API answers 401 |
+| G10 | Info | With the gate on but codes or secret missing, every route answers 503 `device_gate_misconfigured`: this tells an outsider the gate is not set up | Code read | Fine as is |
+
+Not tested, and why: a sale with the reader taken from the cookie (`ORDERS_ENABLED` must stay off); the gate on the real hostname behind Vercel (not deployed); the cookie inside the Home Screen app (needs the iPad).
+
+Verdict: the gate itself holds against everything tried. G1 must be fixed or consciously handled before SumUp variables go onto any deployment that is reachable without SSO; G2 before Rik makes the codes; G7 is best closed with `DEVICE_READERS`.
+
+## 8. Old iPad mini (software 10.1) and tablet names, 2026-12-09
+
+Reported by Rik through the orchestrator: the first iPad mini shows software "10.1 (14B72)", that is iOS 10.1. The model number (Axxxx on the back) is not known yet.
+
+### Which iPad mini can run the app
+
+The app is Next.js 16.5.1 with React 19. Next.js 16 supports "Chrome 111+, Edge 111+, Firefox 111+, Safari 16.4+" (Next.js docs, supported browsers and the version 16 upgrade guide). Safari on an iPad comes with the system, so Safari 16.4 means iPadOS 16.4.
+
+| Model | Model numbers (from memory, check against the back of the iPad) | Highest software | Source | Can run the app |
+|-------|------|------|--------|-----------------|
+| iPad mini 1 | A1432, A1454, A1455 | iOS 9.3.x. Cannot run iOS 10, so the reported iPad is not a mini 1 | Not verified in this session | No |
+| iPad mini 2 | A1489, A1490, A1491 | iOS 12.5.7 (January 2023) | support.apple.com/103015 lists mini 2 and mini 3 for 12.5.7 (search excerpt); whether a later 12.5.x exists was not confirmed | No |
+| iPad mini 3 | A1599, A1600 | iOS 12.5.7 | Same | No |
+| iPad mini 4 | A1538, A1550 | iPadOS 15.8.x (sources differ on the last digit: 15.8.4 or 15.8.6) | everymac.com maximum-iPadOS list, Apple Community document (secondary) | Not as built. Possibly with option B below |
+| iPad mini 5 (2019) | A2133, A2124, A2126, A2125 | iPadOS 26.x | "iPad mini (5th generation and later)" in the iPadOS 17 and iPadOS 26 lists (9to5mac, macrumors; Apple's user guide has the section, text not readable from here). One source says the mini 5 gets nothing after 26 | Yes |
+| iPad mini 6 (2021) | A2567, A2568, A2569 | Current | Same | Yes |
+| iPad mini (A17 Pro, 2024) | A2993, A2995, A2996 | Current | Same | Yes |
+
+An iPad on 10.1 is a mini 2, 3 or 4 that was never updated. First step for Rik: Settings > General > Software Update, and read the model number. The update itself may need several steps and a lot of free space; DEVICE.
+
+### What breaks on older Safari (checked in the build)
+
+| Check | Tried | Result | Conclusion |
+|-------|-------|--------|------------|
+| JS syntax in the built client files | Searched `.next/static/chunks` of the normal build | One class static block (`static{...}`, Safari 16.4+), inside Next.js's own router code, not ours. 122 optional chains and 96 nullish operators (Safari 13.4+) | On Safari below 16.4 that file does not parse: the page stays blank. This is the hard stop today |
+| Same, with a lower target | Temporary build with `"browserslist": ["safari 15", "ios_saf 15"]` in package.json, then reverted (nothing committed) | Static blocks: 0. No lookbehind regex. Build succeeds | The syntax stop goes away with one line of configuration |
+| JS functions our code and the framework call | Searched the chunks | `crypto.randomUUID`, `Object.hasOwn`, `.at()` (all Safari 15.4+), `Promise.allSettled`, `replaceAll`, `matchAll`, `BigInt`, `globalThis`, `queueMicrotask`, WebAssembly (QR scan only) | Present on iPadOS 15.8. Missing on iOS 12 |
+| CSS in `globals.css` | Counted features | Flex/grid `gap` 39 times (flex gap: Safari 14.1+), `aspect-ratio` (15+), `clamp()` 8 times (13.4+), `inset` (14.1+), `env()` safe areas (11.2+), CSS variables, grid. No `:has()`, no `dvh`, no nesting, no container queries | Fine on 15.8. On iOS 12 the layout falls apart (no flex gap) and cannot be polyfilled; it would need a CSS rewrite |
+| Service worker | Docs | Safari 11.1+ (iOS 11.3). On iOS 10 there is none; the app registers it only when present | Not the blocker |
+| Device cookie | Code | HttpOnly, Secure, SameSite=Strict (SameSite from iOS 12; older Safari ignores the attribute) | Not the blocker |
+| iOS 10.1 as it is now | Known platform facts, not tested | No `fetch`, no async functions, no CSS grid (all arrived in 10.3), no service worker | Nothing works. The iPad must be updated or replaced whatever we choose |
+| React 19 on Safari 15 | Not found: React states no minimum browser version | Unknown | DEVICE or a rented Safari 15 (BrowserStack) |
+
+This session has no Safari 15 engine: Playwright ships only current WebKit. Everything about option B below is "builds and reads right", not "runs".
+
+### Would a kiosk browser app help?
+
+No. On iPadOS every browser and every in-app web view must use the system's WebKit (App Review Guideline 2.5.6: "Apps that browse the web must use the appropriate WebKit framework and WebKit JavaScript"). Other engines are allowed only in the EU and only from iPadOS 18 (developer.apple.com/support/alternative-browser-engines), which these old iPads cannot run; no such browser was found to exist in practice either. A kiosk app on a mini 2, 3 or 4 has the same old engine as Safari. A kiosk app is still worth a look later for locking the iPad to the app, on iPads that can run it; that is a different question.
+
+### Options
+
+| Option | What | Reaches | Effort | Risk |
+|--------|------|---------|--------|------|
+| A. Newer iPads | iPad mini 5 or newer (mini 6 or A17 Pro preferred: longer support). Refurbished is fine | Everything in this document as written | No development. Purchase by Rik; 15 minutes setup each | None technical. Costs money |
+| B. Lower the build target to Safari 15 | One `browserslist` line in package.json, plus a test on a real mini 4 | iPad mini 4 on iPadOS 15.8 only. Not mini 2 or 3 | About half a day to change and test, if it just works. Unknown if React 19 or Next.js 16 use something else at run time | Outside what Next.js supports: any framework update can break it without warning, and we cannot test it here. No Wake Lock in the installed app (needs 18.4); Home Screen web app behaviour on 15 is older (cookies are not copied from Safari, which does not matter since enrolment happens inside the app). iPadOS 15 no longer gets regular security updates |
+| C. Make it work on iOS 12 (mini 2 or 3) | Lower target, polyfills, rewrite the CSS without flex gap, replace framework parts | iPad mini 2 and 3 | Days to weeks, open-ended | High. Effectively a second app on an engine from 2018. Not recommended |
+| D. Use other tablets Sherlocked already has | Any tablet with a current browser: an Android tablet with Chrome 111+, or a newer iPad | Same as A | Setup differs per device (the runbook is for iPad); the app itself is not iPad-specific | The viewport check was done for the mini size only |
+
+Recommendation: A. Use iPad mini 5 or newer for all three tablets. If the first iPad turns out to be a mini 4 and Rik wants to try it before buying, B is a cheap experiment for that one device, clearly marked as unsupported, and never for the go-live set. If it is a mini 2 or 3, it cannot be used.
+
+### Model confirmed: A1550, and the Safari 15 experiment (2026-12-09)
+
+| Question | Tried | Result | Source | Conclusion |
+|----------|-------|--------|--------|------------|
+| Which model is A1550? | Search of Apple's "Identify your iPad model" | iPad mini 4 Wi-Fi + Cellular (A1538 is Wi-Fi only) | support.apple.com/HT201471 (archived copy, excerpt), everymac, iFixit | Confirmed |
+| Highest software | Search of Apple's security notes | iPadOS 15.8.8; the note lists "iPad mini (4th generation)". 15.8.7 fixed WebKit flaws. So it still gets occasional security fixes, but no iPadOS 16 | support.apple.com/127114, /126632 (excerpts) | Safari level stays at 15.6. Below Next.js 16's minimum (16.4) |
+
+Experiment, local branch `stream/tablets-safari15`, cut from stream/app at 6805047, one commit (5d8ac45): a `browserslist` key in package.json with `chrome 111, edge 111, firefox 111, safari 15, ios_saf 15`. No other change was needed. The branch is not pushed: this session may only push to `stream/tablets`; pushing a new branch needs Rik's OK. The whole change is the five-line `browserslist` key, so anyone can recreate it.
+
+| Check on that build | Result |
+|---------------------|--------|
+| Build, tests, types | Build OK with the proxy; 116/116 tests; `tsc` clean |
+| Syntax above Safari 15 in `.next/static/chunks` | Class static blocks: 0 (was 1). Lookbehind regex: 0. A full parser check was not possible (no parser installed); checked by search |
+| Functions newer than Safari 15.6 | `startViewTransition`, the Navigation API and `OffscreenCanvas` occur, each behind a feature check (`void 0===window.navigation`, `try ... instanceof OffscreenCanvas`, React's own check). `URL.canParse` occurs once; its guard could not be read. Everything else found is 15.4 or older (`randomUUID`, `Object.hasOwn`, `.at()`, `??=`, error cause, `inert`) |
+| CSS | `gap` 39, `clamp()` 8, `inset` 12, `env()` 7, `aspect-ratio` 1, `:is()` 1, `:focus-visible` 2: all in Safari 15. Nothing newer |
+| Service worker `public/sw.js` | Plain async/await, Cache API, `skipWaiting`, `clients.claim`: all fine on 15. It is not compiled, so the target does not touch it |
+| Device cookie | HttpOnly, Secure, SameSite=Strict, Max-Age 400 days: supported. Whether Safari 15 keeps a 400-day cookie in a Home Screen app: DEVICE |
+| Walkthrough in Chromium, 1133x744 and 744x1133, 23 steps each | No errors, same result as the normal build. This shows the lower target broke nothing in a modern browser. It says nothing about Safari 15 |
+| WebKit in Playwright | Not installed in this session (Chromium only), and it would be current WebKit anyway, not Safari 15 |
+
+Only the real iPad mini 4 can confirm:
+1. The page renders at all after the update to 15.8.x (React 19 and Next.js 16 at run time on Safari 15.6).
+2. Login, product tiles and the pay screen look right (fonts, tile grid, rail).
+3. The enrol screen accepts the code and the iPad stays enrolled after closing the app and after a restart.
+4. Add to Home Screen opens full screen; the reader choice survives a relaunch.
+5. The app picks up a new version after swiping it away.
+6. The top of the app is not under the status bar.
+7. Speed: the mini 4 has an A8 chip from 2014; check that tapping feels acceptable.
+8. Guided Access with the web app.
+Not available on this iPad whatever we do: Wake Lock (so the screen stays on only through Auto-Lock or Guided Access), and any iPadOS feature newer than 15.
+
+Checklist voor Rik (iPad mini 4, A1550):
+1. Zet de iPad aan de lader en op wifi.
+2. Instellingen > Algemeen > Software-update. Installeer wat er wordt aangeboden en herhaal dit tot er niets meer komt. Vanaf 10.1 kan dat in twee of drie stappen gaan en ruim een uur duren.
+3. Controleer: Instellingen > Algemeen > Info > Softwareversie. Daar moet 15.8 of hoger staan (15.8.8 is de nieuwste die ik heb gevonden).
+4. Open Safari en ga naar het testadres dat je van de orchestrator krijgt.
+5. Kijk: zie je het Sherlocked-logo en het koppelscherm of het inlogscherm? Dan werkt de basis. Blijft het scherm leeg of zwart: stop, maak een foto en stuur die door. Dan werkt deze iPad niet.
+6. Typ de koppelcode als erom wordt gevraagd en tik op "Koppelen".
+7. Log in als "Test Account" (letter A).
+8. Tik op Vouchers, kies een voucher, loop de uitleg door, tik op Payment, kies een gast en tik op "Afrekenen". Kijk of alles netjes in beeld staat en of tikken vlot genoeg gaat.
+9. Tik op "Simuleer: betaald". Je moet een vouchercode zien.
+10. Werkt dit allemaal: ga verder met de handleiding in sectie 3 vanaf stap 8 (app op het beginscherm).
+11. Laat weten: de softwareversie, of het scherm goed vulde, en of het snel genoeg voelde.
+
+### Tablet names and DEVICE_CODES
+
+Names (Rik, via the orchestrator): "Aftersales Shop | Vault Architect" (first), "Aftersales Shop | Alchemist" (second), "Aftersales Shop | Brain Fog" (third, later). The runbook now uses them.
+
+| Check | Tried | Result | Conclusion |
+|-------|-------|--------|------------|
+| `parseDeviceCodes` with spaces and " \| " in names | Temporary unit test (not committed): three names, extra spaces around `:` and `,` | Names parsed exactly; sign and verify of the cookie work for "Aftersales Shop \| Alchemist"; the name is accepted as an HTTP header value | Works. The name may not contain `:` or `,` |
+| Non-ASCII in a name | Same test, a name with a typographic apostrophe | Setting it as a header throws | Keep names plain ASCII. "Brain Fog" is fine; do not use "Sherlock’s" with a curly apostrophe. A device with such a name would get a server error on every API call instead of a clear message: worth a start-up check (app stream) |
+| The name in the Quinbook order note | Code read, `quinbook/orders.ts:77` | Written as ` device=<name>` between other `key=value` pairs separated by spaces | With spaces and "\|" in the name the note is still readable by a person, but not safely machine-readable. If anything parses that note, quote the value or put it last (app stream) |
+| The Alchemist tablet | Code read | "Alchemist" is the other location in the app (`APP_LOCATION`, Specials category). A tablet chooses its location once with `?location=alchemist` in the address | Add that to its setup when the second iPad is done; confirm with Rik that this tablet stands at The Alchemist |
+
+Three tablets, two Solos (report only):
+- Technically a Solo can serve more than one tablet: each sale names its reader, and a Solo takes one payment at a time (a second request within 60 seconds gets READER_BUSY and waits in our queue).
+- Practically each desk needs the Solo within reach of the guest. Sharing works only if two tablets stand at the same desk; then the second host waits while the first guest pays, and both must watch whose amount is on the screen.
+- The gate's "in use" warning and a fixed `DEVICE_READERS` binding assume one Solo per tablet. `DEVICE_READERS` does accept the same reader for two tablets, without a warning.
+- Sherlocked owns two Solos (DECISIONS, 2026-12-06). For a third desk: a third Solo, paired by the sumup stream. If The Alchemist is a different building, its Solo needs that building's Wi-Fi.
+
+## Created or changed
+
+- Code: `src/app/globals.css`, one block of tap-target rules. No other app code.
+- Docs: this file and 12 screenshots in `docs/streams/tablets-screens/`.
+- SumUp: one read-only `GET /v0.1/me` and one `GET /readers`. No checkout, no setting changed.
+- Quinbook: no calls. L1nda: no calls. Vercel: read-only project lookup, nothing changed.

@@ -29,3 +29,4 @@ Option C is chosen (see docs/DECISIONS.md): a touch-first host PWA (Next.js on V
 - The Quinbook service account exists. The Quinbook connector once returned 403 on creating a value ("cash") coupon; creating discount coupons by API was proven in August 2026. Find out what the 403 really is.
 - A partly-used or fixed-amount coupon must behave in a way we can explain to guests.
 - The sibling repo rheijmen/Sherlocked-quinbook26 shows how the Quinbook integration works today; read it for conventions.
+- Hosts come from L1NDA (time registration): all active employees, rostered today first. Auth is `Authorization: ApiKey <key>` (not Bearer). Spec and facts: docs/integrations/L1NDA_Public_API.yaml and docs/integrations/l1nda.md (2026-12-09).
