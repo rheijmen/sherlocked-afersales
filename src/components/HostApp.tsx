@@ -24,6 +24,7 @@ import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/pl
 import { useCatalogue } from "./useCatalogue";
 import { LiveLoader } from "./LiveLoader";
 import { AppFooter, AppMenu } from "./AppFooter";
+import { applyTheme, loadHostPrefs, saveHostPrefs, type Theme } from "@/lib/host-prefs";
 import { setAppBusy } from "./ServiceWorker";
 import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, PickupIcon, ScanIcon } from "./icons";
 
@@ -146,6 +147,8 @@ export default function HostApp() {
   const [agreed, setAgreed] = useState(false);
   const [step, setStep] = useState<Step>(null);
   const [lang, setLang] = useState<Lang>("nl");
+  const [theme, setTheme] = useState<Theme>("dark");
+  useEffect(() => applyTheme(theme), [theme]);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatLog, setChatLog] = useState<number[]>([]);
   const [showPrices, setShowPrices] = useState(false);
@@ -329,6 +332,7 @@ export default function HostApp() {
     setAgreed(false);
     setStep(null);
     setLang("nl");
+    setTheme("dark"); // login screens are always the house default
     setChatOpen(false);
     setChatLog([]);
     setShowPrices(false);
@@ -715,6 +719,9 @@ export default function HostApp() {
           setLetter={setLetter}
           onHost={(h) => {
             setHost(h);
+            const prefs = loadHostPrefs(h.id); // language and light/dark, remembered per host
+            setLang(prefs.lang);
+            setTheme(prefs.theme);
             void refresh(); // fresh prices, stock and items for every shift
             void fetchGuests(); // warm the server cache and keep today's guests in memory
           }}
@@ -922,6 +929,16 @@ export default function HostApp() {
           deviceName={deviceName ? shortDeviceName(deviceName) : null}
           busy={step === "pay" ? "payment" : cart.length ? "cart" : "idle"}
           onClose={() => setMenuOpen(false)}
+          lang={lang}
+          onLang={(l) => {
+            setLang(l);
+            if (host) saveHostPrefs(host.id, { lang: l });
+          }}
+          theme={theme}
+          onTheme={(t) => {
+            setTheme(t);
+            if (host) saveHostPrefs(host.id, { theme: t });
+          }}
           onSolo={() => {
             setMenuOpen(false);
             setReaderModal("show");

@@ -1,5 +1,7 @@
 "use client";
 
+import type { Lang } from "@/lib/i18n";
+import type { Theme } from "@/lib/host-prefs";
 import { BUILD_SHA, hardRefresh } from "./ServiceWorker";
 
 const BUILD_TIME = process.env.NEXT_PUBLIC_BUILD_TIME;
@@ -39,10 +41,11 @@ export function AppFooter({ busy, onLogin, info }: { busy: "idle" | "cart" | "pa
 }
 
 /**
- * The app menu behind the host name (Rik, 2026-12-10): Solo, Help, Refresh, Log out, version.
+ * The app menu behind the host name (Rik, 2026-12-10): Solo, language, light/dark, Help, Refresh, Log out,
+ * version. Language and theme are remembered per host (see lib/host-prefs).
  * Large touch targets, bilingual, little text. Refresh keeps the cart/payment guard.
  */
-export function AppMenu(props: { readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void }) {
+export function AppMenu(props: { readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void; lang: Lang; onLang: (l: Lang) => void; theme: Theme; onTheme: (t: Theme) => void }) {
   const refresh = () => {
     if (props.busy === "payment") return window.alert("Niet tijdens het betalen | Not during a payment");
     if (props.busy === "cart" && !window.confirm("Winkelwagen gaat verloren. Toch vernieuwen? | Cart will be lost. Continue?")) return;
@@ -55,6 +58,26 @@ export function AppMenu(props: { readerName: string | null; deviceName: string |
           <b>{props.readerName ? `Solo: ${props.readerName}` : "Solo koppelen | Connect Solo"}</b>
           {props.deviceName && <span>{props.deviceName}</span>}
         </button>
+        <div className="menuset">
+          <span>Taal | Language</span>
+          <div className="lang" role="group" aria-label="Taal | Language">
+            {(["nl", "en"] as const).map((l) => (
+              <button key={l} className={props.lang === l ? "on" : ""} aria-pressed={props.lang === l} onClick={() => props.onLang(l)}>
+                {l.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="menuset">
+          <span>{props.lang === "en" ? "Theme" : "Weergave"}</span>
+          <div className="lang" role="group" aria-label="Weergave | Theme">
+            {(["dark", "light"] as const).map((t) => (
+              <button key={t} className={props.theme === t ? "on" : ""} aria-pressed={props.theme === t} onClick={() => props.onTheme(t)}>
+                {t === "dark" ? (props.lang === "en" ? "Dark" : "Donker") : props.lang === "en" ? "Light" : "Licht"}
+              </button>
+            ))}
+          </div>
+        </div>
         <button className="menuitem" onClick={props.onHelp}>
           <b>Help</b>
         </button>
