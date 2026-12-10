@@ -32,7 +32,7 @@ export function flagValue(name, fallback = undefined) {
 export const isExecute = () => hasFlag("--execute");
 
 export function loadEnv() {
-  const base = process.env.QUINBOOK_BASE_URL || "https://api3.quinbook.com";
+  const base = process.env.QUINBOOK_BASE_URL || "https://api.quinbook.com";
   const id = process.env.QUINBOOK_CLIENT_ID;
   const secret = process.env.QUINBOOK_CLIENT_SECRET;
   const missing = [];

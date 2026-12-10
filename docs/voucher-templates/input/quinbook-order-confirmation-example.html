@@ -1,0 +1,122 @@
+<!-- Sherlocked — Purchase confirmation (Quinbook template) -->
+<table role="presentation" align="center" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color:#000000;">
+  <tbody>
+    <tr>
+      <td align="center" valign="top" style="padding:24px 0px;">
+
+        <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="650" style="max-width:650px; background-color:#000000;">
+          <tbody>
+
+            <!-- Titel -->
+            <tr>
+              <td align="center" style="padding:16px 18px 8px 18px;">
+                <h1 style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:30px; line-height:38px; font-weight:bold; color:#d4a843;">
+                  Order confirmation
+                </h1>
+              </td>
+            </tr>
+
+            <!-- Intro -->
+            <tr>
+              <td align="left" style="padding:18px 18px 0 18px;">
+                <p style="margin:0 0 16px 0; font-family:Georgia, 'Times New Roman', serif; font-size:18px; line-height:27px; color:#ffffff;">
+                  Dear *|FIRSTNAME|* *|LASTNAME|*,
+                </p>
+                <p style="margin:0 0 16px 0; font-family:Georgia, 'Times New Roman', serif; font-size:18px; line-height:27px; color:#ffffff;">
+                  Thank you for your order! You will find all order details below.
+                </p>
+                <p style="margin:0 0 16px 0; font-family:Georgia, 'Times New Roman', serif; font-size:18px; line-height:27px; color:#ffffff;">
+                  If your order contains tickets, you will find them as a download link at the bottom of this email.
+                </p>
+              </td>
+            </tr>
+
+            <!-- Ordernummer -->
+            <tr>
+              <td align="left" style="padding:12px 18px 12px 18px;">
+                <h2 style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:22px; line-height:28px; font-weight:bold; color:#d4a843;">
+                  Order number *|ORDERID|*
+                </h2>
+              </td>
+            </tr>
+
+            <!-- Ordertabel + klantgegevens (door Quinbook ingespoten, eigen opmaak — daarom op een lichte kaart) -->
+            <tr>
+              <td align="center" style="padding:6px 18px 6px 18px;">
+                <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f5f1e8; border-radius:10px;">
+                  <tbody>
+                    <tr>
+                      <td valign="top" style="padding:20px; font-family:Georgia, 'Times New Roman', serif; font-size:15px; line-height:23px; color:#1a1a1a;">
+                        <div>*|ORDERTABLE|*</div>
+                        <div style="padding-top:16px;">*|CUSTOMER_INFO|*</div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Booking portal card -->
+            <tr>
+              <td align="center" style="padding:28px 18px 8px 18px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#000000; border:1px solid #8a6d33; border-radius:12px;">
+                  <tbody>
+                    <tr>
+                      <td align="center" style="padding:36px 32px 32px 32px;">
+
+                        <h2 style="margin:0 0 16px 0; font-family:Georgia, 'Times New Roman', serif; font-size:26px; line-height:32px; font-weight:bold; color:#d4a843;">Manage your booking online
+                        </h2>
+
+                        <p style="margin:0 0 28px 0; font-family:Georgia, 'Times New Roman', serif; font-size:17px; line-height:26px; color:#ffffff;">
+                          Reschedule or cancel your room, change the number of players*:
+                        </p>
+
+                        <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center">
+                          <tbody>
+                            <tr>
+                              <td align="center" style="background-color:#d4a843; border-radius:32px;">
+                                <a href="https://booking.sherlocked.nl/login?email=*|CUSTOMER.EMAIL_ADDRESS|*&amp;orderId=*|ORDERID|*" target="_blank" style="display:inline-block; padding:14px 36px; font-family:Georgia, 'Times New Roman', serif; font-size:19px; font-weight:bold; color:#1a1200; text-decoration:none; border-radius:32px;" rel="noopener noreferrer">
+                                  Manage my booking
+                                </a>
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+
+                        <p style="margin:28px 0 0 0; font-family:Georgia, 'Times New Roman', serif; font-size:15px; line-height:24px; color:#b3b3b3;">*Limitations, terms &amp; conditions apply. Booked multiple rooms, paid with a voucher, or want to switch rooms? Reply to send an email to our customer service.
+                        </p>
+
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Afsluiting -->
+            <tr>
+              <td align="left" style="padding:24px 18px 0 18px;">
+                <p style="margin:0 0 16px 0; font-family:Georgia, 'Times New Roman', serif; font-size:18px; line-height:27px; color:#ffffff;">
+                  Questions about your order? Simply reply to this email and we are happy to help.
+                </p>
+                <p style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:18px; line-height:27px; color:#ffffff;">
+                  Yours mysteriously,<br>
+                  *|VENDORNAME|*</p><p style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:18px; line-height:27px; color:#ffffff;"><br></p><p style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:18px; line-height:27px; color:#ffffff;"><br></p><p style="margin:0; font-family:Georgia, 'Times New Roman', serif; font-size:18px; line-height:27px; color:#ffffff;">
+                </p>
+              </td>
+            </tr>
+
+            <!-- Contactgegevens -->
+            <tr>
+              <td align="left" style="padding:24px 18px 24px 18px; border-top:1px solid #2e2e2e;">
+                <p style="margin: 16px 0px 0px; line-height: 22px;"><span style="color: rgb(179, 179, 179); font-family: Georgia, &quot;Times New Roman&quot;, serif; font-size: 14px;">Phone: </span><a href="tel:*|COMPANY.INFO_PHONE1|*" style="background-color: rgb(0, 0, 0); color: rgb(217, 165, 33); text-decoration: underline; font-family: Georgia, &quot;Times New Roman&quot;, serif; font-size: 14px;">*|COMPANY.INFO_PHONE1|*</a><span style="color: rgb(179, 179, 179); font-family: Georgia, &quot;Times New Roman&quot;, serif; font-size: 14px;">&nbsp; &nbsp;Email: </span><a href="mailto:*|COMPANY.INFO_EMAIL1|*" style="background-color: rgb(0, 0, 0); color: rgb(217, 165, 33); text-decoration: underline; font-family: Georgia, &quot;Times New Roman&quot;, serif; font-size: 14px;">*|COMPANY.INFO_EMAIL1|*</a><font color="#b3b3b3" face="Georgia, Times New Roman, serif"><span style="font-size: 14px;"></span></font></p><p style="margin: 16px 0px 0px; line-height: 22px;"><font color="#b3b3b3" face="Georgia, Times New Roman, serif"><span style="font-size: 14px;">For Internal Reference Only:<br></span></font><a href="https://quinbook.com/seller/bookings/order/*|ORDER.I_ORDER|*" style="background-color: rgb(0, 0, 0); font-color=" #b3b3b3";"="">https://quinbook.com/seller/bookings/order/*|ORDER.I_ORDER|*<br></a></p>
+              </td>
+            </tr>
+
+          </tbody>
+        </table>
+
+      </td>
+    </tr>
+  </tbody>
+</table>
