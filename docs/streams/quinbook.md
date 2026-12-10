@@ -12,3 +12,257 @@ Gate of the whole phase: step Q1. If Q1 cannot be made to work, stop, report to 
 | Q6 | Is Brain Fog in the same Quinbook company as the Beurs rooms, so one coupon works for both? | Check companies and products. |
 
 Output: fill the table here with result and evidence, list every test object you created and how you removed it, and end with a conclusion per option A to D from Quinbook's point of view.
+
+---
+
+## Status on 2026-12-06
+
+**No authenticated call has been made.** `QUINBOOK_CLIENT_ID` and `QUINBOOK_CLIENT_SECRET` were not in the environment (checked with a presence test, values never printed). Every row below is therefore desk research from Quinbook's own documentation, plus unauthenticated calls that create nothing. Rows that need the service account say **Not run: credentials missing**. The scripts for every question are ready (see "Scripts").
+
+Labels used below:
+- **Documented**: stated in the public swagger (`/swagger/Public/swagger.json`, 84 paths), the docs portal pages (`/v1/doc/endpoint/page:*`) or the per-endpoint permission metadata (`GET /v1/doc/structure`, `requiredPermissions`).
+- **Proven (unauthenticated)**: a live call to api3.quinbook.com without a token, status and x-request-id recorded.
+- **Proven (authenticated)**: none yet.
+
+Sources: public swagger (downloaded by the orchestrator), `https://api3.quinbook.com/docs` (SPA; content served from `GET /v1/doc/structure` and `GET /v1/doc/endpoint/page:{Introduction|Authentification|ErrorCodes|Changelog|graphql}/docs`). Context7 has no Quinbook library (searched "QuinBook API": no match), so it could not be used. The internal swagger (`/swagger/Internal/swagger.json`) needs Basic auth (401, `www-authenticate: Basic realm="Swagger Internal"`, x-request-id `96cc78d4a2524d4ebc5feee03e49b7ea`); not available to us.
+
+### Environment oddity (tell Rik, ask Quinbook)
+- `GET /v1/api/status` reports `configuration.environment: "DEV"`, `push_identifier: "WOIZZER-DEV"`, api_version `1.02.20261204.360`.
+- The public swagger's only server entry says: `https://api3.quinbook.com` — "Beta - test system, do not use for live integrations".
+- Yet the sibling repo's live orders, the portal at booking.sherlocked.nl and the August 2026 cross-sell proof all use api3 with real guest data. Per CLAUDE.md we treat api3 as **LIVE production**. Ask Quinbook which host is production and whether api3 really is a beta system.
+
+---
+
+## Live run 2026-12-06 (orchestrator, after Rik added the credentials)
+
+Credentials present as env vars. Read-only calls plus one permission probe that cannot create data (POST without a body). **No test objects were created.** Raw logs in `scripts/phase0/out/` (gitignored).
+
+| # | Question | What was tried | Result | Evidence | Conclusion |
+|---|----------|----------------|--------|----------|------------|
+| Q0 | Who are we? | `q0-auth-and-whoami.mjs` | Token works (expires in 1800 s, no refresh token). Identity: API-User "after-sales-beurs" (i_customer 7346047) in company 1905170 "Sherlocked International B.V.", the only company it can reach. Permission bitmask `perm` = 15584 in the first group, all other groups 0. | `POST /v1/auth/token` 200; `GET /v1/me?compact=true` 200, x-request-id `a4f7f6f56757424f8e10d7be91e3d3ca` | Client credentials work. Rights are minimal. |
+| Q0 | Which list endpoints may it read? | Read-only probes | `GET /v1/coupons/discount` 200. 403 on `GET /v1/coupons/cash` (LIST-CASHCOUPONS), `GET /v1/stock/en`, `GET /v2/order`, `GET /v1/sales/invoices`, `GET /v1/slots/calendar/{date}`, `GET /v1/event/{id}/coupons`. `GET /v1/event` 200. | x-request-ids: cash `faa34a3bfef24c88889a2f89bcc83ffe`, discount `ff2eea542be146e2bf43a9452df48495`, stock `1d57eeb501a84b9a8c1bdd8e7b036e63`, order `0248393ac62044729f67f2ac41344fe4`, invoices `b0bc8bb3eaa34649a2a9614f5859f814` | The API-User can do discount coupons and read events, nothing more. |
+| Q1b | What was the earlier 403? | `q1-create-cash-coupon.mjs --probe`: `POST /v1/coupons/cash` and `POST /v1/coupons/discount` without a body | **Proven: missing permission `ADD-CASHCOUPONS`.** Cash: 403 `{"code":"AUTH_INSUFFICIENT_PERMISSIONS","details":{"requiredPermissions":"ADD-CASHCOUPONS","missingPermissions":["ADD-CASHCOUPONS"]}}`, server Kestrel. Discount (control): 400 `ERR_1004 missing_body`, i.e. permission fine, nothing created. | cash x-request-id `7568664378f34115bf224e2b03ce459e`; discount `7c0df564e8284314823bdfd1b2e9f8a6`; list cash 403 `1c8f5d74c8a64176b2198de98c64b678` (missing `LIST-CASHCOUPONS`) | Not a wrong endpoint, coupon type or company. Fix: grant the API-User "Add Vouchers" (`ADD-CASHCOUPONS`) and "List Vouchers" (`LIST-CASHCOUPONS`). Q1 create waits for that. |
+| Q1a | Create `TEST-VOUCHER-150` | Not attempted in the first run | Blocked by the missing permission above. Rik granted it the same evening; see "Q1 live run" below. | | |
+| Q6 | Brain Fog in the same company? | `q6-companies-products.mjs` | **Proven: yes.** "Sherlock's Brain Fog" (iEvent 21097, own location) is in company 1905170 with The Vault (12770), The Architect (12943) and The Alchemist (14287), all at location "Beurs van Berlage". Other active events in the same company: Atlantis Protocol (18273), Time Crimes (21010), Parlay-1 (21022). | `GET /v1/event?onlyactive=true` 200, x-request-id `722d7bcc7b5d4600b4eea26959ca6b31` | One coupon can in principle cover the Beurs rooms and Brain Fog. Studio games (Time Crimes, Parlay-1) and Atlantis Protocol are in the same company, so the restriction to the Beurs rooms + Brain Fog must come from event attachment (Q1d), not from the company. |
+| Q6 | Tax group for the voucher | Same call | All current ticket pools of the Beurs rooms and Brain Fog use tax group **13136**. Studio games use 13174, Atlantis Protocol 14214. The public listing shows `taxRate` 0 and `price` 0 for every pool, so the rate behind 13136 is not visible. | same | 13136 is very likely the 9% group (rooms and Brain Fog are all 9%); confirm in the Quinbook backend. Use it as `--taxgroup` for Q1. |
+
+| Env | Is api3 really production despite "DEV" / "Beta - test system"? | Read the newest discount coupons (dates and counts only, no codes or customer data) | **Real, current data.** The company holds 6,873 discount coupons. The newest was created 2026-12-02 (four days before this check), others on 2026-12-01, 11-27, 11-24, 11-08, most tied to a customer. One coupon created 2026-10-23 was used 4 times for EUR 35.85 in total. Coupon ids are around 4.5 million, i.e. a shared multi-tenant database. Orders and the calendar could not be read (403), so the last booking date is not checked. | `GET /v1/coupons/discount?length=50&sortby=created_at&sortdir=desc` 200, x-request-id `56b2081fa7ac42058ead28aa298e8742` | api3 holds Sherlocked's live data, so it is production in practice; the "DEV" / "Beta" labels look like a configuration label, not a separate test system. Keep treating it as LIVE. Still worth one question to Quinbook. |
+
+### Q1 live run (2026-12-06, after Rik granted `ADD-CASHCOUPONS` and `LIST-CASHCOUPONS`)
+
+| # | Question | What was tried | Result | Evidence | Conclusion |
+|---|----------|----------------|--------|----------|------------|
+| Q1 | Permission now OK? | `q1 --probe` | `POST /v1/coupons/cash` without body: 400 `ERR_1004 missing_body` (was 403). `GET /v1/coupons/cash`: 200, 2,522 cash coupons in the company. | probe x-request-id `e36cc17d075b409997dba9142270c4d3`; list `61833e190c9f4d1280d0192726117b06` | Permission fixed. |
+| Q1 | Which tax group do real vouchers use? | Same list (5 newest, no codes printed) | All five use `iTaxGroup` 13136 with `soldTaxRate` 9. They carry a sale price: e.g. credit 202.75 sold for 199, credit 159 sold for 159. `availableCount` 100, `validEvents` empty (not restricted to rooms). | same | 13136 is the 9% group (proven). Real vouchers today come from sales (orders), not bare API coupons, and are not restricted to rooms either. |
+| Q1a | Create a EUR 150 value coupon by API | `q1 --execute --taxgroup 13136`: `discountAmount` 150, `availableCount` 1, `oncePerOrder` true, valid 30 days, no customer, no day/slot fields | **Proven: works.** HTTP 200, `iCoupon` 4571437, `type` cash, `iCustomer` null, `iValidCustomer` = the company (1905170), all slot fields null, `iTaxGroup` 13136, `soldPrice` null, `publicUrl` for a PDF, `fileStatus` pending. Read back by id (200), found by code (200), used count 0. | create x-request-id `a90160402da749e2993cbfb9e2bb8c3f`; by id `2a30617893bc4677a79bb3e8e5e4391c`; find `05d91cf75e1f4d388c70294225b7f00c` | **Gate passed**: a value voucher of a fixed amount, not tied to a customer, valid any day, can be created by API. A bare coupon has no sale price (`soldPrice` null), so Quinbook does not know it was sold at 85%. |
+| Q1d | Restrict to the Beurs rooms + Brain Fog | `POST /v1/event/{id}/coupons {iCoupon}` for 12770, 12943, 14287, 21097 | **Not possible via the API.** 403 `"Forbidden : Access to internal API is forbidden for api users"` on all four (and on GET). | x-request-ids `a0cb9c332fd24cc7bd5495283d23da30`, `f9f78905684a4c71b40ca47429799552`, `cbd6cae04a1746679a1ced027b4aa1f7`, `af2e6cfb993d4e4aa0a4a513c0d11f74` | The event-coupon route is internal. Options: Quinbook opens it (or adds `validEvents` to the create DTO), restriction set by hand in the backend, or accept an unrestricted voucher (as all current vouchers are). Rik's call. |
+| Q1d | Does the unrestricted coupon pass on other games? | Coupon tester `GET /v1/coupons/{id}/test?sku=` | Valid on The Vault weekdays (213768), The Alchemist weekdays (214746) **and Time Crimes (220810, Studio)**. | tester 200 x3 | As expected for an unrestricted coupon. Caveat: the tester's documented reason keys have no event check, so this does not prove how a restricted coupon would behave. |
+| Q3 | Mail on creation? | Observed after create | No mail field, no customer, nothing sent. A PDF is generated asynchronously (`fileStatus` pending, `publicUrl` set). | create response | Confirms desk research: a bare API coupon is not mailed by Quinbook. |
+| Cleanup | Remove the test coupon | `q1-cleanup --execute` | Disable 200, delete 200, then `GET /v1/coupons/4571437` 404 and find-by-code 404 `ERR_3009 "Coupon has been deleted"`. | disable `cf8dbe21d17b447883c7d3e4102712c8`; delete `28b29a38fed4442eb622a4df594642eb`; find `fc322b3e4ad0438dbf5c058b0c9ff88f` | Removed. |
+
+**Test objects created in Quinbook (all removed):** cash coupon `TEST-VOUCHER-150`, iCoupon 4571437, created 2026-12-06 21:55, disabled and deleted the same minute. Never used. Event attachment failed, so nothing to detach.
+
+### Campaigns, coupons and vouchers (2026-12-06, after Rik's backend screenshots)
+
+Quinbook's backend menu "Promotions" has three things: Campaigns, Coupon overview, Voucher overview.
+
+| Thing | What it is | API | Restriction to events |
+|---|---|---|---|
+| Voucher (Voucher overview) | Value voucher, `type: cash`. Holds credit, tracks use, sale price and VAT at sale. | `/v1/coupons/cash` (public). Create proven. | Not settable by API. 0 of the 100 newest real vouchers have a campaign or `validEvents`. |
+| Coupon (Coupon overview) | Discount coupon, `type: discount`, % or amount. | `/v1/coupons/discount` (public), list with `campaignid` filter. | Only through a campaign. |
+| Campaign | Container with rules: applies to events and products, weekdays, participants, payment methods, single use. Holds a pool of coupons ("Add coupons"). | `/v1/campaign*` exists (changelog 2026), but **403 "internal API is forbidden for api users"** for list, detail and coupons. | **Yes, and coupons inherit it**: a coupon of campaign 17157 ("10 % Aftersales | Alchemist codes") reads `validEvents: [The Alchemist]` and two SKUs. |
+
+Evidence: `GET /v1/coupons/discount?campaignid=17157` 200 (total 250, x-request-id `20b364e6c4394008bafe87ab5e7d322e`), detail of one coupon shows the inherited restriction; `GET /v1/campaign`, `/v1/campaign/17157`, `/v1/campaign/17157/coupons` 403 (x-request-ids `01afd6b566364cd6a271126b41065ed1`, `d24c87ade7b44c558ccde2883394e0aa`, `68c8df92681c4c0eb6a76d52b213f47b`).
+
+Possible route without Quinbook changes ("pool route", untested): Rik creates a campaign in the backend restricted to the Beurs rooms + Brain Fog with a pool of single-use coupons. Our page reads unused codes with `GET /v1/coupons/discount?campaignid=...`, sets the amount and a marker with `PUT /v1/coupons/{id}` (`discountAmount`, `description`), and mails the code. Open: whether a campaign allows a fixed EUR amount, whether the PUT is allowed and keeps the restriction, and the accounting effect: a discount coupon lowers the booking price (no remaining balance, no sale price in Quinbook), unlike a value voucher. Needs a `TEST-` campaign from Rik and the accountant's view.
+
+### Quinbook setting: vouchers and a different tax rate (2026-12-06, Rik's screenshot)
+
+Quinbook backend setting "Allow vouchers to be redeemed for experiences and items with a different tax rate" is **No** (the default). Quinbook's note: by default it blocks redeeming a voucher on experiences and items with a different tax rate than the voucher.
+
+Meaning, with our voucher in tax group 13136 (9%):
+- Anything at another rate cannot be paid with the voucher. Merch at 21% is blocked by this alone.
+- Anything at 9% outside the Beurs rooms and Brain Fog is **not** blocked by it: the Dream Journal (9%), and the Studio games (group 13174) and Atlantis Protocol (group 14214) if their rate is also 9%.
+- The rate behind a tax group is not visible through the API: `GET /v1/event/{id}` returns `taxRate: 0` for every ticket pool (x-request-ids `2936e3be700a4fba835f947b06d3e897` Vault, `39fd60892ded4f0b8cda803d6e3835e7` Time Crimes). Rik must look up the rate of groups 13174 and 14214 in the backend.
+- Update 2026-12-06 (Rik, backend): the Quinbook item "Mary's Dream Journal" has tax tariff "products" at 21%. That is wrong: it is a book and must be 9% (Rik's decision, see DECISIONS.md); SumUp already sells it at 9%. Once fixed, a 9% voucher can be spent on it, which Rik accepts. (Earlier notes here read "Mary's" as Parlay and then as merch; both were misheard and are withdrawn.) Still unknown: the rate of group 13174 (Time Crimes, Parlay-1) and group 14214 (Atlantis Protocol).
+- VAT: with this setting on No, a voucher can only be spent at its own rate, which is what a single-purpose voucher needs (VAT known at sale). Keep it on No.
+- The coupon tester (`/v1/coupons/{id}/test`) said "valid" on Time Crimes, but its documented checks include no tax-rate check, so it does not settle this. A cart price check (`GET /v2/order/cart/{id}/calculate`, `couponErrors`) would; it needs the order permissions.
+
+Permissions to grant the API-User "after-sales-beurs" for the rest of phase 0: `ADD-CASHCOUPONS`, `LIST-CASHCOUPONS` (Q1); `LIST-STOCK` (Q5); `ADD-BOOKINGS`, `EDIT-BOOKINGS`, `LIST-BOOKINGS` (Q2, Q4, only with Rik's OK).
+
+## Results
+
+| # | Question | What was tried | Result | Evidence | Conclusion |
+|---|----------|----------------|--------|----------|------------|
+| Q0 | Can we authenticate, as whom, in which company? | Token request with real credentials | **Not run: credentials missing.** Token endpoint itself works: dummy credentials `TEST-invalid-client` were rejected. | `POST /v1/auth/token` (JSON body, client_credentials) -> HTTP 400 `{"isSuccess":false,"statusCode":400,"data":null,"errors":["Invalid Credentials / Inactive user"]}`, x-request-id `3ddaa109c74e4ddcbb027bcb8141403d`. Note: not the OAuth `{error, error_description}` shape the ErrorCodes page documents. | Script `q0` will print token claims, `/v1/me` companies and permissions, and probe list endpoints once credentials exist. |
+| Q1a | Can a EUR 150 value coupon be created by API? | Desk research | **Documented: yes.** `POST /v1/coupons/cash` (added 2026-07-09 per changelog). Body `CreateCashCouponRequest`: `discountAmount` (value, > 0), `iTaxgroup` or `iTax`, `description`, `alias` (main code is auto-generated, alias is an optional second code), `validFrom` (default yesterday), `validUntil` (default +3 years), `availableCount` (default 100), `oncePerOrder` (default false), `taxFree`, `iCustomer`, `iValidCustomer`, `validSlotDays/Start/End`. Response `CouponDto` (`iCoupon`, `code`, `availableAmount`, `validEvents`, `validStockKeepingUnits`, ...). No mail/send flag. **Live creation: Not run: credentials missing.** | swagger `POST /v1/coupons/cash`; `GET /v1/doc/structure` -> `requiredPermissions: ADD-CASHCOUPONS` (only that one). Unauthenticated `GET /v1/coupons/cash` -> 401, x-request-id `0ea1765965a44c7c877f6fc5a8351d59` (route exists). | Feasible on paper. Must set `iTaxgroup`: `GET /v1/coupons/find/{code}` documents error `409 COUPON_MISSING_TAXGROUP` for a cash coupon without tax group, so a coupon without one cannot be redeemed. The 9% tax group id is read from the rooms' ticket pools (`q6`). |
+| Q1b | What was the earlier 403? | Desk research on permissions per endpoint | **Most likely: the API-User lacks `ADD-CASHCOUPONS`.** Discount coupons (`POST /v1/coupons/discount`, `POST /v1/coupons`) accept `ADD-CASHCOUPONS` **OR** `MANAGE-CAMPAIGNS`; cash coupons (`POST /v1/coupons/cash`) accept **only** `ADD-CASHCOUPONS`. An API-User with only `MANAGE-CAMPAIGNS` produces exactly what we saw: discount coupons work (proven Aug 2026), cash coupons are refused. The ErrorCodes page: "403 Forbidden: token valid but the caller lacks the required permission. Check the permissions of the API-User." **Not proven: credentials missing.** | `GET /v1/doc/structure` (x-request-id `3a06034fc3f54d44beff6b27ceea5939`): `POST /v1/Coupons/cash` -> `ADD-CASHCOUPONS`; `POST /v1/Coupons/discount` and `POST /v1/Coupons` -> `ADD-CASHCOUPONS OR MANAGE-CAMPAIGNS`. ErrorCodes page. | Ranked causes and the request that separates them: see "The 403" below. Likely fix: Quinbook admin (or support@quinbook.com) gives the API-User "Add Vouchers" (`ADD-CASHCOUPONS`) and "List Vouchers" (`LIST-CASHCOUPONS`). |
+| Q1c | Not tied to one customer, valid any day? | Desk research | **Documented: yes.** Leave `iCustomer` and `iValidCustomer` empty ("company-wide when omitted"); leave `validSlotDays/Start/End` empty ("null = no restriction"). | swagger `CreateCashCouponRequest` field descriptions. | OK on paper. These fields cannot be changed after creation (`PUT /v1/coupons/{id}` docs), so get them right at create time. |
+| Q1d | Usable only on the Beurs rooms and Brain Fog? | Desk research + unauthenticated route probes | **Partly documented, not proven.** The coupon model has `validEvents` and `validStockKeepingUnits` ("empty = all allowed"), but the cash-coupon create and update DTOs have **no** field for them. The changelog (2026-07-07) lists `GET/POST /v1/event/{iEvent}/coupons` and `DELETE /v1/event/{iEvent}/coupons/{iCoupon}` ("attach a coupon" to an event); these are **not** in the public swagger, body shape unknown. Live probe shows the route exists. | Unauthenticated: `GET /v1/event/1/coupons` -> 401 (x-request-id `dc523c670d73402f823bcf983206c504`), control `GET /v1/event/1/zzzz` -> 404 (`b9b10f862a76422bb1904dec0ca70967`), `GET /v1/event/1/coupons/2` -> 405 (`9cb861b4dd3c43d9905ade885115a849`, i.e. a DELETE route exists there). | Restriction to rooms is likely possible by attaching the coupon to each room event after creation (`q1 --attach-events`, experimental body `{iCoupon}`). Whether that also blocks merch/games is only answered by Q2. Ask Quinbook for the body of `POST /v1/event/{iEvent}/coupons`. |
+| Q2 | Behaviour when redeemed; partly used; other rooms/merch | Desk research; script prepared | **Not run: needs Rik's OK** (a cart with a slot can hold a real slot; checkout creates a live booking). Documented: `availableAmount` = "remaining redeemable amount for value-coupons" (`-1` = not tracked, derive `discountAmount - usedAmount`); `availableCount` decreases per use (`-1` = unlimited); `oncePerOrder` blocks stacking the same coupon in one order. Coupon tester `GET /v1/coupons/{id}/test?sku=&slotstart=` is read-only, but its documented reason keys (`invalid_stocktype`, `invalid_thru`, slot keys, ...) contain no event/SKU-restriction key. Cart price preview without order: `GET /v2/order/cart/{id}/calculate` (`totalDiscount`, `couponErrors` per item). | swagger `CouponDto`, `GET /v1/coupons/{id}/test`, `CartCalculateItemDto.couponErrors`. | Quinbook tracks a remaining balance, so "EUR 200 on a EUR 159 booking" will either leave EUR 41 (if `availableCount` > 1) or forfeit it (count 1). That is a choice for Rik, not a Quinbook limit. Room/merch restriction still unproven. |
+| Q3 | Does Quinbook mail an API-created code? | Desk research; script prepared | **Documented: no mail on creation** (no send/mail field on `POST /v1/coupons/cash`, nothing in docs). Other routes, all **Not run** (need Rik's OK and an internal address): (R1) sell the voucher as an order and let the order confirmation carry it, resend with `POST /v2/order/{iOrder}/resend-confirmation`; a stock item with `generateDocument=true` creates the voucher PDF on purchase. (R2) `POST /v1/coupons/export` with `exportType:"cashcoupon"` and `exportRecipient` other than `me`: "each coupon is mailed individually to its assigned contact"; dangerous with a loose filter (could mail real customers). (R3) `POST /v1/coupons/{id}/file` queues the voucher PDF; `CouponDto.publicUrl` is a signed PDF link we could mail ourselves. | swagger `POST /v1/coupons/cash`, `POST /v1/coupons/export` (`ExportCouponsRequest.exportRecipient`), `POST /v1/coupons/{id}/file`, `StockItemDto.generateDocument`, `POST /v2/order/{iorder}/resend-confirmation`. | A bare API coupon is not mailed by Quinbook. Quinbook mail is realistic only via R1 (order route, Q4) or R2 (export, coupon tied to the guest as contact). R3 needs our own mail (Resend). |
+| Q4 | Sell the voucher as an order: credit 150, price 127.50, 9% VAT, SumUp payment | Desk research; script prepared | **Not run: needs Rik's OK** (live order + invoice). Documented building blocks all exist: stock items of `type: DIGITAL`, `digitalType: COUPON` ("vouchers bought via this item"), with **separate** `digitalValue` (credit) and `price` (paid), `taxrate`/`iTaxgroup` per item, `VARIABLE` type with `digitalMin/Max/Steps/FreeInput` for a free amount. Sold vouchers carry `soldPrice`, `soldPriceNet`, `soldTaxRate` ("value 160, sold for 140 -> 140"); manually created vouchers have these null. Order shows `issuedCoupons`. Payment: `POST /v2/order/{iOrder}/payments` with offline handler `pos_*` (e.g. `pos_card`) and `reference` (SumUp transaction code). Cart flow: `POST /v2/order/cart/items` -> `GET .../calculate` -> `POST .../checkout` (`silent`, `paymentHandler`, `internalInfo`, `Idempotency-Key` header). | swagger `StockItemDto`, `StockItemDigitalType` enum `[COUPON, ESPOTO, TABGAME, GAME, GENERIC, VARIABLE]`, SKU source enum includes `Coupons`, `CouponDto.soldPrice*`, `OrderV2ResponseDto.issuedCoupons`, `RecordPaymentRequestDto`, `CheckoutRequestDto`. | The order route is the one that matches "credit and price are two numbers" and "VAT at sale on the amount paid": Quinbook records what was paid. Open: whether a voucher item exists today (`q5` lists DIGITAL items), whether the free amount at 85% works, and how Quinbook books VAT at redemption (`usedSoldPriceNet` is documented as "the value that counts as revenue at redemption", so the accountant must check the reports). |
+| Q5 | Items: stock, variants, locations; readable/writable by API? | Desk research + unauthenticated route probes | **Documented:** read via `GET /v1/stock/{language}` (`items` + `categories`). Stock: `totalStock`, `minStock`, `hasStock`. Variants: article groups (`iStockItemGroup`, `groupName`, `groupLabel`), each variant its own item with own price and stock. **Locations: no field.** **Write: no stock-write endpoint in the public swagger.** Changelog mentions more stock routes not in the public swagger: `GET /v1/stock/items/{id}`, `GET /v1/stock/movements`, `GET /v1/stock/skus`, categories create/sort, CSV export. **Live read: Not run: credentials missing.** | swagger `GET /v1/stock/{language}`, `StockItemDto`. Unauthenticated `GET /v1/stock/skus` -> 401 (`614661684a604f589cf531da43136a1c`), control `/v1/stock/skus/zzzz/zzzz` -> 404 (`bb38f80aff344ac8a8c8d82180e5b777`). | Stock and variants are readable; stock goes down through orders (`itemsCount`, movements), but there is no documented API to set stock or create items, and no locations. Item maintenance stays in the Quinbook backend. |
+| Q6 | Brain Fog in the same company as the Beurs rooms? | Desk research; script prepared | **Not run: credentials missing.** Documented: coupons are company-scoped ("coupons from other companies are masked as COUPON_NOT_FOUND"). Tokens carry one active company (`company_id`); `GET /v1/me?compact=true` returns the active company plus a switchable list; `switch_company` grant (with refresh_token + company_id) switches. Events: `GET /v1/event` (filters `ieventlocation`, `onlyactive`), each with `locationName` and ticket pools (`iSku`, `taxRate`, `iTaxGroup`). | swagger `GET /v1/coupons/find/{code}`, `POST /v1/auth/token` (switch_company), `GET /v1/me` (`compact`), `GET /v1/event/{ievent}`. Unauthenticated `GET /v1/event` -> 401. | If Brain Fog sits in another company, one coupon cannot cover both. `q6` lists all events of the active company and the companies the API-User can switch to. |
+
+### The 403 on creating a cash coupon
+
+What Quinbook's docs say:
+- `POST /v1/coupons/cash` requires `ADD-CASHCOUPONS` ("Add Vouchers"). `POST /v1/coupons/discount` and `POST /v1/coupons` accept `ADD-CASHCOUPONS` or `MANAGE-CAMPAIGNS` ("Manage Campaigns and Coupons"). Listing cash coupons needs `LIST-CASHCOUPONS`.
+- ErrorCodes page: 403 = valid token, missing permission. The per-endpoint error tables for coupons say 401 `UNAUTHORIZED` for a missing permission instead, so the docs disagree on 401 vs 403. The probe below settles it.
+- `POST /v1/coupons/cash` only exists since 2026-07-09. `POST /v1/coupons` (legacy) creates a coupon "with discount amount or percentage" and cannot create a cash voucher.
+
+| Possible cause | How likely | Request that tells it apart (script) |
+|---|---|---|
+| API-User has `MANAGE-CAMPAIGNS` but not `ADD-CASHCOUPONS` | High: the only cause that fits "discount works, cash 403" exactly | `GET /v1/me` permissions (q0); `GET /v1/coupons/cash?length=1` (needs `LIST-CASHCOUPONS`, q0); `POST /v1/coupons/cash` **without a body** (q1 `--probe`): authorization runs before model binding, so 403/401 = no permission, 400 = permission fine. Creates nothing. |
+| The connector acted as an employee (OAuth `authorization_code`) whose role lacks the permission, not as the API-User | Medium, unknown how the connector authenticated | JWT claims and `/v1/me` identity (q0): API-User vs named employee. |
+| Wrong endpoint or wrong coupon type | Low for a 403: a missing route gives 404/405, the legacy `POST /v1/coupons` makes discount coupons | Path in the connector's log. If the attempt predates 2026-07-09, the cash endpoint did not exist yet. |
+| Wrong company (token for another company) | Low: would create the coupon in the wrong company, not 403 | `company_id` in the token vs Sherlocked's `iCompany` in `/v1/me` (q0). |
+| A module/feature not enabled for the company | Unknown: nothing about modules is documented | Only if `/v1/me` shows `ADD-CASHCOUPONS` and the probe still gets 403: send the x-request-id to support@quinbook.com. |
+| 403 came from a proxy, not Quinbook | Possible in agent sandboxes | A Quinbook response has `server: Kestrel` and an `x-request-id`; a proxy refusal has neither. q1 logs both. |
+
+### Test objects created
+
+Desk research run: none. Live run 2026-12-06: one cash coupon `TEST-VOUCHER-150` (iCoupon 4571437), removed; see "Q1 live run". No cart, order, contact or mail was created. The desk research run made only unauthenticated GETs and one token request with dummy credentials (`TEST-invalid-client`), which was rejected.
+
+### Blocked, and exactly what is needed from Rik
+
+1. **Credentials**: put `QUINBOOK_CLIENT_ID` and `QUINBOOK_CLIENT_SECRET` of the existing service account in the environment's secrets (not in chat, not in a file in the repo).
+2. **Permissions of the API-User** (Quinbook backend, or ask support@quinbook.com): "Add Vouchers" (`ADD-CASHCOUPONS`) and "List Vouchers" (`LIST-CASHCOUPONS`) for Q1; "List Activities" (`LIST-EVENTS`) and "List Items" (`LIST-STOCK`) for Q5/Q6; "Add Orders" / "Edit Orders" (`ADD-BOOKINGS`, `EDIT-BOOKINGS`) for Q2/Q4. Run q0 first: it shows what is already there.
+3. **Q2 (OK needed)**: yes to a test booking; which room and a far-future quiet slot it may use; one room or game the voucher must NOT work on; one merch item. Plus: single-use voucher (rest forfeited) or keep the remaining balance (`availableCount`)?
+4. **Q3 (OK needed)**: an internal Sherlocked email address, and an internal test contact in Quinbook. Never a guest.
+5. **Q4 (OK needed)**: yes to one live order plus invoice (afterwards cancelled, which leaves a credit note), paired with the SumUp stream's EUR 1 test payment. And: does a voucher item (digital, type coupon, value 150, price 127.50, 9%) exist in Quinbook, or may one be created as `TEST-VOUCHER-ITEM` in the backend? The public API has no endpoint to create items.
+6. **Ask Quinbook**: is api3 production (status says DEV, swagger says beta)? Body of `POST /v1/event/{iEvent}/coupons`? Does a voucher bought via a coupon item get mailed to the buyer? Can one voucher work across two companies (if Brain Fog is separate)?
+
+### Conclusion per option, from Quinbook's point of view
+
+All of this is documented, not proven, until credentials arrive.
+
+- **A. Stay in the SumUp POS.** Quinbook cannot see a SumUp POS sale, so somebody still has to create the code in Quinbook by hand (today's pain) or a bridge has to listen to SumUp and call Quinbook, which is option D. Quinbook adds nothing to A by itself.
+- **B. Quinbook as the till.** Quinbook has the pieces on paper: voucher items with separate value and price, VAT per item, POS visibility (`visibleOffline`), offline `pos_*` payments, voucher PDF on purchase, order confirmation mail. Orders record a creator (`iCreatedBy`, `createdBy`, `seller` on the v1 `OrderDto`; absent from the v2 order DTOs), so if each host logs in as their own Quinbook employee the order may show who sold it; to be confirmed in the walkthrough. Unknown: how many taps the backend needs (discovery step 4, a walkthrough, not an API question) and whether the voucher item exists.
+- **C. Own host app on the SumUp Cloud API.** Needs either Q1 (bare cash coupon, plus our own mail and our own sales/VAT record) or Q4 (order with a voucher item: sale, VAT, payment and probably mail stay in Quinbook). Every endpoint exists in the docs; blocked on credentials and the `ADD-CASHCOUPONS` / booking permissions. Host attribution has to come from our own log or the order's `internalInfo`: with client_credentials every API order is created by the API-User (an OAuth App acting per employee would carry the host, but needs every host to log in).
+- **D. SumUp payment plus one small page that issues the voucher.** Same Quinbook calls as C with less UI. The thinnest version is `POST /v1/coupons/cash` with `iTaxgroup` (and event attachment). The order route (Q4) is better for bookkeeping, because a bare coupon is a "manual" voucher in Quinbook: no sale price, no VAT at sale, valued at face value in the voucher inventory.
+
+Quinbook-side gate: Q1 (create, after the permission is granted) and Q6 (same company). If both hold, C and D are open; B depends on the walkthrough.
+
+### Scripts (`scripts/phase0/`, throwaway, plain Node >= 20, no dependencies)
+
+Run from the repo root: `node --env-file=.env scripts/phase0/<script>.mjs`. In a cloud session add `NODE_USE_ENV_PROXY=1` (Node's fetch ignores `HTTPS_PROXY` otherwise). Logs with status and x-request-id go to `scripts/phase0/out/` (gitignored). Tokens are masked, never printed; writes need `--execute`.
+
+| Script | Writes? | Status |
+|--------|---------|--------|
+| `q0-auth-and-whoami.mjs` | no | ready, safe |
+| `q6-companies-products.mjs` | no | ready, safe |
+| `q5-read-items-stock.mjs` | no | ready, safe |
+| `q1-create-cash-coupon.mjs` | default read-only; `--probe` posts without a body (cannot create); `--execute --taxgroup <id>` creates one `TEST-VOUCHER-150` (EUR 150, count 1, expires in 30 days) and reads it back | ready, safe with TEST naming |
+| `q1-cleanup.mjs` | `--execute`: detach events, disable, soft-delete; refuses coupons not named `TEST-` | ready |
+| `q2-redeem-on-booking.mjs` | carts, optional booking | **NOT TO RUN without Rik's OK** (`--riks-ok --execute`) |
+| `q3-mail-route.mjs` | PDF, export mail, resend | **NOT TO RUN without Rik's OK** |
+| `q4-sell-voucher-order.mjs` | live order, invoice, payment | **NOT TO RUN without Rik's OK** |
+
+Run order once credentials exist: q0, q6 (gives the 9% `iTaxGroup` and room event ids), q5, q1, q1 `--probe`, q1 `--execute --taxgroup <id> --attach-events <rooms> --test-skus <room sku>,<merch sku>`, q1-cleanup `--execute`. Then stop and report; Q2 to Q4 wait for Rik.
+
+## Q5 live run: items, merch and stock (orchestrator, 2026-12-06)
+
+Read-only. `GET /v1/stock/en` (x-request-ids `914fcdfc07144f298bb63242c74ef60a`, `5db25280a9de43da9edc868af8e3f496`): HTTP 200, 117 items (none deleted), 7 categories. Script `scripts/phase0/q5-read-items-stock.mjs`, output `scripts/phase0/out/q5-stock.json` (gitignored).
+
+| Question | Result | Evidence | Conclusion |
+|---|---|---|---|
+| What is in Quinbook | 101 coupon items (vouchers and gift cards, incl. many "15%" room/player-count items at 85% of their value), 2 free-amount gift cards (`VARIABLE`), 14 generic items (fees, packages, Studio extras), 12 merch items | item list | Voucher items with separate value and price already exist; the 85% pattern is in use today |
+| Merch structure | Flat: one item per colour/print (5 sweaters, 2 T-shirts, tote bag, 3 boxed games, Dream Journal). **No sizes anywhere.** Article-group fields (`iStockItemGroup`, `groupName`, `groupLabel`, `groupSort`) exist but are empty on all 117 items | `iStockItemGroup: null` on every item | Variants are supported by the data model but not used. Sizes are not tracked at all today |
+| Merch stock | Sweater Black 60, Green 7, Red/Black 7, Blue -1, Red/Gold 0; T-shirt Black 31, White 15; tote 50; Emerald Flame 30, Medusa Report 32, Vandermist Dossier 27. `hasStock: true`, `minStock: 1` | `totalStock` | Plausible numbers, one store-wide count per item, no locations |
+| Stock on vouchers | Negative numbers (e.g. Alchemist presale 2nd batch -468) | `totalStock` | Quinbook decrements stock on every sale even when no stock is kept; negative = units sold. Ignore stock for vouchers |
+| Merch tax group | All merch items use tax group **14214**, as does the Atlantis Protocol event. `taxrate` is 0 on every item (the rate is not exposed) | `iTaxgroup` | 14214 is most likely the "products" 21% group Rik saw on the Dream Journal. If so, the setting "vouchers not on a different tax rate" already blocks merch with a 9% voucher, and Atlantis Protocol is at 21% (to confirm) |
+| Dream Journal | Two items: 40290 (tax group 14214, in the shop categories, POS and web) and 40278 (tax group 13136, same name and price) | items 40278, 40290 | Fix item 40290 to 9% or retire it and keep 40278; Rik to choose in the backend |
+| Images | Every merch item has small/medium/full image URLs | `imageMediumUrl` | A web app can show product photos straight from Quinbook |
+| Create or change items by API | Not possible: the public spec has only `GET /v1/stock/{language}`. Category management and single-item routes from the changelog answer 403 for the API user (`/v1/stock/skus`, `/v1/stock/movements`, `/v1/stock/items/{id}`) | swagger, probes | Items, sizes and stock are maintained in the Quinbook backend; the app only reads them |
+
+Consequence for option C: the app reads the item list from Quinbook and shows whatever is there, so a new item or size added in the backend appears in the app without a code change. For sizes, either use Quinbook article groups (one main product with S/M/L/XL sub-items, each its own stock), or a naming convention (`Sweater Black - Gold Embroidery | M`) that the app groups on. Article groups are cleaner if the backend lets staff create them; to be checked in the backend.
+
+Update 2026-12-06: the API-User has all "Items & Games" permissions (List, Add, Edit, Delete, Add movements; Rik's screenshot). Re-probed: `/v1/stock/skus`, `/v1/stock/movements`, `/v1/stock/items/{id}` and `/v1/stock/items/{id}/movements` still answer 403 with `"Access to internal API is forbidden for api users"` (x-request-ids `1762a31c9ccf463d9ca9af813fe95f66`, `2282069d19634f629800e5b4e9cd6e4a`, `e4e25da71aee435b8121a8c9e84b0f01`, `9fcf78ab80724bc8ba8100a6ecf408c7`). So the permission is not what blocks; the routes are internal (same wall as the voucher event restriction). The public spec has no route to create or edit items or post stock movements, so "Add" currently only matters for staff in the backend. `GET /v1/stock/export` works (200, `b0fa3f7343cf425dbdc0bf14b52259dd`). Ask Quinbook to open item create/edit and stock movements to API users.
+
+Update 2026-12-06 (Rik, backend screenshot of "Sweater Black - Gold Embroidery - Front", SKU 178227): tax group **14214 is named "Products"** (Rik saw "Products" at 21% earlier). The item edit screen has no article-group/variant field: fields are type (fixed after creation), name, tax group, gross price, min/max order quantity, default customer, track stock, minimum stock ("minimum stock required for sale when inventory tracking is on"), requires shipping, visible online/offline. Still to check: whether "Add item" offers a group type. If not, sizes go in as one item per size with a naming convention the app groups on.
+
+## Quinbook help text on items, stock and vouchers (pasted by Rik, 2026-12-06)
+
+Documented (Quinbook help), not tested. What it settles for option C:
+
+| Topic | Help text says | Meaning for us |
+|---|---|---|
+| Variants | Item fields: name, gross price, tax group, availability. No variants or article groups mentioned | Sizes: one item per size with a naming convention the app groups on (`Name \| M`) |
+| Categories | Items > Categories; sorting carries to the TicketShop; TicketShop settings choose which categories a shop shows ("a shop just for Vouchers and another for Merchandise") | A separate "Beurs" shop is a settings change, no build. Also the app's filter: show only items in that category |
+| Stock | With stock management on, stock is updated with every sale. Fill stock via "Stock movements" (backend). Below minimum: email. Stock 0: item disappears from the TicketShop | Selling through a Quinbook order keeps stock right without our own count. Restocking stays a backend task (no API) |
+| Voucher VAT | Voucher with a tax group: VAT at sale; at redemption the voucher is deducted from the net total and VAT is only calculated on the remainder. Tax-free voucher: no VAT at sale, VAT at redemption. Vouchers are always taxed; campaign coupons never (discount only) | Matches the single-purpose treatment we need (VAT at sale, not again at redemption): use a voucher item with tax group 13136. Campaign coupons are not suited for a sold value voucher. Accountant to confirm |
+| Sell a voucher in the backend | New booking, add the voucher item, customer info, "On-site payment", then "Pay now" with a payment method. With prepayment the PDF is delivered automatically once paid | This is the flow Q4 must reproduce by API (cart, checkout, `POST /v2/order/{id}/payments`). To test: is the PDF also mailed after an on-site payment |
+| Manual voucher | Promotions > Voucher overview; no revenue in Quinbook | Only for goodwill/raffles, not for sales at the Beurs |
+| CSV import | Settings > Other > Coupon import, type Voucher or Campaign coupons, with tax group | Not needed now; a fallback for bulk vouchers |
+
+## Orders read (orchestrator, 2026-12-06, read-only, `LIST-BOOKINGS`)
+
+| Question | Result | Evidence |
+|---|---|---|
+| VAT on Beurs rooms and Brain Fog orders | 9% on every line | `GET /v2/order?ievent=12770` / `21097` and `GET /v2/order/{id}`, x-request-ids `7960a840983b4f4c94a460c4bb3f4db9`, `f81534b9ec7b402fb83a4e90c8c8f23b` |
+| VAT on Atlantis Protocol | 21% (orders Nov 2025) | `GET /v2/order?ievent=18273`, `d726eb3c128941f6ae61a49a935f4953` |
+| Studio (group 13174) and merch in Quinbook orders | None found: no Time Crimes, Parlay-1, Studio extras or merch lines in the latest 6,000 orders (2025-11-17 to 2026-12-06). The `isku` filter returns 0 even for the sweater with 7 historic orders | list scan, `dbd38f491e8b4018b909125dfb4c6f83` |
+
+Conclusion: merch is sold through SumUp today, not through Quinbook orders, so a merch sale as a Quinbook order is new and must be proven in the POC (stock decrement included). The rate of group 13174 stays unknown; parked at Rik's request.
+
+Update 2026-12-06: at Rik's request tried to set up the POC in Quinbook by API. `POST /v1/stock/categories` with `{"name":"TEST-Beurs app"}` answered 403 "Access to internal API is forbidden for api users" (x-request-id `dba710ee25d54177833cdf83fb2dc902`); nothing was created. The public spec has no route to create items or change TicketShop settings. These three POC steps (category, TEST-VOUCHER item, second shop) must be done in the backend.
+
+Update 2026-12-06 (Rik, backend screenshots): the voucher item "€100 Voucher" (SKU 74813) is Type Digital, Digital type Voucher, with separate "Voucher value" and "Gross price" fields, "Validity (months)" (60), an "Expires at the end of the year" switch, optional "Valid from" / "Redeemable for dates from", and tax group **"In Person Players"** (the 9% group the vouchers use, 13136). So an item "credit 150, price 127.50" is a backend setting, no workaround. The separate "Create voucher" dialog (Promotions > Voucher overview) issues a manual voucher without a sale (no revenue); not what the app should use. A test contact "Newground TEST (Rik Heijmen)" exists.
+
+## Q4 live run: voucher sold as a Quinbook order (orchestrator, 2026-12-06, Rik's OK)
+
+Item `TEST-VOUCHER` (Rik created it in the backend): SKU 238525, stock item 51271, DIGITAL / COUPON, value 1.00, price 0.85, tax group 13136 ("In Person Players"), offline only, validity 36 months. Customer: Rik's test contact 6736797 ("Newground TEST"). No real money moved: the card payment was recorded with reference `TEST-PHASE0-NO-SUMUP`.
+
+| Step | Call | Result | Evidence |
+|---|---|---|---|
+| Add to cart | `POST /v2/order/cart/items {iSku:238525, quantity:1}` | 200, cart 24145 | `1a870d88f7864b06a9385aa41d40ff8f` |
+| Calculate | `GET /v2/order/cart/24145/calculate` | total 0.85, taxRate 9, tax 0.07 | `00fd0e7d129d45a0b9f7b4173a9b84e6` |
+| Checkout | `POST /v2/order/cart/24145/checkout {customer:{iCustomer}, paymentHandler:"onsite", internalInfo, silent:false}` | 200, order 11889196 (number 01905170.00027522) | `296e80d59e8b49e5898c7cbafcd791f4` |
+| Record payment | `POST /v2/order/11889196/payments {amount:0.85, paymentHandler:"pos_card", reference}` | 200, payment 16274197 SUCCESS, order completed | `1445575c3df74f348dd2948a89d9573e` |
+| Read order | `GET /v2/order/11889196` | statuses CREATED > BUNDLED > PAYPENDING > PAYCOMPLETED > COMPLETED; net 0.78, tax 0.07 | `57cd4454c74a42d997c2e00b76c07d08`, `68f0dea4fd8d4ef7b93d4b0810a2caea` |
+| Voucher issued | `issuedCoupons` on the order (appears a few seconds after payment) | iCoupon 4571449, value 1.00, valid 3 years, linked to order item and customer | same |
+| Sale price and VAT on the voucher | `GET /v1/coupons/cash` | `discountAmount` 1.00, `soldPrice` 0.85, `soldPriceNet` 0.78, `soldTaxRate` 9, tax group 13136 | `c60c11c3fc3242c8a379d956e8f2fd77` |
+
+Conclusion: **proven.** The order route sells a voucher with credit and price as two numbers, VAT 9% on the amount paid, the voucher issued automatically and tied to order and customer, and the card payment recorded with an external reference (where the SumUp transaction code goes). This is the core of option C on the Quinbook side.
+
+Still open: whether the confirmation mail with the voucher reached the test contact (Rik checks); whether a `pos_sumup`-style handler exists (we used `pos_card`); cleanup (cancel order 11889196 with refund, check the voucher is disabled; leaves a credit note).
+
+Update 2026-12-06 (Rik): the confirmation mail arrived at the test contact. **Mail route proven** for a voucher sold by API with `silent:false`: generic booking confirmation ("Thanks for your booking!", order number 11889196) listing Voucher TEST-VOUCHER, quantity 1, price 0.85, code; plus a voucher PDF with code, dates (sold, valid until), item name and QR code. Problem: **the value (EUR 1.00) appears nowhere**, only the price paid. For an 85% voucher the guest would see "Price 127.50" and not the 150 credit. Fix candidates (backend, not checked): enable the "Discount" variable in the item's Coupon template (Default template: background image plus positioned variables, as on the "€100 Voucher" item), and adjust the confirmation mail text under Settings > Templates.
+
+Q4 cleanup (2026-12-06, Rik's OK):
+- `POST /v2/order/11889196/payments/16274197/refund` 200 (`7d619fb1d53f40b58300ec578fd5622f`): Quinbook does not change the order in place but creates a successor order **11889202** (old one marked CHANGED/cancelled) holding the payment +0.85 and the refund -0.85, net paid 0. Lesson for the app: after a refund, follow the successor order.
+- `POST /v2/order/11889196/cancel` then answers 409 `V2_ORDER_CHANGED` with `successorOrder` (`005a68a9b71d49b1b87f73d18dbaefa9`).
+- `POST /v2/order/11889202/cancel {reason}` 200, refundMethod none (`a32862feafa7494486b78b60c3e809e8`); statuses end in CHANGED > CANCELD.
+- Voucher 4571449: gone from the cash list; coupon tester answers `invalid_deleted` (`b4a41d733cf74db3a04989f521fb5558`). Cancelling the order removes the voucher.
+- Left in place on purpose: item `TEST-VOUCHER` (SKU 238525, backend, offline only) for later tests; delete in the backend when phase 0 ends. Bookkeeping keeps orders 11889196/11889202 with invoice and credit note.
+
+Update 2026-12-06: merch sale as a Quinbook order with automatic stock decrement is not tested separately. Rik confirms from practice that Quinbook lowers stock on every sale (also in the help text; the sweater item shows 7 sold). The API route is the same as the proven voucher order (Q4), so a separate TEST-MERCH run is skipped.
+
+## Quinbook's answer on voucher restriction (Leon, Quinbook team, received 2026-12-07)
+
+- Restricting a voucher to specific activities is **not possible**, neither by API nor in the backoffice. `POST /v1/coupons/cash` has no field for it and restrictions cannot be added afterwards.
+- `POST /v1/event/{id}/coupons` is internal (403 expected) and meant for discount codes, not vouchers.
+- No activity-level setting refuses vouchers.
+- Rik's request to add `validEvents` to `POST /v1/coupons/cash` is passed to their team; no date.
+
+What still limits a voucher today: the setting "vouchers not on a different tax rate" (No) keeps 9% vouchers off everything at 21% (merch, Atlantis Protocol). Remaining gap: anything else at 9%. Known: the Studio games (Time Crimes, Parlay-1, tax group 13174, rate unknown), room extras in group 13136 (admin fee, extra player, celebration package; arguably fine), other voucher items in 13136, and Mary's Dream Journal once fixed to 9% (Rik accepts).
+
+Fallback route if the gap is not acceptable: sell a plain item (not a voucher) for the price at 9%, then create a fixed-amount discount code in a dedicated campaign restricted to the Beurs rooms and Brain Fog (`POST /v1/coupons/discount?campaignid=`; coupons inherit the campaign's events, proven). Costs: Rik creates the campaign in the backend (campaign create is internal); the code is not in Quinbook's voucher inventory; Quinbook does not mail it automatically (own mail or the coupon PDF route); accountant must confirm the VAT (VAT at sale on the item, later VAT on the discounted booking).
+
+## Quinbook's answer on the SumUp payment option (Leon, Quinbook team, received 2026-12-07)
+
+- The SumUp tile under Add payment **only records** a payment (method SumUp, amount, reference typed by staff). Nothing is sent to a reader and the SumUp transaction number is not taken over automatically.
+- The card terminal tile is "Other POS". Both are bookkeeping labels; the account has SumUp and Other POS switched on.
+- API: `POST /v2/order/{id}/payments` with `paymentHandler: "sumup"` and the SumUp transaction code in `reference`. Partial amounts work; refunds via the refund endpoint. A refund moves the booking to a new order id, returned in the refund response (matches our Q4 cleanup).
+- Accepted handlers on that endpoint: `cash`, `transfer`, `sumup`, `izettle`, `payleven` and `pos_*`. `onsite` is **not** accepted (`V2_PAYMENT_HANDLER_NOT_ALLOWED`). Our `pos_card` works but has no label or filter in the backoffice; use `sumup` so app payments show up with the ones staff record.
+
+Consequence for option C: Quinbook does not start the payment on the Solo, so the Cloud API part stays ours (as planned). After a successful Solo payment the app books the order and records the payment with `paymentHandler: "sumup"` and the SumUp transaction code as `reference`.
+
+## manualAdjustment on a voucher cart line (2026-12-08, cart only)
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Can the app set the price of a voucher line (85%)? | `POST /v2/order/cart/items {iSku:238525, quantity:1, manualAdjustment:X, manualAdjustmentNotice:"TEST-85pct"}` then `GET calculate`, carts deleted afterwards. X = -0.15 and X = 0.85 | X=-0.15: line total -0.15 (negative). X=0.85: line total 0.85, VAT 9% = 0.07 on 0.85 | x-request-ids 3c03b47e26a64d829b2c6519c3d669a8, 53d6137b6d1543ce8fd6cb2a51385fb9; out/manual-adjustment-cart-test.jsonl | `manualAdjustment` is the new absolute line price, not a delta. VAT follows the adjusted price. The voucher value still comes from the item (`digitalValue`). |
+| Is there a free-amount voucher item to test the value side? | Scanned all 102 items in `/v1/stock/en` for `digitalFreeInput`/`digitalMin` | None set on any item | tool output | Variable value not testable yet: needs a TEST free-input voucher item created by Rik in the backend. |

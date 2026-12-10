@@ -7,8 +7,8 @@ Read first: docs/PLAN.md (the plan), docs/DECISIONS.md, docs/streams/*.md.
 ## Who you work for
 Rik Heijmen: pragmatic entrepreneur, not a coder. Talk to Rik in Dutch, short and direct, no emoji. Code, commits, repo docs and comments are in English.
 
-## Current phase: phase 0, Discover
-No UI. The aim is evidence to choose between options A (stay in the SumUp POS), B (Quinbook as the till), C (own host app on the SumUp Cloud API) and D (SumUp for payment plus one small page that issues the voucher). Do not build screens, a database or a deployment in this phase, except throwaway proof scripts.
+## Current phase: phase 1, Build (from 2026-12-08)
+Option C is chosen (see docs/DECISIONS.md): a touch-first host PWA (Next.js on Vercel), Quinbook as shop and source of truth, a SumUp Solo via the Cloud API, card only. Phase 0 evidence is in docs/streams/*.md; the clickable flow prototype is docs/prototype/host-app.html. Streams now running: quinbook (research), sumup (payment hardening), app (PWA skeleton), os (After Sales in Sherlocked OS), tablets (iPad mini rollout, branch `stream/tablets`), voucher (Quinbook voucher PDF and mail templates, branch `stream/voucher`). Build on preview deployments only; no production deploy, no real guest data in the UI and no live payments other than EUR 1 tests without Rik's OK.
 
 ## Rules
 - One orchestrator session plans, tracks and merges. Streams work in their own branch (`stream/quinbook`, `stream/sumup`) and write their results in `docs/streams/<name>.md`. Orchestrator merges; streams never push to main.
@@ -21,8 +21,8 @@ No UI. The aim is evidence to choose between options A (stay in the SumUp POS), 
 - Keep docs/DECISIONS.md current: only decisions Rik took, with date.
 
 ## Facts you need
-- Vouchers: value voucher, credit deducted from the booking, remainder not refunded, no day restrictions, never stackable, valid only for the Beurs rooms and Brain Fog (not games or merch).
-- Amounts: credit 150, 200, 230, 250, or a free amount of at least 100. The guest pays 85% of the credit (127.50, 170.00, 195.50, 212.50). Credit and price are two separate numbers.
+- Vouchers: value voucher, credit deducted from the booking, remainder not refunded, no day restrictions, never stackable, valid only for the Beurs rooms and Sherlock's Brain Fog (not games or merch).
+- Amounts (Rik, 2026-12-08): six fixed voucher items, credit 100, 125, 150, 200, 225, 250; the guest pays 85% (85.00, 106.25, 127.50, 170.00, 191.25, 212.50). No free amount (Quinbook requires a fixed value and price per item). Credit and price are two separate numbers. SumUp declines card payments under EUR 1.00.
 - VAT: all these products are 9%. The voucher is single-purpose: VAT is due at sale, on the amount paid. Redeeming it on a booking must not count VAT again in reports. Accountant still has to confirm.
 - Host commission: EUR 10 gross per voucher sold, none on merch or games. Needs every sale tied to a host.
 - Merch: fixed prices, no discount.
