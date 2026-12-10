@@ -532,6 +532,23 @@ Cause not found from here. Next step: read the error on the iPad itself. Added `
 
 For Rik, after the orchestrator has deployed this: open `https://aftersalesshop.sherlocked.nl/?debug=1` in Safari on the iPad, wait 15 seconds, take a screenshot (top button + volume up) and send it.
 
+### Vercel login on the hostname (2026-12-10, found by Rik on the iPad)
+
+| Question | Tried | Result | Conclusion |
+|----------|-------|--------|------------|
+| What does the iPad show on `aftersalesshop.sherlocked.nl/?debug=1`? | Rik typed the address in Safari | After a moment: vercel.com "Welcome" and the login | Vercel Authentication covers this hostname. The earlier blank screen was most likely this redirect |
+| Is the hostname on the project? | Vercel connector `list_project_domains` | `aftersalesshop.sherlocked.nl`, verified, custom environment `env_7Oc...` (tablets) | Attached correctly; the block is the protection setting, not DNS |
+| Why did the earlier check pass? | - | The orchestrator saw 401 from our gate on `/api/config`; that request probably went through an authenticated Vercel tool. Not confirmed | Check protected hostnames with a plain, logged-out browser or curl |
+| Does `all_except_custom_domains` exempt this hostname? | Vercel docs | "Standard Protection: Protects all deployments except production domains." A custom-environment (preview) domain is not a production domain | No. This was the unconfirmed point in section 1; it is now answered by the device |
+| What makes a preview domain public? | Vercel docs | "Deployment Protection Exceptions are available on all plans ... you can specify preview domains that should be exempt from deployment protection." | Add the hostname as an exception |
+
+Fix (a Vercel setting; Rik or the orchestrator with Rik's OK; not done by this stream):
+1. Vercel > project `sherlocked-aftersales` > Settings > Deployment Protection > Deployment Protection Exceptions > Add Domain.
+2. Enter `aftersalesshop.sherlocked.nl`, Continue.
+3. Enter the domain again and type `unprotect my domain`, Confirm.
+
+Effect: only this hostname becomes reachable without a Vercel login; all `*.vercel.app` preview addresses stay protected. From then on our own device gate is the only lock on this hostname, so the tablets environment must keep the gate on (`DEVICE_CODES` and `DEVICE_GATE_SECRET` set, no `DEVICE_GATE=off`). Check afterwards, logged out: `/api/config` must answer 401 `device_not_enrolled`.
+
 ### Tablet names and DEVICE_CODES
 
 Names (Rik, via the orchestrator): "Aftersales Shop | Vault Architect" (first), "Aftersales Shop | Alchemist" (second), "Aftersales Shop | Brain Fog" (third, later). The runbook now uses them.
