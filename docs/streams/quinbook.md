@@ -596,3 +596,7 @@ Writes that would settle the open points (only with Rik's OK): (a) PATCH `intern
 | Cancel order 11904022 (refundMethod onsite, ref TEST-NO-REAL-MONEY) | 200 success; post-check status 8, totalPayed 0; coupon now 404 | req 4f7a0e6a8a2148388616b00e538e01c1, 8c117e6142d14550b5a055182aa1b63b, 7feb3117350d4b89977b50a97e9c52a2 |
 
 Test data still open: item TEST-VOUCHER sku 238525 only (stays unless Rik says otherwise). Cancelled orders 11896426, 11903446, 11904022 stay visible in Quinbook as cancelled. Carts expire by themselves.
+
+### Internal note test, attempt 1 (2026-12-10, Rik's direct OK "Test de notitie")
+
+`PATCH /v2/order/11904022/flags` (cancelled TEST order) with `internalInfo` and with `silent` only: every call **409 V2_ORDER_CANCELLED** (req 191d57de83154dc09679bc9062240741, 8fae7c43221c480e9f9fc24a4fc1d5f3, ef80cfc74965455b96187a389d8a0f62, 64baab45bf9b4192882a1625baaf5254). Note unchanged. Finding: **notes cannot be written on a cancelled order** (fine for Pickup: only active orders matter). There is no active TEST order now, so the replace-vs-append test needs a new silent TEST-VOUCHER sale (EUR 1 fake payment, no mail), cancelled afterwards.
