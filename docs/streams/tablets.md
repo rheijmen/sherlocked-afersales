@@ -123,18 +123,28 @@ Size: small, about half a day for the app stream including tests.
 
 ## 3. Setup runbook per iPad mini (Dutch, for Rik)
 
+Namen van de iPads (Rik, 2026-12-09, via de orchestrator). Dezelfde naam komt in de iPad-instellingen en in `DEVICE_CODES`:
+
+| iPad | Naam | Wanneer |
+|------|------|---------|
+| 1 | Aftersales Shop \| Vault Architect | Nu |
+| 2 | Aftersales Shop \| Alchemist | Daarna |
+| 3 | Aftersales Shop \| Brain Fog | Later |
+
+Eerst controleren: Instellingen > Algemeen > Info > Softwareversie. Staat daar iets lager dan 16.4 en biedt Software-update niets hogers aan, stop dan: de app werkt niet op die iPad (zie sectie 8).
+
 Dit is de handleiding per iPad. Reken op ongeveer 15 minuten per iPad. Doe iPad 1 helemaal af voordat je aan iPad 2 begint.
 
-Nodig: de iPad, de Solo die erbij hoort, twee stickers met dezelfde naam ("Beurs 1" of "Beurs 2"), het webadres van de app, en straks de koppelcode van deze iPad.
+Nodig: de iPad, de Solo die erbij hoort, twee stickers met de naam van deze set (bijvoorbeeld "Vault Architect"; zie de namen hieronder), het webadres van de app, en straks de koppelcode van deze iPad.
 
 A. iPad klaarzetten
-1. Update de iPad: Instellingen > Algemeen > Software-update. Minimaal iPadOS 17.2, liever 18.4 of nieuwer.
-2. Geef de iPad een naam: Instellingen > Algemeen > Info > Naam. Noem hem "Beurs iPad 1" (of 2).
+1. Update de iPad: Instellingen > Algemeen > Software-update. Minimaal iPadOS 16.4 (anders start de app niet), liever 18.4 of nieuwer.
+2. Geef de iPad een naam: Instellingen > Algemeen > Info > Naam. Gebruik de naam van deze iPad uit de lijst hieronder, bijvoorbeeld "Aftersales Shop | Vault Architect".
 3. Verbind met de wifi van de Beurs: Instellingen > Wi-Fi. Gebruik hetzelfde netwerk als de Solo. Geen gastnetwerk met inlogpagina.
 4. Zet Automatisch slot op 15 minuten of Nooit: Instellingen > Scherm en helderheid > Automatisch slot. De iPad hangt aan de lader, dus Nooit mag.
 5. Zet Energiebesparingsmodus uit (Instellingen > Batterij). Die zet het automatisch slot anders vast op 2 minuten.
 6. Laat de iPad altijd aan de lader.
-7. Plak de sticker "Beurs 1" op de iPad.
+7. Plak de sticker met de korte naam (bijvoorbeeld "Vault Architect") op de iPad.
 
 B. App op het beginscherm zetten
 8. Open Safari en ga naar `https://aftersalesshop.sherlocked.nl`.
@@ -222,8 +232,8 @@ What the Solo needs to stay usable in API mode:
 Paired now (read-only `GET /v0.1/merchants/{code}/readers`, HTTP 200, 2026-12-09): one reader, "TEST-beurs-solo", status paired, model solo, id ends ADGF. The second Solo is not paired yet (sumup stream).
 
 How a host sees which Solo belongs to which iPad:
-- Same name in three places: the sticker on the iPad, the sticker on the Solo, and the reader's name in SumUp, which is what the app shows ("Solo: Beurs 1").
-- The current name "TEST-beurs-solo" is a test name. Rename the readers to "Beurs 1" and "Beurs 2" before go-live. Whether a reader can be renamed by API without re-pairing: for the sumup stream to confirm; not checked here.
+- Same name in three places: the sticker on the iPad, the sticker on the Solo, and the reader's name in SumUp, which is what the app shows ("Solo: Vault Architect").
+- The current name "TEST-beurs-solo" is a test name. Rename the readers to the short tablet names ("Vault Architect", "Alchemist", "Brain Fog") before go-live. Whether a reader can be renamed by API without re-pairing: for the sumup stream to confirm; not checked here.
 - The rail shows the chosen Solo on every screen, in red "Geen pinapparaat" when none is chosen.
 
 What happens in the app:
@@ -284,11 +294,11 @@ Blokkeert mijlpaal 1:
 1. Beantwoord: het webadres is `aftersalesshop.sherlocked.nl` (jouw keuze, 2026-12-09).
 2. Wie beheert de DNS van sherlocked.nl en kan daar een record aanmaken? Zonder dat record werkt het adres niet. Welk record precies: zie "Attaching the hostname" in sectie 1. Dit hoeft pas als de toegangscontrole aan staat.
 3. Akkoord dat mijlpaal 1 op een preview draait met gesimuleerd betalen, en dat productie pas later komt met jouw expliciete OK?
-4. Welk model iPad mini en welke iPadOS-versie hebben de twee iPads? Minimaal 17.2, liever 18.4 of nieuwer.
+4. BLOKKEERT: de eerste iPad mini meldt software 10.1 (14B72). De app heeft minimaal iPadOS 16.4 nodig, en dat haalt alleen een iPad mini 5 of nieuwer. Beantwoord: het is een A1550, een iPad mini 4. Die komt tot iPadOS 15.8. Er ligt een proefversie van de app klaar die daarop zou kunnen werken; dat kan alleen op de iPad zelf worden getest (checklist in sectie 8). Advies blijft: voor de definitieve set een iPad mini 5 of nieuwer.
 5. Kun je de acht controles uit sectie 3 op iPad mini 1 doen zodra het adres werkt? Die kan ik van hieruit niet bevestigen.
 
 Nodig voor de inrichting aan de balie:
-6. Namen voor de twee sets: "Beurs 1" en "Beurs 2"? Sticker, iPad-naam en Solo-naam moeten gelijk zijn.
+6. Beantwoord: de iPads heten "Aftersales Shop | Vault Architect", "Aftersales Shop | Alchemist" en later "Aftersales Shop | Brain Fog". Nieuw: er zijn twee Solo's en straks drie iPads. Krijgt de derde iPad een eigen Solo (aanrader), of deelt hij er een? Zie sectie 8.
 7. Wie kent de code van Begeleide toegang, en wie bewaart de code van het Solo-menuslot?
 
 Kan later:
@@ -297,9 +307,9 @@ Kan later:
 10. Zit het Vercel-team op Hobby of Pro? Alleen ter info; het advies heeft Pro niet nodig.
 
 In Vercel zet jij zelf (geheim, nooit in de repo of in een chat):
-- `DEVICE_CODES`: per iPad een naam en een code, in de vorm `Beurs 1:<code>,Beurs 2:<code>`. Elke code minimaal 16 tekens, willekeurig. Gebruik alleen hoofdletters en cijfers, geen komma of dubbele punt (het toetsenbord van de iPad typt hoofdletters en de code moet exact kloppen).
+- `DEVICE_CODES`: per iPad een naam en een code, in de vorm `Aftersales Shop | Vault Architect:<code>,Aftersales Shop | Alchemist:<code>`. Elke code minimaal 16 tekens, willekeurig. Gebruik alleen hoofdletters en cijfers, geen komma of dubbele punt (het toetsenbord van de iPad typt hoofdletters en de code moet exact kloppen).
 - `DEVICE_GATE_SECRET`: minimaal 32 willekeurige tekens. Hoef je nooit te typen of te onthouden.
-- De naam vóór de dubbele punt ("Beurs 1") is de naam die op de verkoop komt te staan; houd hem gelijk aan de sticker.
+- De naam vóór de dubbele punt ("Aftersales Shop | Vault Architect") is de naam die op de verkoop komt te staan; houd hem gelijk aan de sticker.
 - Een iPad kwijt of weg: verander de code van die iPad in `DEVICE_CODES`; hij is dan direct afgesloten.
 
 Besloten door de orchestrator (2026-12-09): de toegangscontrole per iPad is gebouwd door de app-stream (e59c69f) en door deze stream getest (sectie 7). Het webadres gaat niet naar live data voordat die controle aan staat.
@@ -337,6 +347,117 @@ Defects and weak points (for the app stream; none fixed here):
 Not tested, and why: a sale with the reader taken from the cookie (`ORDERS_ENABLED` must stay off); the gate on the real hostname behind Vercel (not deployed); the cookie inside the Home Screen app (needs the iPad).
 
 Verdict: the gate itself holds against everything tried. G1 must be fixed or consciously handled before SumUp variables go onto any deployment that is reachable without SSO; G2 before Rik makes the codes; G7 is best closed with `DEVICE_READERS`.
+
+## 8. Old iPad mini (software 10.1) and tablet names, 2026-12-09
+
+Reported by Rik through the orchestrator: the first iPad mini shows software "10.1 (14B72)", that is iOS 10.1. The model number (Axxxx on the back) is not known yet.
+
+### Which iPad mini can run the app
+
+The app is Next.js 16.5.1 with React 19. Next.js 16 supports "Chrome 111+, Edge 111+, Firefox 111+, Safari 16.4+" (Next.js docs, supported browsers and the version 16 upgrade guide). Safari on an iPad comes with the system, so Safari 16.4 means iPadOS 16.4.
+
+| Model | Model numbers (from memory, check against the back of the iPad) | Highest software | Source | Can run the app |
+|-------|------|------|--------|-----------------|
+| iPad mini 1 | A1432, A1454, A1455 | iOS 9.3.x. Cannot run iOS 10, so the reported iPad is not a mini 1 | Not verified in this session | No |
+| iPad mini 2 | A1489, A1490, A1491 | iOS 12.5.7 (January 2023) | support.apple.com/103015 lists mini 2 and mini 3 for 12.5.7 (search excerpt); whether a later 12.5.x exists was not confirmed | No |
+| iPad mini 3 | A1599, A1600 | iOS 12.5.7 | Same | No |
+| iPad mini 4 | A1538, A1550 | iPadOS 15.8.x (sources differ on the last digit: 15.8.4 or 15.8.6) | everymac.com maximum-iPadOS list, Apple Community document (secondary) | Not as built. Possibly with option B below |
+| iPad mini 5 (2019) | A2133, A2124, A2126, A2125 | iPadOS 26.x | "iPad mini (5th generation and later)" in the iPadOS 17 and iPadOS 26 lists (9to5mac, macrumors; Apple's user guide has the section, text not readable from here). One source says the mini 5 gets nothing after 26 | Yes |
+| iPad mini 6 (2021) | A2567, A2568, A2569 | Current | Same | Yes |
+| iPad mini (A17 Pro, 2024) | A2993, A2995, A2996 | Current | Same | Yes |
+
+An iPad on 10.1 is a mini 2, 3 or 4 that was never updated. First step for Rik: Settings > General > Software Update, and read the model number. The update itself may need several steps and a lot of free space; DEVICE.
+
+### What breaks on older Safari (checked in the build)
+
+| Check | Tried | Result | Conclusion |
+|-------|-------|--------|------------|
+| JS syntax in the built client files | Searched `.next/static/chunks` of the normal build | One class static block (`static{...}`, Safari 16.4+), inside Next.js's own router code, not ours. 122 optional chains and 96 nullish operators (Safari 13.4+) | On Safari below 16.4 that file does not parse: the page stays blank. This is the hard stop today |
+| Same, with a lower target | Temporary build with `"browserslist": ["safari 15", "ios_saf 15"]` in package.json, then reverted (nothing committed) | Static blocks: 0. No lookbehind regex. Build succeeds | The syntax stop goes away with one line of configuration |
+| JS functions our code and the framework call | Searched the chunks | `crypto.randomUUID`, `Object.hasOwn`, `.at()` (all Safari 15.4+), `Promise.allSettled`, `replaceAll`, `matchAll`, `BigInt`, `globalThis`, `queueMicrotask`, WebAssembly (QR scan only) | Present on iPadOS 15.8. Missing on iOS 12 |
+| CSS in `globals.css` | Counted features | Flex/grid `gap` 39 times (flex gap: Safari 14.1+), `aspect-ratio` (15+), `clamp()` 8 times (13.4+), `inset` (14.1+), `env()` safe areas (11.2+), CSS variables, grid. No `:has()`, no `dvh`, no nesting, no container queries | Fine on 15.8. On iOS 12 the layout falls apart (no flex gap) and cannot be polyfilled; it would need a CSS rewrite |
+| Service worker | Docs | Safari 11.1+ (iOS 11.3). On iOS 10 there is none; the app registers it only when present | Not the blocker |
+| Device cookie | Code | HttpOnly, Secure, SameSite=Strict (SameSite from iOS 12; older Safari ignores the attribute) | Not the blocker |
+| iOS 10.1 as it is now | Known platform facts, not tested | No `fetch`, no async functions, no CSS grid (all arrived in 10.3), no service worker | Nothing works. The iPad must be updated or replaced whatever we choose |
+| React 19 on Safari 15 | Not found: React states no minimum browser version | Unknown | DEVICE or a rented Safari 15 (BrowserStack) |
+
+This session has no Safari 15 engine: Playwright ships only current WebKit. Everything about option B below is "builds and reads right", not "runs".
+
+### Would a kiosk browser app help?
+
+No. On iPadOS every browser and every in-app web view must use the system's WebKit (App Review Guideline 2.5.6: "Apps that browse the web must use the appropriate WebKit framework and WebKit JavaScript"). Other engines are allowed only in the EU and only from iPadOS 18 (developer.apple.com/support/alternative-browser-engines), which these old iPads cannot run; no such browser was found to exist in practice either. A kiosk app on a mini 2, 3 or 4 has the same old engine as Safari. A kiosk app is still worth a look later for locking the iPad to the app, on iPads that can run it; that is a different question.
+
+### Options
+
+| Option | What | Reaches | Effort | Risk |
+|--------|------|---------|--------|------|
+| A. Newer iPads | iPad mini 5 or newer (mini 6 or A17 Pro preferred: longer support). Refurbished is fine | Everything in this document as written | No development. Purchase by Rik; 15 minutes setup each | None technical. Costs money |
+| B. Lower the build target to Safari 15 | One `browserslist` line in package.json, plus a test on a real mini 4 | iPad mini 4 on iPadOS 15.8 only. Not mini 2 or 3 | About half a day to change and test, if it just works. Unknown if React 19 or Next.js 16 use something else at run time | Outside what Next.js supports: any framework update can break it without warning, and we cannot test it here. No Wake Lock in the installed app (needs 18.4); Home Screen web app behaviour on 15 is older (cookies are not copied from Safari, which does not matter since enrolment happens inside the app). iPadOS 15 no longer gets regular security updates |
+| C. Make it work on iOS 12 (mini 2 or 3) | Lower target, polyfills, rewrite the CSS without flex gap, replace framework parts | iPad mini 2 and 3 | Days to weeks, open-ended | High. Effectively a second app on an engine from 2018. Not recommended |
+| D. Use other tablets Sherlocked already has | Any tablet with a current browser: an Android tablet with Chrome 111+, or a newer iPad | Same as A | Setup differs per device (the runbook is for iPad); the app itself is not iPad-specific | The viewport check was done for the mini size only |
+
+Recommendation: A. Use iPad mini 5 or newer for all three tablets. If the first iPad turns out to be a mini 4 and Rik wants to try it before buying, B is a cheap experiment for that one device, clearly marked as unsupported, and never for the go-live set. If it is a mini 2 or 3, it cannot be used.
+
+### Model confirmed: A1550, and the Safari 15 experiment (2026-12-09)
+
+| Question | Tried | Result | Source | Conclusion |
+|----------|-------|--------|--------|------------|
+| Which model is A1550? | Search of Apple's "Identify your iPad model" | iPad mini 4 Wi-Fi + Cellular (A1538 is Wi-Fi only) | support.apple.com/HT201471 (archived copy, excerpt), everymac, iFixit | Confirmed |
+| Highest software | Search of Apple's security notes | iPadOS 15.8.8; the note lists "iPad mini (4th generation)". 15.8.7 fixed WebKit flaws. So it still gets occasional security fixes, but no iPadOS 16 | support.apple.com/127114, /126632 (excerpts) | Safari level stays at 15.6. Below Next.js 16's minimum (16.4) |
+
+Experiment, local branch `stream/tablets-safari15`, cut from stream/app at 6805047, one commit (5d8ac45): a `browserslist` key in package.json with `chrome 111, edge 111, firefox 111, safari 15, ios_saf 15`. No other change was needed. The branch is not pushed: this session may only push to `stream/tablets`; pushing a new branch needs Rik's OK. The whole change is the five-line `browserslist` key, so anyone can recreate it.
+
+| Check on that build | Result |
+|---------------------|--------|
+| Build, tests, types | Build OK with the proxy; 116/116 tests; `tsc` clean |
+| Syntax above Safari 15 in `.next/static/chunks` | Class static blocks: 0 (was 1). Lookbehind regex: 0. A full parser check was not possible (no parser installed); checked by search |
+| Functions newer than Safari 15.6 | `startViewTransition`, the Navigation API and `OffscreenCanvas` occur, each behind a feature check (`void 0===window.navigation`, `try ... instanceof OffscreenCanvas`, React's own check). `URL.canParse` occurs once; its guard could not be read. Everything else found is 15.4 or older (`randomUUID`, `Object.hasOwn`, `.at()`, `??=`, error cause, `inert`) |
+| CSS | `gap` 39, `clamp()` 8, `inset` 12, `env()` 7, `aspect-ratio` 1, `:is()` 1, `:focus-visible` 2: all in Safari 15. Nothing newer |
+| Service worker `public/sw.js` | Plain async/await, Cache API, `skipWaiting`, `clients.claim`: all fine on 15. It is not compiled, so the target does not touch it |
+| Device cookie | HttpOnly, Secure, SameSite=Strict, Max-Age 400 days: supported. Whether Safari 15 keeps a 400-day cookie in a Home Screen app: DEVICE |
+| Walkthrough in Chromium, 1133x744 and 744x1133, 23 steps each | No errors, same result as the normal build. This shows the lower target broke nothing in a modern browser. It says nothing about Safari 15 |
+| WebKit in Playwright | Not installed in this session (Chromium only), and it would be current WebKit anyway, not Safari 15 |
+
+Only the real iPad mini 4 can confirm:
+1. The page renders at all after the update to 15.8.x (React 19 and Next.js 16 at run time on Safari 15.6).
+2. Login, product tiles and the pay screen look right (fonts, tile grid, rail).
+3. The enrol screen accepts the code and the iPad stays enrolled after closing the app and after a restart.
+4. Add to Home Screen opens full screen; the reader choice survives a relaunch.
+5. The app picks up a new version after swiping it away.
+6. The top of the app is not under the status bar.
+7. Speed: the mini 4 has an A8 chip from 2014; check that tapping feels acceptable.
+8. Guided Access with the web app.
+Not available on this iPad whatever we do: Wake Lock (so the screen stays on only through Auto-Lock or Guided Access), and any iPadOS feature newer than 15.
+
+Checklist voor Rik (iPad mini 4, A1550):
+1. Zet de iPad aan de lader en op wifi.
+2. Instellingen > Algemeen > Software-update. Installeer wat er wordt aangeboden en herhaal dit tot er niets meer komt. Vanaf 10.1 kan dat in twee of drie stappen gaan en ruim een uur duren.
+3. Controleer: Instellingen > Algemeen > Info > Softwareversie. Daar moet 15.8 of hoger staan (15.8.8 is de nieuwste die ik heb gevonden).
+4. Open Safari en ga naar het testadres dat je van de orchestrator krijgt.
+5. Kijk: zie je het Sherlocked-logo en het koppelscherm of het inlogscherm? Dan werkt de basis. Blijft het scherm leeg of zwart: stop, maak een foto en stuur die door. Dan werkt deze iPad niet.
+6. Typ de koppelcode als erom wordt gevraagd en tik op "Koppelen".
+7. Log in als "Test Account" (letter A).
+8. Tik op Vouchers, kies een voucher, loop de uitleg door, tik op Payment, kies een gast en tik op "Afrekenen". Kijk of alles netjes in beeld staat en of tikken vlot genoeg gaat.
+9. Tik op "Simuleer: betaald". Je moet een vouchercode zien.
+10. Werkt dit allemaal: ga verder met de handleiding in sectie 3 vanaf stap 8 (app op het beginscherm).
+11. Laat weten: de softwareversie, of het scherm goed vulde, en of het snel genoeg voelde.
+
+### Tablet names and DEVICE_CODES
+
+Names (Rik, via the orchestrator): "Aftersales Shop | Vault Architect" (first), "Aftersales Shop | Alchemist" (second), "Aftersales Shop | Brain Fog" (third, later). The runbook now uses them.
+
+| Check | Tried | Result | Conclusion |
+|-------|-------|--------|------------|
+| `parseDeviceCodes` with spaces and " \| " in names | Temporary unit test (not committed): three names, extra spaces around `:` and `,` | Names parsed exactly; sign and verify of the cookie work for "Aftersales Shop \| Alchemist"; the name is accepted as an HTTP header value | Works. The name may not contain `:` or `,` |
+| Non-ASCII in a name | Same test, a name with a typographic apostrophe | Setting it as a header throws | Keep names plain ASCII. "Brain Fog" is fine; do not use "Sherlock’s" with a curly apostrophe. A device with such a name would get a server error on every API call instead of a clear message: worth a start-up check (app stream) |
+| The name in the Quinbook order note | Code read, `quinbook/orders.ts:77` | Written as ` device=<name>` between other `key=value` pairs separated by spaces | With spaces and "\|" in the name the note is still readable by a person, but not safely machine-readable. If anything parses that note, quote the value or put it last (app stream) |
+| The Alchemist tablet | Code read | "Alchemist" is the other location in the app (`APP_LOCATION`, Specials category). A tablet chooses its location once with `?location=alchemist` in the address | Add that to its setup when the second iPad is done; confirm with Rik that this tablet stands at The Alchemist |
+
+Three tablets, two Solos (report only):
+- Technically a Solo can serve more than one tablet: each sale names its reader, and a Solo takes one payment at a time (a second request within 60 seconds gets READER_BUSY and waits in our queue).
+- Practically each desk needs the Solo within reach of the guest. Sharing works only if two tablets stand at the same desk; then the second host waits while the first guest pays, and both must watch whose amount is on the screen.
+- The gate's "in use" warning and a fixed `DEVICE_READERS` binding assume one Solo per tablet. `DEVICE_READERS` does accept the same reader for two tablets, without a warning.
+- Sherlocked owns two Solos (DECISIONS, 2026-12-06). For a third desk: a third Solo, paired by the sumup stream. If The Alchemist is a different building, its Solo needs that building's Wi-Fi.
 
 ## Created or changed
 

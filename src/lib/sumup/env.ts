@@ -12,6 +12,7 @@
 
 import { SumUpClient } from "./client";
 import { PaymentService, type PaymentServiceConfig } from "./payment-service";
+import { sumUpApiKey } from "@/lib/sumup/api-key";
 import type { PaymentStore } from "./store";
 
 export function createSumUpFromEnv(
@@ -24,7 +25,7 @@ export function createSumUpFromEnv(
     if (!v) throw new Error(`missing env ${k}`);
     return v;
   };
-  const client = new SumUpClient({ merchantCode: need("SUMUP_MERCHANT_CODE"), apiKey: env.SUMUP_API_KEY || undefined });
+  const client = new SumUpClient({ merchantCode: need("SUMUP_MERCHANT_CODE"), apiKey: sumUpApiKey(env) });
   const webhook =
     env.SUMUP_WEBHOOK_URL && env.SUMUP_WEBHOOK_SECRET
       ? { baseUrl: env.SUMUP_WEBHOOK_URL, secret: env.SUMUP_WEBHOOK_SECRET }

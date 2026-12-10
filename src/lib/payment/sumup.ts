@@ -1,5 +1,6 @@
 import "server-only";
 import { SumUpApiError, SumUpClient } from "@/lib/sumup";
+import { sumUpApiKey } from "@/lib/sumup/api-key";
 import type { CheckoutRequest, CheckoutStarted, PaymentProvider, PaymentResult } from "./types";
 
 // SumUp Solo via the Cloud API, built on src/lib/sumup (sumup stream). Proven live on the
@@ -27,7 +28,7 @@ function env(name: string): string {
 
 let cached: SumUpClient | null = null;
 function client(): SumUpClient {
-  cached ??= new SumUpClient({ merchantCode: env("SUMUP_MERCHANT_CODE"), apiKey: process.env.SUMUP_API_KEY || undefined });
+  cached ??= new SumUpClient({ merchantCode: env("SUMUP_MERCHANT_CODE"), apiKey: sumUpApiKey(process.env) });
   return cached;
 }
 

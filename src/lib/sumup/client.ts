@@ -6,6 +6,7 @@
 // the Bearer key for api.sumup.com, so no key is passed. On Vercel, pass
 // process.env.SUMUP_API_KEY. The key is never logged or put in errors.
 
+import { normalizeSumUpKey } from "./api-key";
 import type { MinorUnits, VerifiedTransaction } from "./types";
 
 export const SUMUP_BASE_URL = "https://api.sumup.com";
@@ -112,7 +113,8 @@ export class SumUpClient {
     for (const [k, v] of Object.entries(query ?? {})) url.searchParams.set(k, v);
     const headers: Record<string, string> = { Accept: "application/json", "User-Agent": this.ua };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (this.opts.apiKey) headers.Authorization = `Bearer ${this.opts.apiKey}`;
+    const key = normalizeSumUpKey(this.opts.apiKey).key; // tolerate "Bearer ..." or quotes
+    if (key) headers.Authorization = `Bearer ${key}`;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
     let res: Response;
