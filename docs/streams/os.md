@@ -359,3 +359,16 @@ XLSX is deliberately not in the module: it needs a library choice (exceljs or Sh
 6. **Refunds.** Who refunds, and where: only via OS/app, or also directly in Quinbook or SumUp? This decides whether we need the reconciliation job.
 7. **Payroll format.** Is a CSV/XLSX per host enough, or does the payroll administrator need an import format for their software?
 8. **Tips.** PLAN.md puts tips per host in the same monthly sheet. Add them to this report once tip data exists (sumup stream), or keep them separate?
+
+## Beurs Settings tabs (2026-12-10, draft PR #37)
+
+Beurs Settings is a top-level menu entry with tabs IP whitelisting, Shifts, Lead times, Integrations (Rik, option a: visible to admins and anyone with View on Shifts or Lead Times; IP and Integrations admin-only). Shifts and the lead-time settings moved in; old URLs redirect. Host Cockpit keeps Overview + Settings. Tab style replaces the fold-out Settings on /lead-times and /price-ladder. Integrations tab runs a live read-only check per connection (5 s timeout, streamed, no secrets shown).
+
+| Check | Result |
+|---|---|
+| tsc | pass |
+| vitest | 94 files, 835 tests pass |
+| next build | pass |
+| Browser / real DB / real services | not tested |
+
+Status: draft PR https://github.com/SherlockedTeam/sherlocked-crm-portal/pull/37. No migration. Merge and deploy wait for Rik's OK per step; cockpit whitelist switch is a separate step.
