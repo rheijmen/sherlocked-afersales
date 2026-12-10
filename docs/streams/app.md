@@ -501,7 +501,7 @@ Rail item "Pickup" (only when `PICKUP_ENABLED`), behind the access check like th
 
 ## Live loader and faster guest list (2026-12-10)
 
-- `src/components/LiveLoader.tsx`: full-screen lock (blocks rail and cart), gold magnifying glass circling a turning dial, one bilingual line; after 15 s it turns into "Duurt te lang | Taking too long" with Retry and Close. Inline SVG/CSS, stops under prefers-reduced-motion. Used for: hosts (first load without stored list), products (no stored catalogue), guests (voucher picker), bookings (Players, room/pick step), Pickup.
+- `src/components/LiveLoader.tsx`: full-screen lock (blocks rail and cart), a simple gold ring spinner on a darkened background (Rik: KISS; the earlier gold dial looked like a logo), one bilingual line; the darkening fades in after 300 ms; after 15 s it turns into "Duurt te lang | Taking too long" with Retry and Close. Inline SVG/CSS, stops under prefers-reduced-motion. Used for: hosts (first load without stored list), products (no stored catalogue), guests (voucher picker), bookings (Players, room/pick step), Pickup.
 - Guests: server cache with stale-while-revalidate (fresh 45 s; up to 5 min served at once with a refresh via `after()`; parallel requests share one Quinbook read). Prefetch when a host logs in; the picker uses the in-memory copy when younger than 60 s and refreshes behind the scenes. Guest data only in server memory and React state, never in localStorage or the service worker.
 - Measurement: `/api/guests` sends `Server-Timing` (total, source fresh/stale/load, Quinbook list time, pages, rows) and logs `guests timing {...}` (no guest data), so the Vercel logs show where the 4-5 s go after the next deploy.
 

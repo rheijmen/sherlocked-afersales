@@ -257,18 +257,18 @@ input.codedisplay::placeholder{color:var(--line)}
 .pickupline{display:flex;justify-content:space-between;align-items:center;gap:14px;background:var(--tile);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
 .pickupline .qty{display:flex;align-items:center;gap:10px}
 .pickupline .qty button{min-width:44px;min-height:44px}
-/* Live loader: full-screen lock with a gold magnifying glass circling a turning dial */
-.liveload{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:rgba(10,10,12,.72);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);touch-action:none;-webkit-user-select:none;user-select:none}
+/* Live loader: full-screen lock, simple gold ring spinner on a darkened background (Rik: KISS).
+   The darkening fades in after 300 ms, so a quick load does not flash; taps are blocked at once. */
+.liveload{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:rgba(10,10,12,.7);touch-action:none;-webkit-user-select:none;user-select:none;animation:ll-fade .3s ease-out .3s both}
+.liveload-plain{text-align:center}
 .liveload-box{text-align:center;padding:24px 28px;border-radius:20px;background:var(--tile);border:1px solid var(--line);min-width:280px}
-.ll-art{width:140px;height:140px;display:block;margin:0 auto 10px}
-.ll-dial{transform-origin:60px 60px;animation:ll-turn 6s linear infinite}
-.ll-glass{transform-origin:60px 60px;animation:ll-orbit 1.6s cubic-bezier(.5,.1,.5,.9) infinite}
-.ll-dot{transform-origin:60px 60px;animation:ll-pulse 1.6s ease-in-out infinite}
-.ll-text{margin:0;color:var(--mut);font-size:15px}
-@keyframes ll-turn{to{transform:rotate(-360deg)}}
-@keyframes ll-orbit{to{transform:rotate(360deg)}}
-@keyframes ll-pulse{50%{transform:scale(1.6);opacity:.5}}
-@media(prefers-reduced-motion:reduce){.ll-dial,.ll-glass,.ll-dot{animation:none}}
+.ll-spin{display:block;width:56px;height:56px;margin:0 auto 14px;border-radius:50%;border:5px solid rgba(218,165,31,.25);border-top-color:var(--gold);animation:ll-rot .9s linear infinite}
+.ll-text{margin:0;color:var(--mut);font-size:14px}
+@keyframes ll-rot{to{transform:rotate(360deg)}}
+@keyframes ll-fade{from{background:rgba(10,10,12,0)}}
+.liveload:not([aria-busy="false"]) .liveload-plain{animation:ll-fadein .3s ease-out .3s both}
+@keyframes ll-fadein{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){.ll-spin{animation-duration:2.5s}}
 .tag.warn{background:#5a2a1a;color:#ffb38a}
 /* Footer: version, hard refresh, login (small, bottom) */
 .appfoot{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(6px,env(safe-area-inset-bottom));z-index:50;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--mut);background:rgba(16,17,20,.88);border:1px solid var(--line);border-radius:999px;padding:0 10px}
