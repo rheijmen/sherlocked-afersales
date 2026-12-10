@@ -225,7 +225,7 @@ Local dev server, `DATA_MODE=live`, `ORDERS_ENABLED=true`, `SUMUP_MAX_AMOUNT_CEN
 
 - `CheckoutRequest.readerId` (optional field in `src/lib/payment/types.ts`): the Solo of this tablet. The app server checks it against the paired readers (app stream) before calling the provider.
 - `src/lib/payment/sumup.ts` uses `req.readerId` for checkout, and stores it in the attempt id as `readerId~clientTransactionId~checkoutId`, so `getResult` and `cancel` (terminate) always hit the Solo that took the attempt. Reader ids are checked against `^rdr_[A-Z0-9]{8,64}$` because they go into the URL path.
-- `SUMUP_READER_ID` stays only as a fallback for a single-reader setup (local dev, one Solo). With two tablets leave it unset on Vercel: a missing `readerId` then fails loudly instead of paying on the wrong Solo. Old two-part attempt ids decode only with that fallback.
+- `SUMUP_READER_ID` stays only as a fallback for local dev with one Solo. Never set it on Vercel (removed there 2026-12-10): a missing `readerId` then fails loudly instead of paying on the wrong Solo. Old two-part attempt ids decode only with that fallback.
 - Endpoints unchanged: the same reader-scoped calls already proven live on 2026-12-08/09 (`POST .../readers/{id}/checkout`, `GET .../readers/{id}/checkout/{checkout_id}`, `POST .../readers/{id}/terminate`, `GET /v2.1/.../transactions`).
 - Paired now (read-only `GET /readers`, 2026-12-09): one reader, `rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF` "TEST-beurs-solo", status paired, model solo. The second Solo still has to be paired.
 - Tests: 80 pass (two new provider tests: per-tablet reader routing incl. malformed id, env fallback and loud failure without it). tsc clean. No checkout was made for this change.
@@ -233,7 +233,7 @@ Local dev server, `DATA_MODE=live`, `ORDERS_ENABLED=true`, `SUMUP_MAX_AMOUNT_CEN
 ### Vercel env check (2026-12-09, names only, no values read)
 
 Project `sherlocked-aftersales` (prj_WvyRzG2RrPJXbMW8z4DS0Lrh42aF), env list via Vercel API without decrypt. Present as type "sensitive" on production + preview: SUMUP_API_KEY, SUMUP_MERCHANT_CODE, SUMUP_AFFILIATE_APP_ID, SUMUP_AFFILIATE_KEY, L1NDA_API_KEY, QUINBOOK_CLIENT_ID, QUINBOOK_CLIENT_SECRET, APP_LOCATION, DATA_MODE.
-Not present: SUMUP_READER_ID (needed on Preview until the app passes a readerId per tablet), ORDERS_ENABLED (only with Rik's OK), SUMUP_MAX_AMOUNT_CENTS (code default 100 = EUR 1.00, fine for tests).
+Not present: SUMUP_READER_ID (superseded 2026-12-10: the app passes a readerId per iPad from the reader list; keep it unset on Vercel), ORDERS_ENABLED (only with Rik's OK), SUMUP_MAX_AMOUNT_CENTS (code default 100 = EUR 1.00, fine for tests).
 The client sends the key as `Authorization: Bearer <key>` (src/lib/sumup/client.ts). Whether the stored value works is only provable after a preview deploy with a read-only call (reader status).
 
 ### Re-pairing 2026-12-10: new reader id, pairing code is case-sensitive
@@ -245,12 +245,12 @@ Rik re-paired the Solo through the Cloud API on 2026-12-10 (around 01:49 UTC). R
 | Vault-Architect | paired | solo | RGBT (`rdr_1P5RDHCHA39J1R1T83HMJCRGBT`) | 2026-12-10 01:49:28 |
 
 - The old reader `rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF` ("TEST-beurs-solo") is **no longer listed**. A re-registration creates a new reader object with a new id; the old id is gone, not reused.
-- Consequence: every stored reader id must be updated after a re-pair: `SUMUP_READER_ID` on Vercel (still the old ADGF id), and any reader binding the app keeps per iPad (device cookie `r`). Attempt ids of old sales carry the old reader id; their `getResult` still works (the transactions API is merchant-wide), only `cancel` would hit a reader that no longer exists.
+- Consequence: any stored reader id is stale after a re-pair. On Vercel no reader id is configured (2026-12-10: `SUMUP_READER_ID` removed by Rik; do NOT set it again): the app lists the paired readers from SumUp and the host picks one per iPad (device cookie `r`), so after a re-pair the iPad just picks the new reader. Optional fixed per-iPad mapping would be `DEVICE_READERS` (app stream; unset). Attempt ids of old sales carry the old reader id; their `getResult` still works (the transactions API is merchant-wide), only `cancel` would hit a reader that no longer exists.
 - **Pairing code is case-sensitive** (Rik, 2026-12-10). Type it exactly as the Solo shows it. This matches our 2026-12-08 finding: `src/lib/sumup/reader-admin.ts` no longer upper-cases the code (commit after the "malformed pairing code" errors).
 
 Pairing procedure (Solo + Cloud API):
 1. On the Solo: log out of the SumUp account (Settings > About > Log out); make sure it is on Wi-Fi.
 2. Solo: Connections > API > Connect. A pairing code appears (valid about 5 minutes).
 3. Send the code exactly as shown (case-sensitive; watch O/0, I/1) to `POST /v0.1/merchants/{code}/readers` with `{pairing_code, name}` (`scripts/phase1/s-live-solo.mjs pair <code> --execute`).
-4. Read back the new reader id with `GET /readers` and update `SUMUP_READER_ID` / the iPad's reader binding.
+4. Read back the new reader id with `GET /readers`; on each iPad choose the new reader in the app (no env variable to change).
 5. Unpair: `DELETE /readers/{id}`, then on the Solo Connections > API > Disconnect, then log in again for the normal POS.
