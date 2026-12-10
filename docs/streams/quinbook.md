@@ -540,3 +540,7 @@ Conclusion: the tax group does not match Rik's decision (booklet at 9% = group 1
 ### Mary's Dream Journal re-check 2 (2026-12-10 ~01:21 UTC, read-only, `GET /v1/stock/en`)
 
 After Rik reported the item "on 9%" with stock booked in: sku 239188, price 15.00, categoryIds 5545, visibleOffline true, hasStock true, **totalStock 4** (was 0), **iTaxgroup still 13174** (not 13136). Stock is fixed; the tax group is unchanged. If Rik changed the rate of group 13174 itself to 9% instead of moving the item to 13136, that change also hits Time Crimes, TC Off-site, ROOM10, Assisted Booking (Admin fee) and the four BotB bar items in that group. The API cannot show group rates, so this needs a look in the backend. Nothing was changed.
+
+### Mary's Dream Journal re-check 3 (2026-12-10 ~01:22 UTC, read-only, `GET /v1/stock/en`)
+
+sku 239188: **iTaxgroup 13136** (fixed), price 15.00, categoryIds 5545, visibleOffline true, totalStock 4. The eight other items in group 13174 (Time Crimes 126499, TC Off-site 232567, ROOM10 232570, Assisted Booking (Admin fee) 234022, BotB 233020/233026/233032/233035) are all still on 13174, with the same prices as before. Their assignment is unchanged. Whether the rate of group 13174 itself was edited cannot be seen through the API. Nothing was changed.
