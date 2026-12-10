@@ -2217,7 +2217,7 @@ function PlayersView({
       .catch(() => setList([]));
   }, [bookingsKey]);
 
-  const MODES = { done: ["Net gespeeld", "Groep die net uit een kamer komt"], now: ["Speelt nu", "Groep die nu in een kamer zit"], next: ["Moet nog beginnen", "Groep die zo gaat spelen"], other: ["Ander e-mailadres", "Zoek de boeking op e-mail"] } as const;
+  const MODES = { done: ["Al gespeeld", "Heeft al eerder vandaag gespeeld"], now: ["Speelt nu", "Groep die nu in een kamer zit"], next: ["Moet nog beginnen", "Groep die zo gaat spelen"], other: ["Ander e-mailadres", "Zoek de boeking op e-mail"] } as const;
   const choose = (b: BookingInfo) => {
     setBooking(b);
     setK(1);
