@@ -612,3 +612,16 @@ Test data still open: item TEST-VOUCHER sku 238525 only (stays unless Rik says o
 | 5 | internalInfo | Detail: empty. List row: field **absent** (the list never returns internalInfo, so a detail call is needed to read the note) | same |
 
 Rik, 2026-12-10: real Pickup orders are **always online orders that were already paid online**; no other route exists. Consequences: (1) test order 11906599 (backend, transfer, PAYPENDING) is not representative for status, payment handler or vendorType; (2) a real Pickup order will be paid (expected status 9 COMPLETED with an online payment handler) and the list cannot tell "to collect" from "collected", so the collected state must live in our own store; (3) the expected `vendorType` for an online sale is not yet seen through the API: that needs one real or test online order (shop not live yet).
+
+### Internal note test on Rik's test order 11906599 (2026-12-10 ~16:30 UTC, Rik's direct OK "doe alles wat je nodig vind op de test order")
+
+| Step | Call | Result | Evidence |
+|---|---|---|---|
+| Pre | `GET /v2/order/11906599` | internalInfo "" (customer 6736797, status 4) | req 6b15d6d7b8b1436b93b1bf958f637d91 |
+| Write A | `PATCH /v2/order/11906599/flags {internalInfo:"TEST-PICKUP A: Tom's note & <b>x</b>"}` | 200, `changeLog:[{type:internalInfo, old:"", update:...}]`; read back **HTML-encoded**: `Tom&#39;s note &amp; &lt;b&gt;x&lt;/b&gt;` | req 7e6b37a7d3124d5295874dc5861a0f70, 3231122464454a89925c7491e6c0d446 |
+| Write B | same, `"TEST-PICKUP B"` | 200; read back exactly "TEST-PICKUP B": **A is gone, so the write replaces** | req 7779c3586d884fb2bea31d5c8fdb46d5, 7d1cfe75fcb9487281f4c09da88a1783 |
+| Append by read-modify-write | old + `\n[Pickup 2026-12-10 17:30] 1x Hat \| Blue collected by TEST-host` | 200; newline kept, both lines present | req f75a31e1bdd54847a0fc617b5a79204c, 0c83325394644a7b89f1deedf040d7ba |
+| Double-encoding check | write "TEST A & B", read back `&amp;`, write that raw + "\nline2" | read back `TEST A &amp;amp; B\nline2`: **writing back without decoding corrupts the note** | req d9e154ead74f42a189021c8bb5292fee, bdd54b72c9c34398910a404b7a355335, 7a543e4ac7a74bcda580ae2c3e276e14 |
+| Restore | `internalInfo:""` | note empty again (verified) | req eda12c15ad8047e58812bf513757ad6a |
+
+Conclusion for the app: `PATCH flags` **replaces** the note. To add a Pickup line without losing staff notes: GET the order, **HTML-decode** `internalInfo` (`&amp; &lt; &gt; &quot; &#39;`), append a line, PATCH the whole text. The response `changeLog.old` shows the value it overwrote, which can be used to detect a concurrent edit (compare with what was read). Needs EDIT-BOOKINGS (present). Cancelled orders refuse it (409). The order itself was not otherwise changed (status 4, no mail flag touched). Side note: "Hat | Blue" (sku 238753, category 5542) has hasStock true, totalStock 14; whether this unpaid order already lowered that stock is not known (no earlier reading).
