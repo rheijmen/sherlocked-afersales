@@ -449,3 +449,11 @@ This is an experiment, unsupported by Next.js 16. Revert that commit if the real
 | Build, tsc, tests | OK, 119/119 | OK, 119/119 |
 
 Not covered by a syntax scan: runtime APIs newer than Safari 15.0 in client code. Our own client code uses none of `.at()`, `structuredClone`, `Object.hasOwn`, `findLast`, `toSorted` (`structuredClone` is used on the server only). Whether React/Next use them in the browser only shows on the device.
+
+## OS database: read-only check before switching on the sale log (2026-12-10)
+
+`GET /api/os-health` (behind the device gate) opens a short-lived connection with `DATABASE_URL` and runs, in one `BEGIN READ ONLY` transaction: `select 1`; per table (`aftersales_sales`, `aftersales_sale_lines`, `aftersales_app_sessions`, `app_settings`) whether it exists, which columns the writer needs are missing, and which privileges the connecting role lacks (`has_table_privilege`: sales SELECT/INSERT/UPDATE, lines SELECT/INSERT, sessions SELECT/INSERT/UPDATE/DELETE, app_settings SELECT); and the `app_settings` `aftersales` `hostListMode` value. The answer is booleans and names only, never rows. It works with `DATABASE_URL` alone, so it can run before `OS_SALES_LOG_ENABLED` is set. 200 when everything is there, 503 otherwise.
+
+Order for the preview: (1) Rik sets `DATABASE_URL` (Preview only); (2) call `/api/os-health` from an enrolled iPad or browser; (3) only when it says `ok: true`, Rik sets `OS_SALES_LOG_ENABLED=1`. Writes still only happen on a sale, and sales need `ORDERS_ENABLED` (off).
+
+Still untested against the real table: the INSERT/UPDATE statements and the jsonb session store (only against a fake client with the OS constraints), the conflict handling on the real unique keys, the purge of old sessions, the pooler with `prepare: false`, and connection limits on Vercel (pool max 3 per instance).
