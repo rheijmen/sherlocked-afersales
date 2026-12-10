@@ -256,3 +256,15 @@ describe("start-up check of device names and codes", () => {
     err.mockRestore();
   });
 });
+
+describe("DEVICE_GATE=off on tablets (Rik, 2026-12-10: no enrolment codes)", () => {
+  it("every API route passes with no codes or secret set, and enrol reports gate off", async () => {
+    vi.stubEnv("DEVICE_GATE", "off");
+    vi.stubEnv("DEVICE_CODES", "");
+    vi.stubEnv("DEVICE_GATE_SECRET", "");
+    vi.stubEnv("DATA_MODE", "live");
+    for (const r of apiRoutes()) expect([r, passed(await callProxy(r))]).toEqual([r, true]);
+    const res = await enrol("anything");
+    expect(await res.json()).toEqual({ ok: true, device: null, gate: "off" });
+  });
+});
