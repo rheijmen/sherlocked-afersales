@@ -85,6 +85,38 @@ Things to watch:
 - The SumUp, L1nda and Quinbook variables must exist for the Preview environment (they can be set for the branch `stream/app` only). Rik sets the secrets himself.
 - The iPads are set up on this exact address. Moving it later from the preview branch to production keeps the address, so the iPads keep their settings.
 
+### State on 2026-12-10 (reported by the orchestrator, plus read-only checks)
+
+| Item | State | Source |
+|------|-------|--------|
+| Device gate on the preview | Live: 401 `device_not_enrolled` without a code | Orchestrator |
+| `DEVICE_CODES`, `DEVICE_GATE_SECRET` | Set by Rik | Orchestrator |
+| `ORDERS_ENABLED`, `SUMUP_READER_ID` | Set by Rik | Orchestrator. See the two notes below |
+| Hostname `aftersalesshop.sherlocked.nl` | Not attached. Adding it with Git branch `stream/app` was refused: "not found in the connected Git repository" | Orchestrator |
+| DNS record Vercel recommends | CNAME `aftersalesshop` to `cbccfd420da46587.vercel-dns-016.com`; DNS is at one.com | Orchestrator, from Vercel. Re-read the value in Settings > Domains before creating it: it is project-specific and only final once the domain is on the project |
+| Project domains | Still only the three `*.vercel.app` names; no production deployment | Vercel connector `get_project`, 2026-12-10 |
+| Latest deployments | Four previews of the same commit 22e929c with `githubCommitRef: stream/app`, the last at 00:39 UTC; `stream/app` head 2685c52 was pushed at 00:40 UTC | Vercel connector `list_deployments`; git log |
+
+Two notes on the variables:
+- `SUMUP_READER_ID` should stay unset with more than one tablet. It is only a fallback in `src/lib/payment/sumup.ts:38` when a sale carries no reader. With the gate on, a sale without a bound reader is refused earlier (`reader_required`), so the fallback should not fire; but if it ever did, the amount would go to that one Solo whatever tablet sent it. Safer to remove it and use the tablet's own choice or `DEVICE_READERS`.
+- `ORDERS_ENABLED` on means real Quinbook orders and real card payments from the preview. The cap `SUMUP_MAX_AMOUNT_CENTS` defaults to 100 (EUR 1.00) when unset. That is Rik's decision; it is noted here because this document said "payment simulated" for milestone 1.
+
+Why "branch not found in the connected Git repository":
+
+| Question | Tried | Result | Conclusion |
+|----------|-------|--------|------------|
+| Does the branch exist? | `git ls-remote` | `stream/app` exists on GitHub in rheijmen/sherlocked-afersales | Not a missing branch |
+| What do the docs say about this error? | Context7 on the Vercel docs (assign a domain to a Git branch, add a domain, Git settings) | The error text is not in the docs. Not found |
+| What does a branch domain need? | Vercel docs, CLI deploy page | Branch metadata on a deployment (`githubCommitRef`) "describe the deployment; they do not check out the branch or connect a Git repository". A branch domain is checked against the project's connected Git repository | The `stream/app` label on our deployments does not prove the project is connected to the repository |
+| Are deployments made by a Git push? | Deployment list | Four deployments of one commit minutes apart, none for the newer head | Looks like deployments made by hand (CLI or API), not by the Git integration. An indication, not proof: the head was only minutes old |
+
+Most likely cause, in this order; all to be checked by a person in the Vercel dashboard, nothing was changed:
+1. Settings > Git shows no connected repository, or a different one than rheijmen/sherlocked-afersales. Then connect it there (docs: `vercel git connect <url>` or the Git settings page).
+2. The repository is connected, but Vercel's GitHub App has no access to it. The repository is under the personal account rheijmen, the Vercel team is Sherlocked: the App must be installed on that GitHub account with access to this repository (github.com > Settings > Applications > Vercel).
+3. The branch name was not accepted because of the slash. Not found in the docs; least likely.
+
+If connecting Git is not wanted, the docs offer one other route: `vercel alias set <deployment-url> aftersalesshop.sherlocked.nl` points the hostname at one deployment. It must be repeated after every deployment, so it is a stopgap.
+
 ## 2. What protects the app once it is reachable
 
 Today the only "login" is the host name picker. It runs in the browser; the server never checks who is calling. There is no middleware and no session. What an outsider who knows the URL can do, per route (read from the code at 26f15e3):
@@ -417,6 +449,8 @@ Experiment, local branch `stream/tablets-safari15`, cut from stream/app at 68050
 | Device cookie | HttpOnly, Secure, SameSite=Strict, Max-Age 400 days: supported. Whether Safari 15 keeps a 400-day cookie in a Home Screen app: DEVICE |
 | Walkthrough in Chromium, 1133x744 and 744x1133, 23 steps each | No errors, same result as the normal build. This shows the lower target broke nothing in a modern browser. It says nothing about Safari 15 |
 | WebKit in Playwright | Not installed in this session (Chromium only), and it would be current WebKit anyway, not Safari 15 |
+
+Update 2026-12-10: the same change is already on `stream/app` as commit c606cff (app stream). Compared: `package.json` in c606cff and in 5d8ac45 is identical, and so is the diff of each commit. Rik OK'd pushing the experiment branch, so `stream/tablets-safari15` is on GitHub at a8c8faa, but it adds nothing over `stream/app` and is redundant: Rik tests on the preview of `stream/app`. The branch can be deleted; no PR was opened for it.
 
 Only the real iPad mini 4 can confirm:
 1. The page renders at all after the update to 15.8.x (React 19 and Next.js 16 at run time on Safari 15.6).
