@@ -1,0 +1,103 @@
+import type { LocationId } from "@/config/app";
+import type { CartLineInput, QuotedLine, QuoteProblem } from "./quote";
+
+export type Recipient = { type: "guest"; guestRef: string } | { type: "email"; email: string };
+
+/** What the tablet sends to start a sale. Prices are what the host saw; the server re-checks. */
+export type SaleRequest = {
+  hostId: string;
+  location: LocationId;
+  lines: CartLineInput[];
+  /** Required when the cart holds a voucher. */
+  recipient?: Recipient;
+  /** Idempotency: the tablet generates one id per checkout, so a double tap never charges twice. */
+  clientSaleId: string;
+  /** The tablet's own SumUp Solo (chosen once per device). Required when there is something to pay. */
+  readerId?: string;
+  /** Enrolled iPad that started the sale ("Beurs 1"); set by the server from the device gate. */
+  deviceName?: string;
+};
+
+export type SaleStatus =
+  | "paying" // amount is on the reader
+  | "paid" // payment successful, Quinbook order not booked yet
+  | "booked" // Quinbook order + payment booked; vouchers issued (may arrive a few seconds later)
+  | "failed" // declined MAX_PAYMENT_ATTEMPTS times, or cancelled: nothing charged, nothing booked
+  | "needs_repair"; // paid but booking in Quinbook failed: manual fix, flagged in reports
+
+export type Sale = {
+  id: string;
+  clientSaleId: string;
+  createdAt: string;
+  hostId: string;
+  /** Host name at the time of sale (snapshot for reports; a renamed host keeps old rows readable). */
+  hostName: string;
+  /** Test Account sale: logged in OS as host "test-account", every line category "test". */
+  testHost: boolean;
+  location: LocationId;
+  lines: QuotedLine[];
+  totalCents: number;
+  recipientEmail: string | null;
+  status: SaleStatus;
+  attempt: number;
+  /** Enrolled iPad that made the sale (device gate), or null when the gate is off. */
+  deviceName?: string | null;
+  /** SumUp reader this sale is paid on (the tablet's reader); null for a EUR 0.00 sale. */
+  readerId: string | null;
+  checkoutId: string | null;
+  /** Host tapped Annuleer: a FAILED result after this is the cancel, never a decline to retry. */
+  cancelRequested?: boolean;
+  payment: { transactionCode: string; transactionId: string; tipCents: number } | null;
+  /** When the payment was confirmed (OS sold_at). */
+  paidAt?: string | null;
+  order: { orderId: number; orderNumber: string | null } | null;
+  vouchers: IssuedVoucher[];
+  lastError: string | null;
+};
+
+/** Thrown by SaleLog.create when this sale id already exists (a second, simultaneous tap). */
+export class DuplicateSaleError extends Error {
+  constructor(saleId: string) {
+    super(`sale ${saleId} already exists`);
+    this.name = "DuplicateSaleError";
+  }
+}
+
+export type IssuedVoucher = { code: string; creditCents: number; validUntil: string | null };
+
+export type BookOrderInput = {
+  saleId: string;
+  hostId: string;
+  /** Enrolled iPad ("Beurs 1"), shown in the Quinbook order's internal info. */
+  device?: string | null;
+  location: LocationId;
+  lines: QuotedLine[];
+  recipientEmail: string | null;
+  amountCents: number;
+  /** SumUp transaction code; null when nothing was paid (giveaway-only sale, EUR 0.00). */
+  transactionCode: string | null;
+};
+
+export type BookedOrder = { orderId: number; orderNumber: string | null };
+
+export interface OrderBooker {
+  book(input: BookOrderInput): Promise<BookedOrder>;
+  issuedVouchers(orderId: number): Promise<IssuedVoucher[]>;
+}
+
+/** Our own sales log: host, payment reference, tips. Not a second source of truth. */
+export interface SaleLog {
+  create(sale: Sale): Promise<void>;
+  update(sale: Sale): Promise<void>;
+  get(id: string): Promise<Sale | null>;
+  findByClientSaleId(clientSaleId: string): Promise<Sale | null>;
+}
+
+/** Resolves a guest button (masked on the tablet) to the real email, server-side. */
+export interface GuestDirectory {
+  emailFor(guestRef: string): Promise<string | null>;
+}
+
+export type StartSaleResult =
+  | { ok: true; sale: Sale }
+  | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "unknown_guest" | "quote_failed" | "reader_required" | "unknown_reader" | "duplicate_request"; problems?: QuoteProblem[] };

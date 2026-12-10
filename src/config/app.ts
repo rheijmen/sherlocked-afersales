@@ -1,0 +1,142 @@
+// App configuration that is not secret and safe to ship to the browser.
+// Hosts and locations live here "as config for now" (phase 1 skeleton); later
+// they move to Sherlocked OS > After Sales or the app's own database.
+
+export type LocationId = "beurs" | "alchemist";
+
+export const LOCATIONS: Record<LocationId, { id: LocationId; name: string }> = {
+  beurs: { id: "beurs", name: "Beurs" },
+  alchemist: { id: "alchemist", name: "The Alchemist" },
+};
+
+export type Host = {
+  /** Stable id, stored on every sale (commission attribution). Never reuse an id. */
+  id: string;
+  name: string;
+  /** Sees the Test category (and Specials everywhere). Test sales use TEST- items only. */
+  test?: boolean;
+  /** On today's L1nda roster at this location (shown first on the login screen). */
+  today?: boolean;
+};
+
+/**
+ * L1nda layers (rooms) whose people are hosts. In live mode the login list is everyone with a
+ * shift on one of these layers in the last 31 days, plus the Test Account (Rik, 2026-12-09;
+ * the choice between this and "only today's roster" is open). Matched on the start of the name.
+ */
+export const L1NDA_HOST_LAYERS = ["Architect", "Vault", "Sherlock's Brain Fog", "Alchemist", "Parlay", "Reset Shifts"];
+/**
+ * Who may log in (live): "recent" = everyone with a host-layer shift in the last 31 days (Rik,
+ * 2026-12-09: "Alle hosts"), today's roster first; "today" = only today's roster at this location.
+ * The Test Account is always there.
+ */
+export type HostListMode = "recent" | "today";
+/** Default when nothing else is set. Later set from Sherlocked OS (After Sales > Settings; Rik, 2026-12-09). */
+export const HOST_LIST_DEFAULT: HostListMode = "recent";
+/** Layers that count as "today at this location". */
+export const L1NDA_LOCATION_LAYERS: Record<LocationId, string[]> = {
+  beurs: ["Architect", "Vault", "Sherlock's Brain Fog", "Parlay"],
+  alchemist: ["Alchemist"],
+};
+
+/** The test host: always present (EUR 1 tests), also in live mode. */
+export const TEST_HOST: Host = { id: "test", name: "Test Account", test: true };
+
+// Demo mode only: PLACEHOLDER names (same fake names as the prototype). Live mode reads L1nda.
+export const HOSTS: Host[] = [
+  TEST_HOST,
+  { id: "h-anouk-bakker", name: "Anouk Bakker" },
+  { id: "h-jesse-bos", name: "Jesse Bos" },
+  { id: "h-mila-brouwer", name: "Mila Brouwer" },
+  { id: "h-daan-de-groot", name: "Daan de Groot" },
+  { id: "h-sara-hendriks", name: "Sara Hendriks" },
+  { id: "h-noah-jansen", name: "Noah Jansen" },
+  { id: "h-lotte-kok", name: "Lotte Kok" },
+  { id: "h-finn-meijer", name: "Finn Meijer" },
+  { id: "h-eva-mulder", name: "Eva Mulder" },
+  { id: "h-thijs-peters", name: "Thijs Peters" },
+  { id: "h-iris-smit", name: "Iris Smit" },
+  { id: "h-ruben-visser", name: "Ruben Visser" },
+  { id: "h-fleur-de-wit", name: "Fleur de Wit" },
+];
+
+export type AppCategoryId = "vouchers" | "players" | "clothing" | "shop" | "specials" | "test";
+
+export type AppCategory = {
+  id: AppCategoryId;
+  name: string;
+  /**
+   * Quinbook category names (case-insensitive) whose items show in this app category. The
+   * "Aftersale " prefix used in Quinbook is ignored, so "Clothing" matches "Aftersale Clothing"
+   * (live read 2026-12-08: Aftersale Vouchers / Clothing / Shop / Specials exist; no Test category).
+   */
+  quinbook: string[];
+  /** Only for test hosts, or (specials) at the Alchemist location. */
+  visibility: "all" | "test" | "alchemist-or-test";
+  /** Group items named "<main article> | <size or colour>" into one tile with a variant picker. */
+  sized?: boolean;
+  /** Not an item list but a flow: "players" adds players to an existing booking. */
+  flow?: "players";
+};
+
+export const CATEGORIES: AppCategory[] = [
+  // Rail order (Rik, 2026-12-09): Players, Vouchers, Clothing, Shop.
+  { id: "players", name: "Players", quinbook: [], visibility: "all", flow: "players" },
+  { id: "vouchers", name: "Vouchers", quinbook: ["Vouchers", "Beurs app - Vouchers"], visibility: "all" },
+  { id: "clothing", name: "Clothing", quinbook: ["Clothing", "Beurs app - Clothing"], visibility: "all", sized: true },
+  // Was "Home"; renamed to "Shop" by Rik on 2026-12-08.
+  { id: "shop", name: "Shop", quinbook: ["Shop", "Beurs app - Shop"], visibility: "all" },
+  { id: "specials", name: "Specials", quinbook: ["Specials", "Beurs app - Specials"], visibility: "alchemist-or-test", sized: true },
+  { id: "test", name: "Test", quinbook: ["Test", "Beurs app - Test"], visibility: "test" },
+];
+
+export function visibleCategories(host: Host | null, location: LocationId): AppCategory[] {
+  return CATEGORIES.filter((c) => {
+    if (c.visibility === "all") return true;
+    if (c.visibility === "test") return !!host?.test;
+    return location === "alchemist" || !!host?.test;
+  });
+}
+
+/** Rooms the voucher is valid for; also the rooms in the guest picker. */
+// Fixed display order (Rik, 2026-12-08), used in every room picker and the room prices modal. Not Quinbook's order.
+export const ROOMS = ["The Architect", "The Vault", "The Alchemist", "Sherlock's Brain Fog"] as const;
+
+/** Payment retries on the reader after a decline, before the sale is dropped. */
+export const MAX_PAYMENT_ATTEMPTS = 3;
+
+/** How long the tablet trusts its cached catalogue before fetching a fresh one. */
+export const CATALOGUE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Voucher validity in months (Quinbook item setting, Rik 2026-12-08). Display only. */
+export const VOUCHER_VALIDITY_MONTHS = 36;
+
+/**
+ * Items the host may also give away for free (promo; Rik, 2026-12-09). Matched on the start of the
+ * item name, case-insensitive ("Tote bag" matches "Tote bag Black - Print Gold"). Same Quinbook item,
+ * same stock; the giveaway line costs EUR 0.00 and carries no commission.
+ */
+export const GIVEAWAY_ITEMS = ["tote bag"];
+export const allowsGiveaway = (name: string) => GIVEAWAY_ITEMS.some((g) => name.trim().toLowerCase().startsWith(g));
+
+/** Report category of a sale line in Sherlocked OS (fixed list agreed with the os stream, 2026-12-09). */
+export type ReportCategory = "vouchers" | "players" | "clothing" | "shop" | "specials" | "free_amount" | "test";
+/**
+ * Items in more than one app category always report under one fixed category, so counts do not
+ * split (Tote bag: "shop" is a PROPOSAL, Rik has not confirmed). Matched on the start of the name.
+ */
+export const FIXED_REPORT_CATEGORY: Record<string, ReportCategory> = { "tote bag": "shop" };
+export function reportCategoryFor(name: string, appCategory: AppCategoryId): ReportCategory {
+  const n = name.trim().toLowerCase();
+  for (const [prefix, cat] of Object.entries(FIXED_REPORT_CATEGORY)) if (n.startsWith(prefix)) return cat;
+  return appCategory === "players" ? "players" : appCategory;
+}
+
+/** SumUp declines card payments under EUR 1.00. */
+export const MIN_CARD_AMOUNT_CENTS = 100;
+
+/** Surname used for the login letter: skips Dutch particles ("de", "van", ...). */
+export function surname(name: string): string {
+  const parts = name.split(" ").filter((w) => !/^(de|van|der|den|het|ter|te)$/i.test(w));
+  return parts.slice(1).join(" ") || name;
+}
