@@ -383,7 +383,7 @@ export default function HostApp() {
     setCart((c) =>
       c.flatMap((l) => {
         const probs = quote.problems.filter((p) => p.key === l.key);
-        const drop = ["not_found", "out_of_stock", "not_allowed", "booking_not_found", "players_over_max", "players_no_price", "players_unavailable", "free_invalid", "invalid_qty"];
+        const drop = ["not_found", "out_of_stock", "not_allowed", "booking_not_found", "players_over_max", "players_no_price", "players_unavailable", "free_invalid", "invalid_qty", "tax_unknown"];
         if (probs.some((p) => drop.includes(p.reason))) return [];
         let next = { ...l };
         for (const p of probs) {
@@ -1242,6 +1242,8 @@ function problemText(p: QuoteProblem): string {
       return "alleen voor het testaccount";
     case "invalid_qty":
       return "ongeldig aantal";
+    case "tax_unknown":
+      return "btw onbekend, nu niet te verkopen. Meld het de manager";
     case "booking_not_found":
       return "boeking niet meer gevonden";
     case "players_over_max":

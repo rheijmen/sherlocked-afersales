@@ -224,3 +224,10 @@ describe("VAT from the Quinbook tax group (2026-12-10)", () => {
     expect(toOsRows(sale).lines.map((l) => l.vat_rate_bps)).toEqual([900, null]);
   });
 });
+
+describe("tax group 14214 = 21% (Quinbook order evidence, 2026-12-10)", () => {
+  it("maps Products to 21", async () => {
+    const { taxRateOf } = await import("@/lib/catalogue/build");
+    expect(taxRateOf({ iTaxgroup: 14214, taxrate: 0 })).toBe(21);
+  });
+});

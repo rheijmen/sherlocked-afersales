@@ -181,3 +181,23 @@ describe("giveaway quote", () => {
     expect(q.problems.some((p) => p.reason === "insufficient_stock")).toBe(true);
   });
 });
+
+describe("VAT per tax group at sale start (2026-12-10)", () => {
+  it("demo vouchers 9%, clothing 21%", () => {
+    expect(v150.taxRate).toBe(9);
+    expect(sweaterM.taxRate).toBe(21);
+  });
+  it("refuses an item with an unknown tax group before payment", () => {
+    const odd = structuredClone(cat);
+    const v = odd.products.find((p) => p.name === "Premium Sweater")!.variants.find((x) => x.size === "M")!;
+    v.taxRate = null;
+    const err = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => void logged.push(m);
+    const q = quoteCart(odd, [{ itemId: v.itemId, qty: 1, priceCents: v.priceCents }], host);
+    console.error = err;
+    expect(q.ok).toBe(false);
+    expect(q.problems.map((p) => p.reason)).toContain("tax_unknown");
+    expect(logged.join(" ")).toMatch(/unknown Quinbook tax group for item \d+/);
+  });
+});
