@@ -85,7 +85,9 @@ export function toOsRows(sale: Sale): { sale: OsSaleRow; lines: OsLineRow[] } {
       category_id: sale.testHost ? "test" : l.category,
       quantity: l.qty,
       unit_price_paid_cents: l.priceCents,
-      vat_rate_bps: l.taxRate == null ? null : Math.round(l.taxRate * 100), // null = unknown tax group
+      // OS column is INTEGER NOT NULL (migration 0015). A EUR 0.00 giveaway has no VAT: 0. Unknown
+      // groups never get here (refused at sale start, quote "tax_unknown"); null would fail the insert.
+      vat_rate_bps: l.kind === "giveaway" ? 0 : l.taxRate == null ? null : Math.round(l.taxRate * 100),
     })),
   };
 }

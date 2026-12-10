@@ -231,3 +231,15 @@ describe("tax group 14214 = 21% (Quinbook order evidence, 2026-12-10)", () => {
     expect(taxRateOf({ iTaxgroup: 14214, taxrate: 0 })).toBe(21);
   });
 });
+
+describe("OS vat_rate_bps per line kind (os stream, 2026-12-10)", () => {
+  it("900 vouchers, 2100 products, host choice for Vrij bedrag, 0 for a giveaway", async () => {
+    const { toOsRows } = await import("@/lib/order/os-log");
+    const l = (kind: string, taxRate: number | null, priceCents = 100) => ({ key: kind, itemId: 1, sku: 1, kind, category: "shop", name: kind, size: null, qty: 1, priceCents, taxRate, note: "x" });
+    const sale = {
+      id: "s2", status: "pending", hostId: "l1nda-1", hostName: "Host", location: "beurs", testHost: false, createdAt: "2026-12-10T10:00:00Z", totalCents: 300,
+      lines: [l("voucher", 9), l("merch", 21), l("free", 21), { ...l("giveaway", 21, 0), key: "g" }],
+    } as never;
+    expect(toOsRows(sale).lines.map((x) => x.vat_rate_bps)).toEqual([900, 2100, 2100, 0]);
+  });
+});
