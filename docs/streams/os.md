@@ -380,3 +380,52 @@ Status: LIVE. Rik OK'd merge and deploy in this session (2026-12-10). PR #37 squ
 | Pickup table (OS PR #39) | Live. `aftersales_pickups` (text ids, qty CHECK > 0, unique (quinbook_order_item_id, collect_id)) plus optional `aftersales_pickup_orders`. Schema matches app stream cefb667. | squash 8363705; migration run 48643972011; deploy run 48644175418 (then 2de47a8 by another session, contains it) |
 | Cockpit note per room (hostcockpit PR #8) | Live. Each room card shows only its own team-captain phone clause; full note behind "All notes". | squash 4eadc35 on stream/mvp; 113/113 tests; production dpl_EY8cw8SyD4J44GStL87J6E2gPua3 |
 | Not verified | Live cockpit in a browser (IP whitelist), live pickup write from the app | - |
+
+## Plan: commission month close and "My Sherlocked" for hosts (Rik, 2026-12-10)
+
+Status: plan approved by Rik; phases 1, 2 and 3 to be built ("in de steigers"), each as its own draft PR in OS. Merge, migration and deploy per step only with Rik's OK.
+
+### Decisions (Rik, 2026-12-10)
+- Login basis is L1nda: a host is whoever L1nda lists as an employee. OS signs them in with its existing e-mail link, sent to the e-mail L1nda holds.
+- Commission in euros is visible to admins only. Hosts see counts: total realised sales, number of vouchers (= number of commissions), merch.
+- Links to L1nda (roster, shift swap, leave) instead of rebuilding those flows.
+- Milestones are in (e.g. 100 hosted games, first 10 vouchers), next to a years-at-Sherlocked badge.
+- Phases 1, 2, 3 now; phase 4 (reviews) later.
+
+### Facts checked
+| Question | Answer | Evidence |
+|---|---|---|
+| Does L1nda give an e-mail per employee? | Yes, `email` on `/api/employees/` and `/api/employee/{id}/` | hostcockpit `docs/vendor/l1nda-public-api.yaml` lines 1827, 860 |
+| Does L1nda give a start date? | Yes, per contract: `start` (contract start date) | same spec, `/api/contract/{id}/`, line 490 |
+| How does the host app identify hosts? | `l1nda-<employee id>` | stream/app `src/lib/hosts.ts:45` |
+| Open shift requests by API? | No | hostcockpit `docs/spike-findings.md` test 3 |
+| Caveat | `/api/employees/` returns the full staff record (home address, private phone, birth data) and the key can write. OS keeps only id, name, e-mail, first contract start, active flag, and drops the rest before storing. | spike-findings test 3 |
+
+### Phase 1: commission month close (OS, admin)
+- New append-only table `aftersales_commission_statements`: one row per host per month with units per category, given-away units, the rule ids that applied, commission cents, closed_at, closed_by. Never updated; a late refund lands in the month it happens (as the report already does).
+- After Sales > "Close month" button for admins (AFTERSALES_EMAILS). Closing freezes the month; a closed month is read from the table, not recalculated.
+- CSV export of a closed month for payroll. Euros only in admin views.
+- Tests: closing is idempotent, a rule change after closing does not change a closed month, reversals after closing count in the next open month.
+
+### Phase 2: hosts as OS users, "My Sherlocked" (OS, host view)
+- Daily L1nda sync into `os_hosts` (l1nda_id, first name, display name, e-mail, first contract start, active). Admin can see sync status in Beurs Settings > Integrations.
+- Login: OS e-mail link for any active `os_hosts` e-mail; new OS role `host` with access only to "My Sherlocked". Existing staff accounts unchanged.
+- My Sherlocked shows, own data only:
+  - My sales: total realised sales, vouchers this month / last months / all time, merch (counts, no euros).
+  - Badge: years at Sherlocked (from first contract start).
+  - Milestones: first 10 vouchers, 50, 100 vouchers; 100, 250, 500 hosted games (hosted games from L1nda shifts, to verify per room); computed, shown with date reached.
+  - Contacts: confidential adviser (vertrouwenspersoon), management, team lead: name, phone (tap to call), mail. Managed by admins in Settings.
+  - Links: Nmbrs (salary, annual statements; whether stable deep links exist is to be checked), L1nda (roster, swap, leave).
+- Team leads see their team's counts (existing os_teams / os_team_managers). No ranking with names.
+
+### Phase 3: roster, handbook, notices (OS, host view)
+- My roster: upcoming shifts from L1nda (the cockpit's layer-metrics source).
+- Handbook and house rules per room with "read" acknowledgement (reuses notice rules acceptance).
+- Notices from management, same source as the cockpit notices.
+
+### Phase 4 (later): three best reviews
+- Start manual: a manager picks three reviews per week in OS. Automated Google reading to be verified first.
+
+### Open
+- Hosted games per host: derive from L1nda shifts (one shift = one or more games per room?) or from Quinbook slots per shift. To verify in phase 2.
+- Nmbrs deep links for annual statements: to verify.
