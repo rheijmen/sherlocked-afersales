@@ -60,6 +60,12 @@ export const HOSTS: Host[] = [
   { id: "h-fleur-de-wit", name: "Fleur de Wit" },
 ];
 
+/**
+ * Quinbook items shown in the Test category (test hosts only) by iSku, whatever their Quinbook
+ * category. 238525 = TEST-VOUCHER, EUR 1.00 price and value, for the EUR 1 real-payment test.
+ */
+export const TEST_SKUS: number[] = [238525];
+
 export type AppCategoryId = "vouchers" | "players" | "clothing" | "shop" | "specials" | "test";
 
 export type AppCategory = {
