@@ -4,12 +4,12 @@ Gate of the whole phase: step Q1. If Q1 cannot be made to work, stop, report to 
 
 | # | Question | How to check |
 |---|----------|--------------|
-| Q1 | Can a value coupon of a fixed amount (EUR 150) be created by API, not tied to one customer, valid on any day, usable only on the Beurs rooms and Brain Fog? What exactly was the earlier 403: wrong rights, wrong endpoint, wrong coupon type? | Create `TEST-VOUCHER-150` on the live API with the service account. Record the full request/response and any error. |
+| Q1 | Can a value coupon of a fixed amount (EUR 150) be created by API, not tied to one customer, valid on any day, usable only on the Beurs rooms and Sherlock's Brain Fog? What exactly was the earlier 403: wrong rights, wrong endpoint, wrong coupon type? | Create `TEST-VOUCHER-150` on the live API with the service account. Record the full request/response and any error. |
 | Q2 | Does it behave: redeem EUR 150 or 200 on a booking of a different amount (for example 200 on 159) and see what remains. Does it work on other rooms, merch or items (it must not)? | Test booking with the coupon on a room it should work for and one it must not. |
 | Q3 | Does Quinbook mail the code to the guest when the coupon is created by API? If not, is there another mail route (order confirmation, template, resend tools)? | Test with an internal email address only. |
 | Q4 | Can the voucher be sold as an order with credit 150 and price 127.50? Cart, checkout, record payment (SumUp). With 9% VAT on the amount paid. | Create cart, checkout, record payment on a test order. |
 | Q5 | Do Quinbook items carry stock, variants and locations, readable and writable by API? | Read the item endpoints. Note what the current connector tools do not expose. |
-| Q6 | Is Brain Fog in the same Quinbook company as the Beurs rooms, so one coupon works for both? | Check companies and products. |
+| Q6 | Is Sherlock's Brain Fog in the same Quinbook company as the Beurs rooms, so one coupon works for both? | Check companies and products. |
 
 Output: fill the table here with result and evidence, list every test object you created and how you removed it, and end with a conclusion per option A to D from Quinbook's point of view.
 
@@ -43,8 +43,8 @@ Credentials present as env vars. Read-only calls plus one permission probe that 
 | Q0 | Which list endpoints may it read? | Read-only probes | `GET /v1/coupons/discount` 200. 403 on `GET /v1/coupons/cash` (LIST-CASHCOUPONS), `GET /v1/stock/en`, `GET /v2/order`, `GET /v1/sales/invoices`, `GET /v1/slots/calendar/{date}`, `GET /v1/event/{id}/coupons`. `GET /v1/event` 200. | x-request-ids: cash `faa34a3bfef24c88889a2f89bcc83ffe`, discount `ff2eea542be146e2bf43a9452df48495`, stock `1d57eeb501a84b9a8c1bdd8e7b036e63`, order `0248393ac62044729f67f2ac41344fe4`, invoices `b0bc8bb3eaa34649a2a9614f5859f814` | The API-User can do discount coupons and read events, nothing more. |
 | Q1b | What was the earlier 403? | `q1-create-cash-coupon.mjs --probe`: `POST /v1/coupons/cash` and `POST /v1/coupons/discount` without a body | **Proven: missing permission `ADD-CASHCOUPONS`.** Cash: 403 `{"code":"AUTH_INSUFFICIENT_PERMISSIONS","details":{"requiredPermissions":"ADD-CASHCOUPONS","missingPermissions":["ADD-CASHCOUPONS"]}}`, server Kestrel. Discount (control): 400 `ERR_1004 missing_body`, i.e. permission fine, nothing created. | cash x-request-id `7568664378f34115bf224e2b03ce459e`; discount `7c0df564e8284314823bdfd1b2e9f8a6`; list cash 403 `1c8f5d74c8a64176b2198de98c64b678` (missing `LIST-CASHCOUPONS`) | Not a wrong endpoint, coupon type or company. Fix: grant the API-User "Add Vouchers" (`ADD-CASHCOUPONS`) and "List Vouchers" (`LIST-CASHCOUPONS`). Q1 create waits for that. |
 | Q1a | Create `TEST-VOUCHER-150` | Not attempted in the first run | Blocked by the missing permission above. Rik granted it the same evening; see "Q1 live run" below. | | |
-| Q6 | Brain Fog in the same company? | `q6-companies-products.mjs` | **Proven: yes.** "Sherlock's Brain Fog" (iEvent 21097, own location) is in company 1905170 with The Vault (12770), The Architect (12943) and The Alchemist (14287), all at location "Beurs van Berlage". Other active events in the same company: Atlantis Protocol (18273), Time Crimes (21010), Parlay-1 (21022). | `GET /v1/event?onlyactive=true` 200, x-request-id `722d7bcc7b5d4600b4eea26959ca6b31` | One coupon can in principle cover the Beurs rooms and Brain Fog. Studio games (Time Crimes, Parlay-1) and Atlantis Protocol are in the same company, so the restriction to the Beurs rooms + Brain Fog must come from event attachment (Q1d), not from the company. |
-| Q6 | Tax group for the voucher | Same call | All current ticket pools of the Beurs rooms and Brain Fog use tax group **13136**. Studio games use 13174, Atlantis Protocol 14214. The public listing shows `taxRate` 0 and `price` 0 for every pool, so the rate behind 13136 is not visible. | same | 13136 is very likely the 9% group (rooms and Brain Fog are all 9%); confirm in the Quinbook backend. Use it as `--taxgroup` for Q1. |
+| Q6 | Sherlock's Brain Fog in the same company? | `q6-companies-products.mjs` | **Proven: yes.** "Sherlock's Brain Fog" (iEvent 21097, own location) is in company 1905170 with The Vault (12770), The Architect (12943) and The Alchemist (14287), all at location "Beurs van Berlage". Other active events in the same company: Atlantis Protocol (18273), Time Crimes (21010), Parlay-1 (21022). | `GET /v1/event?onlyactive=true` 200, x-request-id `722d7bcc7b5d4600b4eea26959ca6b31` | One coupon can in principle cover the Beurs rooms and Sherlock's Brain Fog. Studio games (Time Crimes, Parlay-1) and Atlantis Protocol are in the same company, so the restriction to the Beurs rooms + Sherlock's Brain Fog must come from event attachment (Q1d), not from the company. |
+| Q6 | Tax group for the voucher | Same call | All current ticket pools of the Beurs rooms and Sherlock's Brain Fog use tax group **13136**. Studio games use 13174, Atlantis Protocol 14214. The public listing shows `taxRate` 0 and `price` 0 for every pool, so the rate behind 13136 is not visible. | same | 13136 is very likely the 9% group (rooms and Sherlock's Brain Fog are all 9%); confirm in the Quinbook backend. Use it as `--taxgroup` for Q1. |
 
 | Env | Is api3 really production despite "DEV" / "Beta - test system"? | Read the newest discount coupons (dates and counts only, no codes or customer data) | **Real, current data.** The company holds 6,873 discount coupons. The newest was created 2026-12-02 (four days before this check), others on 2026-12-01, 11-27, 11-24, 11-08, most tied to a customer. One coupon created 2026-10-23 was used 4 times for EUR 35.85 in total. Coupon ids are around 4.5 million, i.e. a shared multi-tenant database. Orders and the calendar could not be read (403), so the last booking date is not checked. | `GET /v1/coupons/discount?length=50&sortby=created_at&sortdir=desc` 200, x-request-id `56b2081fa7ac42058ead28aa298e8742` | api3 holds Sherlocked's live data, so it is production in practice; the "DEV" / "Beta" labels look like a configuration label, not a separate test system. Keep treating it as LIVE. Still worth one question to Quinbook. |
 
@@ -55,7 +55,7 @@ Credentials present as env vars. Read-only calls plus one permission probe that 
 | Q1 | Permission now OK? | `q1 --probe` | `POST /v1/coupons/cash` without body: 400 `ERR_1004 missing_body` (was 403). `GET /v1/coupons/cash`: 200, 2,522 cash coupons in the company. | probe x-request-id `e36cc17d075b409997dba9142270c4d3`; list `61833e190c9f4d1280d0192726117b06` | Permission fixed. |
 | Q1 | Which tax group do real vouchers use? | Same list (5 newest, no codes printed) | All five use `iTaxGroup` 13136 with `soldTaxRate` 9. They carry a sale price: e.g. credit 202.75 sold for 199, credit 159 sold for 159. `availableCount` 100, `validEvents` empty (not restricted to rooms). | same | 13136 is the 9% group (proven). Real vouchers today come from sales (orders), not bare API coupons, and are not restricted to rooms either. |
 | Q1a | Create a EUR 150 value coupon by API | `q1 --execute --taxgroup 13136`: `discountAmount` 150, `availableCount` 1, `oncePerOrder` true, valid 30 days, no customer, no day/slot fields | **Proven: works.** HTTP 200, `iCoupon` 4571437, `type` cash, `iCustomer` null, `iValidCustomer` = the company (1905170), all slot fields null, `iTaxGroup` 13136, `soldPrice` null, `publicUrl` for a PDF, `fileStatus` pending. Read back by id (200), found by code (200), used count 0. | create x-request-id `a90160402da749e2993cbfb9e2bb8c3f`; by id `2a30617893bc4677a79bb3e8e5e4391c`; find `05d91cf75e1f4d388c70294225b7f00c` | **Gate passed**: a value voucher of a fixed amount, not tied to a customer, valid any day, can be created by API. A bare coupon has no sale price (`soldPrice` null), so Quinbook does not know it was sold at 85%. |
-| Q1d | Restrict to the Beurs rooms + Brain Fog | `POST /v1/event/{id}/coupons {iCoupon}` for 12770, 12943, 14287, 21097 | **Not possible via the API.** 403 `"Forbidden : Access to internal API is forbidden for api users"` on all four (and on GET). | x-request-ids `a0cb9c332fd24cc7bd5495283d23da30`, `f9f78905684a4c71b40ca47429799552`, `cbd6cae04a1746679a1ced027b4aa1f7`, `af2e6cfb993d4e4aa0a4a513c0d11f74` | The event-coupon route is internal. Options: Quinbook opens it (or adds `validEvents` to the create DTO), restriction set by hand in the backend, or accept an unrestricted voucher (as all current vouchers are). Rik's call. |
+| Q1d | Restrict to the Beurs rooms + Sherlock's Brain Fog | `POST /v1/event/{id}/coupons {iCoupon}` for 12770, 12943, 14287, 21097 | **Not possible via the API.** 403 `"Forbidden : Access to internal API is forbidden for api users"` on all four (and on GET). | x-request-ids `a0cb9c332fd24cc7bd5495283d23da30`, `f9f78905684a4c71b40ca47429799552`, `cbd6cae04a1746679a1ced027b4aa1f7`, `af2e6cfb993d4e4aa0a4a513c0d11f74` | The event-coupon route is internal. Options: Quinbook opens it (or adds `validEvents` to the create DTO), restriction set by hand in the backend, or accept an unrestricted voucher (as all current vouchers are). Rik's call. |
 | Q1d | Does the unrestricted coupon pass on other games? | Coupon tester `GET /v1/coupons/{id}/test?sku=` | Valid on The Vault weekdays (213768), The Alchemist weekdays (214746) **and Time Crimes (220810, Studio)**. | tester 200 x3 | As expected for an unrestricted coupon. Caveat: the tester's documented reason keys have no event check, so this does not prove how a restricted coupon would behave. |
 | Q3 | Mail on creation? | Observed after create | No mail field, no customer, nothing sent. A PDF is generated asynchronously (`fileStatus` pending, `publicUrl` set). | create response | Confirms desk research: a bare API coupon is not mailed by Quinbook. |
 | Cleanup | Remove the test coupon | `q1-cleanup --execute` | Disable 200, delete 200, then `GET /v1/coupons/4571437` 404 and find-by-code 404 `ERR_3009 "Coupon has been deleted"`. | disable `cf8dbe21d17b447883c7d3e4102712c8`; delete `28b29a38fed4442eb622a4df594642eb`; find `fc322b3e4ad0438dbf5c058b0c9ff88f` | Removed. |
@@ -74,7 +74,7 @@ Quinbook's backend menu "Promotions" has three things: Campaigns, Coupon overvie
 
 Evidence: `GET /v1/coupons/discount?campaignid=17157` 200 (total 250, x-request-id `20b364e6c4394008bafe87ab5e7d322e`), detail of one coupon shows the inherited restriction; `GET /v1/campaign`, `/v1/campaign/17157`, `/v1/campaign/17157/coupons` 403 (x-request-ids `01afd6b566364cd6a271126b41065ed1`, `d24c87ade7b44c558ccde2883394e0aa`, `68c8df92681c4c0eb6a76d52b213f47b`).
 
-Possible route without Quinbook changes ("pool route", untested): Rik creates a campaign in the backend restricted to the Beurs rooms + Brain Fog with a pool of single-use coupons. Our page reads unused codes with `GET /v1/coupons/discount?campaignid=...`, sets the amount and a marker with `PUT /v1/coupons/{id}` (`discountAmount`, `description`), and mails the code. Open: whether a campaign allows a fixed EUR amount, whether the PUT is allowed and keeps the restriction, and the accounting effect: a discount coupon lowers the booking price (no remaining balance, no sale price in Quinbook), unlike a value voucher. Needs a `TEST-` campaign from Rik and the accountant's view.
+Possible route without Quinbook changes ("pool route", untested): Rik creates a campaign in the backend restricted to the Beurs rooms + Sherlock's Brain Fog with a pool of single-use coupons. Our page reads unused codes with `GET /v1/coupons/discount?campaignid=...`, sets the amount and a marker with `PUT /v1/coupons/{id}` (`discountAmount`, `description`), and mails the code. Open: whether a campaign allows a fixed EUR amount, whether the PUT is allowed and keeps the restriction, and the accounting effect: a discount coupon lowers the booking price (no remaining balance, no sale price in Quinbook), unlike a value voucher. Needs a `TEST-` campaign from Rik and the accountant's view.
 
 ### Quinbook setting: vouchers and a different tax rate (2026-12-06, Rik's screenshot)
 
@@ -82,7 +82,7 @@ Quinbook backend setting "Allow vouchers to be redeemed for experiences and item
 
 Meaning, with our voucher in tax group 13136 (9%):
 - Anything at another rate cannot be paid with the voucher. Merch at 21% is blocked by this alone.
-- Anything at 9% outside the Beurs rooms and Brain Fog is **not** blocked by it: the Dream Journal (9%), and the Studio games (group 13174) and Atlantis Protocol (group 14214) if their rate is also 9%.
+- Anything at 9% outside the Beurs rooms and Sherlock's Brain Fog is **not** blocked by it: the Dream Journal (9%), and the Studio games (group 13174) and Atlantis Protocol (group 14214) if their rate is also 9%.
 - The rate behind a tax group is not visible through the API: `GET /v1/event/{id}` returns `taxRate: 0` for every ticket pool (x-request-ids `2936e3be700a4fba835f947b06d3e897` Vault, `39fd60892ded4f0b8cda803d6e3835e7` Time Crimes). Rik must look up the rate of groups 13174 and 14214 in the backend.
 - Update 2026-12-06 (Rik, backend): the Quinbook item "Mary's Dream Journal" has tax tariff "products" at 21%. That is wrong: it is a book and must be 9% (Rik's decision, see DECISIONS.md); SumUp already sells it at 9%. Once fixed, a 9% voucher can be spent on it, which Rik accepts. (Earlier notes here read "Mary's" as Parlay and then as merch; both were misheard and are withdrawn.) Still unknown: the rate of group 13174 (Time Crimes, Parlay-1) and group 14214 (Atlantis Protocol).
 - VAT: with this setting on No, a voucher can only be spent at its own rate, which is what a single-purpose voucher needs (VAT known at sale). Keep it on No.
@@ -98,12 +98,12 @@ Permissions to grant the API-User "after-sales-beurs" for the rest of phase 0: `
 | Q1a | Can a EUR 150 value coupon be created by API? | Desk research | **Documented: yes.** `POST /v1/coupons/cash` (added 2026-07-09 per changelog). Body `CreateCashCouponRequest`: `discountAmount` (value, > 0), `iTaxgroup` or `iTax`, `description`, `alias` (main code is auto-generated, alias is an optional second code), `validFrom` (default yesterday), `validUntil` (default +3 years), `availableCount` (default 100), `oncePerOrder` (default false), `taxFree`, `iCustomer`, `iValidCustomer`, `validSlotDays/Start/End`. Response `CouponDto` (`iCoupon`, `code`, `availableAmount`, `validEvents`, `validStockKeepingUnits`, ...). No mail/send flag. **Live creation: Not run: credentials missing.** | swagger `POST /v1/coupons/cash`; `GET /v1/doc/structure` -> `requiredPermissions: ADD-CASHCOUPONS` (only that one). Unauthenticated `GET /v1/coupons/cash` -> 401, x-request-id `0ea1765965a44c7c877f6fc5a8351d59` (route exists). | Feasible on paper. Must set `iTaxgroup`: `GET /v1/coupons/find/{code}` documents error `409 COUPON_MISSING_TAXGROUP` for a cash coupon without tax group, so a coupon without one cannot be redeemed. The 9% tax group id is read from the rooms' ticket pools (`q6`). |
 | Q1b | What was the earlier 403? | Desk research on permissions per endpoint | **Most likely: the API-User lacks `ADD-CASHCOUPONS`.** Discount coupons (`POST /v1/coupons/discount`, `POST /v1/coupons`) accept `ADD-CASHCOUPONS` **OR** `MANAGE-CAMPAIGNS`; cash coupons (`POST /v1/coupons/cash`) accept **only** `ADD-CASHCOUPONS`. An API-User with only `MANAGE-CAMPAIGNS` produces exactly what we saw: discount coupons work (proven Aug 2026), cash coupons are refused. The ErrorCodes page: "403 Forbidden: token valid but the caller lacks the required permission. Check the permissions of the API-User." **Not proven: credentials missing.** | `GET /v1/doc/structure` (x-request-id `3a06034fc3f54d44beff6b27ceea5939`): `POST /v1/Coupons/cash` -> `ADD-CASHCOUPONS`; `POST /v1/Coupons/discount` and `POST /v1/Coupons` -> `ADD-CASHCOUPONS OR MANAGE-CAMPAIGNS`. ErrorCodes page. | Ranked causes and the request that separates them: see "The 403" below. Likely fix: Quinbook admin (or support@quinbook.com) gives the API-User "Add Vouchers" (`ADD-CASHCOUPONS`) and "List Vouchers" (`LIST-CASHCOUPONS`). |
 | Q1c | Not tied to one customer, valid any day? | Desk research | **Documented: yes.** Leave `iCustomer` and `iValidCustomer` empty ("company-wide when omitted"); leave `validSlotDays/Start/End` empty ("null = no restriction"). | swagger `CreateCashCouponRequest` field descriptions. | OK on paper. These fields cannot be changed after creation (`PUT /v1/coupons/{id}` docs), so get them right at create time. |
-| Q1d | Usable only on the Beurs rooms and Brain Fog? | Desk research + unauthenticated route probes | **Partly documented, not proven.** The coupon model has `validEvents` and `validStockKeepingUnits` ("empty = all allowed"), but the cash-coupon create and update DTOs have **no** field for them. The changelog (2026-07-07) lists `GET/POST /v1/event/{iEvent}/coupons` and `DELETE /v1/event/{iEvent}/coupons/{iCoupon}` ("attach a coupon" to an event); these are **not** in the public swagger, body shape unknown. Live probe shows the route exists. | Unauthenticated: `GET /v1/event/1/coupons` -> 401 (x-request-id `dc523c670d73402f823bcf983206c504`), control `GET /v1/event/1/zzzz` -> 404 (`b9b10f862a76422bb1904dec0ca70967`), `GET /v1/event/1/coupons/2` -> 405 (`9cb861b4dd3c43d9905ade885115a849`, i.e. a DELETE route exists there). | Restriction to rooms is likely possible by attaching the coupon to each room event after creation (`q1 --attach-events`, experimental body `{iCoupon}`). Whether that also blocks merch/games is only answered by Q2. Ask Quinbook for the body of `POST /v1/event/{iEvent}/coupons`. |
+| Q1d | Usable only on the Beurs rooms and Sherlock's Brain Fog? | Desk research + unauthenticated route probes | **Partly documented, not proven.** The coupon model has `validEvents` and `validStockKeepingUnits` ("empty = all allowed"), but the cash-coupon create and update DTOs have **no** field for them. The changelog (2026-07-07) lists `GET/POST /v1/event/{iEvent}/coupons` and `DELETE /v1/event/{iEvent}/coupons/{iCoupon}` ("attach a coupon" to an event); these are **not** in the public swagger, body shape unknown. Live probe shows the route exists. | Unauthenticated: `GET /v1/event/1/coupons` -> 401 (x-request-id `dc523c670d73402f823bcf983206c504`), control `GET /v1/event/1/zzzz` -> 404 (`b9b10f862a76422bb1904dec0ca70967`), `GET /v1/event/1/coupons/2` -> 405 (`9cb861b4dd3c43d9905ade885115a849`, i.e. a DELETE route exists there). | Restriction to rooms is likely possible by attaching the coupon to each room event after creation (`q1 --attach-events`, experimental body `{iCoupon}`). Whether that also blocks merch/games is only answered by Q2. Ask Quinbook for the body of `POST /v1/event/{iEvent}/coupons`. |
 | Q2 | Behaviour when redeemed; partly used; other rooms/merch | Desk research; script prepared | **Not run: needs Rik's OK** (a cart with a slot can hold a real slot; checkout creates a live booking). Documented: `availableAmount` = "remaining redeemable amount for value-coupons" (`-1` = not tracked, derive `discountAmount - usedAmount`); `availableCount` decreases per use (`-1` = unlimited); `oncePerOrder` blocks stacking the same coupon in one order. Coupon tester `GET /v1/coupons/{id}/test?sku=&slotstart=` is read-only, but its documented reason keys (`invalid_stocktype`, `invalid_thru`, slot keys, ...) contain no event/SKU-restriction key. Cart price preview without order: `GET /v2/order/cart/{id}/calculate` (`totalDiscount`, `couponErrors` per item). | swagger `CouponDto`, `GET /v1/coupons/{id}/test`, `CartCalculateItemDto.couponErrors`. | Quinbook tracks a remaining balance, so "EUR 200 on a EUR 159 booking" will either leave EUR 41 (if `availableCount` > 1) or forfeit it (count 1). That is a choice for Rik, not a Quinbook limit. Room/merch restriction still unproven. |
 | Q3 | Does Quinbook mail an API-created code? | Desk research; script prepared | **Documented: no mail on creation** (no send/mail field on `POST /v1/coupons/cash`, nothing in docs). Other routes, all **Not run** (need Rik's OK and an internal address): (R1) sell the voucher as an order and let the order confirmation carry it, resend with `POST /v2/order/{iOrder}/resend-confirmation`; a stock item with `generateDocument=true` creates the voucher PDF on purchase. (R2) `POST /v1/coupons/export` with `exportType:"cashcoupon"` and `exportRecipient` other than `me`: "each coupon is mailed individually to its assigned contact"; dangerous with a loose filter (could mail real customers). (R3) `POST /v1/coupons/{id}/file` queues the voucher PDF; `CouponDto.publicUrl` is a signed PDF link we could mail ourselves. | swagger `POST /v1/coupons/cash`, `POST /v1/coupons/export` (`ExportCouponsRequest.exportRecipient`), `POST /v1/coupons/{id}/file`, `StockItemDto.generateDocument`, `POST /v2/order/{iorder}/resend-confirmation`. | A bare API coupon is not mailed by Quinbook. Quinbook mail is realistic only via R1 (order route, Q4) or R2 (export, coupon tied to the guest as contact). R3 needs our own mail (Resend). |
 | Q4 | Sell the voucher as an order: credit 150, price 127.50, 9% VAT, SumUp payment | Desk research; script prepared | **Not run: needs Rik's OK** (live order + invoice). Documented building blocks all exist: stock items of `type: DIGITAL`, `digitalType: COUPON` ("vouchers bought via this item"), with **separate** `digitalValue` (credit) and `price` (paid), `taxrate`/`iTaxgroup` per item, `VARIABLE` type with `digitalMin/Max/Steps/FreeInput` for a free amount. Sold vouchers carry `soldPrice`, `soldPriceNet`, `soldTaxRate` ("value 160, sold for 140 -> 140"); manually created vouchers have these null. Order shows `issuedCoupons`. Payment: `POST /v2/order/{iOrder}/payments` with offline handler `pos_*` (e.g. `pos_card`) and `reference` (SumUp transaction code). Cart flow: `POST /v2/order/cart/items` -> `GET .../calculate` -> `POST .../checkout` (`silent`, `paymentHandler`, `internalInfo`, `Idempotency-Key` header). | swagger `StockItemDto`, `StockItemDigitalType` enum `[COUPON, ESPOTO, TABGAME, GAME, GENERIC, VARIABLE]`, SKU source enum includes `Coupons`, `CouponDto.soldPrice*`, `OrderV2ResponseDto.issuedCoupons`, `RecordPaymentRequestDto`, `CheckoutRequestDto`. | The order route is the one that matches "credit and price are two numbers" and "VAT at sale on the amount paid": Quinbook records what was paid. Open: whether a voucher item exists today (`q5` lists DIGITAL items), whether the free amount at 85% works, and how Quinbook books VAT at redemption (`usedSoldPriceNet` is documented as "the value that counts as revenue at redemption", so the accountant must check the reports). |
 | Q5 | Items: stock, variants, locations; readable/writable by API? | Desk research + unauthenticated route probes | **Documented:** read via `GET /v1/stock/{language}` (`items` + `categories`). Stock: `totalStock`, `minStock`, `hasStock`. Variants: article groups (`iStockItemGroup`, `groupName`, `groupLabel`), each variant its own item with own price and stock. **Locations: no field.** **Write: no stock-write endpoint in the public swagger.** Changelog mentions more stock routes not in the public swagger: `GET /v1/stock/items/{id}`, `GET /v1/stock/movements`, `GET /v1/stock/skus`, categories create/sort, CSV export. **Live read: Not run: credentials missing.** | swagger `GET /v1/stock/{language}`, `StockItemDto`. Unauthenticated `GET /v1/stock/skus` -> 401 (`614661684a604f589cf531da43136a1c`), control `/v1/stock/skus/zzzz/zzzz` -> 404 (`bb38f80aff344ac8a8c8d82180e5b777`). | Stock and variants are readable; stock goes down through orders (`itemsCount`, movements), but there is no documented API to set stock or create items, and no locations. Item maintenance stays in the Quinbook backend. |
-| Q6 | Brain Fog in the same company as the Beurs rooms? | Desk research; script prepared | **Not run: credentials missing.** Documented: coupons are company-scoped ("coupons from other companies are masked as COUPON_NOT_FOUND"). Tokens carry one active company (`company_id`); `GET /v1/me?compact=true` returns the active company plus a switchable list; `switch_company` grant (with refresh_token + company_id) switches. Events: `GET /v1/event` (filters `ieventlocation`, `onlyactive`), each with `locationName` and ticket pools (`iSku`, `taxRate`, `iTaxGroup`). | swagger `GET /v1/coupons/find/{code}`, `POST /v1/auth/token` (switch_company), `GET /v1/me` (`compact`), `GET /v1/event/{ievent}`. Unauthenticated `GET /v1/event` -> 401. | If Brain Fog sits in another company, one coupon cannot cover both. `q6` lists all events of the active company and the companies the API-User can switch to. |
+| Q6 | Sherlock's Brain Fog in the same company as the Beurs rooms? | Desk research; script prepared | **Not run: credentials missing.** Documented: coupons are company-scoped ("coupons from other companies are masked as COUPON_NOT_FOUND"). Tokens carry one active company (`company_id`); `GET /v1/me?compact=true` returns the active company plus a switchable list; `switch_company` grant (with refresh_token + company_id) switches. Events: `GET /v1/event` (filters `ieventlocation`, `onlyactive`), each with `locationName` and ticket pools (`iSku`, `taxRate`, `iTaxGroup`). | swagger `GET /v1/coupons/find/{code}`, `POST /v1/auth/token` (switch_company), `GET /v1/me` (`compact`), `GET /v1/event/{ievent}`. Unauthenticated `GET /v1/event` -> 401. | If Sherlock's Brain Fog sits in another company, one coupon cannot cover both. `q6` lists all events of the active company and the companies the API-User can switch to. |
 
 ### The 403 on creating a cash coupon
 
@@ -132,7 +132,7 @@ Desk research run: none. Live run 2026-12-06: one cash coupon `TEST-VOUCHER-150`
 3. **Q2 (OK needed)**: yes to a test booking; which room and a far-future quiet slot it may use; one room or game the voucher must NOT work on; one merch item. Plus: single-use voucher (rest forfeited) or keep the remaining balance (`availableCount`)?
 4. **Q3 (OK needed)**: an internal Sherlocked email address, and an internal test contact in Quinbook. Never a guest.
 5. **Q4 (OK needed)**: yes to one live order plus invoice (afterwards cancelled, which leaves a credit note), paired with the SumUp stream's EUR 1 test payment. And: does a voucher item (digital, type coupon, value 150, price 127.50, 9%) exist in Quinbook, or may one be created as `TEST-VOUCHER-ITEM` in the backend? The public API has no endpoint to create items.
-6. **Ask Quinbook**: is api3 production (status says DEV, swagger says beta)? Body of `POST /v1/event/{iEvent}/coupons`? Does a voucher bought via a coupon item get mailed to the buyer? Can one voucher work across two companies (if Brain Fog is separate)?
+6. **Ask Quinbook**: is api3 production (status says DEV, swagger says beta)? Body of `POST /v1/event/{iEvent}/coupons`? Does a voucher bought via a coupon item get mailed to the buyer? Can one voucher work across two companies (if Sherlock's Brain Fog is separate)?
 
 ### Conclusion per option, from Quinbook's point of view
 
@@ -201,7 +201,7 @@ Documented (Quinbook help), not tested. What it settles for option C:
 
 | Question | Result | Evidence |
 |---|---|---|
-| VAT on Beurs rooms and Brain Fog orders | 9% on every line | `GET /v2/order?ievent=12770` / `21097` and `GET /v2/order/{id}`, x-request-ids `7960a840983b4f4c94a460c4bb3f4db9`, `f81534b9ec7b402fb83a4e90c8c8f23b` |
+| VAT on Beurs rooms and Sherlock's Brain Fog orders | 9% on every line | `GET /v2/order?ievent=12770` / `21097` and `GET /v2/order/{id}`, x-request-ids `7960a840983b4f4c94a460c4bb3f4db9`, `f81534b9ec7b402fb83a4e90c8c8f23b` |
 | VAT on Atlantis Protocol | 21% (orders Nov 2025) | `GET /v2/order?ievent=18273`, `d726eb3c128941f6ae61a49a935f4953` |
 | Studio (group 13174) and merch in Quinbook orders | None found: no Time Crimes, Parlay-1, Studio extras or merch lines in the latest 6,000 orders (2025-11-17 to 2026-12-06). The `isku` filter returns 0 even for the sweater with 7 historic orders | list scan, `dbd38f491e8b4018b909125dfb4c6f83` |
 
@@ -249,7 +249,7 @@ Update 2026-12-06: merch sale as a Quinbook order with automatic stock decrement
 
 What still limits a voucher today: the setting "vouchers not on a different tax rate" (No) keeps 9% vouchers off everything at 21% (merch, Atlantis Protocol). Remaining gap: anything else at 9%. Known: the Studio games (Time Crimes, Parlay-1, tax group 13174, rate unknown), room extras in group 13136 (admin fee, extra player, celebration package; arguably fine), other voucher items in 13136, and Mary's Dream Journal once fixed to 9% (Rik accepts).
 
-Fallback route if the gap is not acceptable: sell a plain item (not a voucher) for the price at 9%, then create a fixed-amount discount code in a dedicated campaign restricted to the Beurs rooms and Brain Fog (`POST /v1/coupons/discount?campaignid=`; coupons inherit the campaign's events, proven). Costs: Rik creates the campaign in the backend (campaign create is internal); the code is not in Quinbook's voucher inventory; Quinbook does not mail it automatically (own mail or the coupon PDF route); accountant must confirm the VAT (VAT at sale on the item, later VAT on the discounted booking).
+Fallback route if the gap is not acceptable: sell a plain item (not a voucher) for the price at 9%, then create a fixed-amount discount code in a dedicated campaign restricted to the Beurs rooms and Sherlock's Brain Fog (`POST /v1/coupons/discount?campaignid=`; coupons inherit the campaign's events, proven). Costs: Rik creates the campaign in the backend (campaign create is internal); the code is not in Quinbook's voucher inventory; Quinbook does not mail it automatically (own mail or the coupon PDF route); accountant must confirm the VAT (VAT at sale on the item, later VAT on the discounted booking).
 
 ## Quinbook's answer on the SumUp payment option (Leon, Quinbook team, received 2026-12-07)
 
@@ -266,3 +266,370 @@ Consequence for option C: Quinbook does not start the payment on the Solo, so th
 |---|---|---|---|---|
 | Can the app set the price of a voucher line (85%)? | `POST /v2/order/cart/items {iSku:238525, quantity:1, manualAdjustment:X, manualAdjustmentNotice:"TEST-85pct"}` then `GET calculate`, carts deleted afterwards. X = -0.15 and X = 0.85 | X=-0.15: line total -0.15 (negative). X=0.85: line total 0.85, VAT 9% = 0.07 on 0.85 | x-request-ids 3c03b47e26a64d829b2c6519c3d669a8, 53d6137b6d1543ce8fd6cb2a51385fb9; out/manual-adjustment-cart-test.jsonl | `manualAdjustment` is the new absolute line price, not a delta. VAT follows the adjusted price. The voucher value still comes from the item (`digitalValue`). |
 | Is there a free-amount voucher item to test the value side? | Scanned all 102 items in `/v1/stock/en` for `digitalFreeInput`/`digitalMin` | None set on any item | tool output | Variable value not testable yet: needs a TEST free-input voucher item created by Rik in the backend. |
+
+## Phase 1: room prices, guests per slot, catalogue sync (Quinbook stream, 2026-12-08, read-only)
+
+Only GET calls; no carts, orders, coupons or other data created. Endpoints checked first in Quinbook's own API description (`GET /v1/doc/structure`, generated 2026-12-08T12:40Z, 94 endpoints). Script: `scripts/phase1/q-rooms-guests-catalogue.mjs` (reuses `scripts/phase0/lib.mjs`; prints field names and counts only). Raw logs in `scripts/phase0/out/p1-*.jsonl` (gitignored). No personal data in this section.
+
+### 1. Room prices
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Does the event read give room prices? | `GET /v1/event/{iEvent}` for 12770, 12943, 14287, 21097 | Ticket pools listed (name, `iSku`, `minOrder`/`maxOrder`), but `price` 0 and `prices`/`quantityPrices`/`priceMatrix` null on every pool | x-request-ids `9ded90cf817c4a1782d6eb6b72b38db4`, `ed09be3d2635443c86cd14fbdebef265`, `fafed565c1ab440a95a48725ce135e65`, `91682ab5d31a4483a2ff7a3524c2134e` | The event read is not enough |
+| Can we read the real price per room and player count? | `GET /v1/Event/{iEvent}/ticketpools/{iTicketpool}/prices` (documented, perm `LIST-EVENTS`) for the current pools | **Yes.** One price row per player count, `type: "total"` (price for the whole booking), with `minOrder = maxOrder = players`, `validFrom`/`validThru`, `disabledAt` null for live rows. Same rows also in `prices` of `GET /v1/Event/{iEvent}/ticketpools/{iTicketpool}` | see table below | Real booking prices are readable by API; no stand-in needed |
+| Weekday vs weekend? | Pool names, plus `GET /v1/Slots/event/{iEvent}/{date}` for Tue 2026-12-08, Sat 2026-12-12, Fri 2026-12-25 | Each room has two live pools: "Weekdays" and "Weekends / Holidays". Each slot carries `iTicketPool`: Tue and Fri 25 Dec use the Weekdays pool, Sat uses the weekend pool | slots x-request-ids `8bb5c3b955ee4396b8b8f19344fa7b91` (Vault Tue), `385c30208a4b42b4ade97f7d25b380ca` (Vault Sat), `44f3bc1134d34b89a300faa592cae1db` (Vault 25 Dec) | Take the price from the slot's `iTicketPool`, never from the weekday in code. Note: 25 December is on the **Weekdays** tariff for Vault and Architect (Alchemist is blocked that day), so "Holidays" is not applied automatically; check in the backend if that is intended |
+| Sherlock's Brain Fog | Same calls on event 21097 | One pool "Launch discount" (sku 221980), no weekday/weekend split. Slot-based (`type: SLOTS`, 6 seats); no slots today (Tuesday), 5 on 2026-12-09 | prices `b6dbb908b142422bb781e42d06402404`, slots `669b5f2898f2431f92f69105f347cace` | Readable like the rooms; one tariff for all days |
+| Old pools | Same | Many pools named `OLD - ...` are still `deleted: false`, `visibleOnline: true` | event reads above | The app should only use the pool a slot points to (or filter out `OLD`) |
+
+Current prices (EUR per booking, from the prices endpoint on 2026-12-08):
+
+| Room (event) | Pool (sku) | 2p | 3p | 4p | 5p | 6p | 7p |
+|---|---|---|---|---|---|---|---|
+| The Vault (12770) | Weekdays 67143 (213768) | - | - | 199 | 209 | 219 | 239 |
+| The Vault | Weekends / Holidays 67146 (213771) | - | - | 209 | 219 | 229 | 249 |
+| The Architect (12943) | Weekdays 67371 (214764) | 149 | 149 | 159 | 169 | 179 | - |
+| The Architect | Weekends / Holidays 67374 (214767) | 159 | 159 | 169 | 179 | 189 | - |
+| The Alchemist (14287) | Weekdays 67365 (214746) | 219 | 219 | 229 | 239 | 249 | - |
+| The Alchemist | Weekends / Holidays 67368 (214749) | 239 | 239 | 239 | 249 | 259 | - |
+| Sherlock's Brain Fog (21097) | Launch discount 69901 (221980) | 90 | 120 | 140 | 150 | 165 | - |
+
+x-request-ids (prices): Vault `38ed2cb6521947818e74b4877d7d3d9b` / `031a6e9b1971441d9792c9427ae89eba`, Architect `19fc1c51e58845aea97fc3f53660207d` / `150b35c3f001487190b615d72b37bd07`, Alchemist `e4b8d0168c1642cda81c2b752209a366` / `713b7832f5b44721925ef579bfbaf894`, Sherlock's Brain Fog `b6dbb908b142422bb781e42d06402404`.
+
+Stand-in (room voucher items in `GET /v1/stock/en`), documented for completeness: items named `<Room> | N players | All Days` (value = price = the **weekend** price, e.g. Vault 4p 209, Architect 2p 159, Alchemist 3p 239) and `15% <Room> | N players | Weekdays` (value = the **weekday** price, price = 85%). They match the pool prices today, but they are a copy that can drift, there are many duplicates and older `<BR>... special price` variants, and **Sherlock's Brain Fog has none** (only "Sherlock's Brain Fog Presale Deal", value 150, price 100). Not needed now that the pool prices are readable.
+
+Caveats: (1) the slot can carry its own price adjustment (`POST /v1/Slots/priceadjustment` exists); none seen on the slots read, but the price a guest actually paid is in the order (`items[].unitPrice`, `totalPrice`, `discount`), which can differ from the list price (vouchers, fees: e.g. a 7p Vault order of 242.75 against a list price of 239). (2) `taxRate` is 0 on every pool in the API (known, see Q6).
+
+### 2. Guests per slot
+
+Window: slots overlapping -90..+60 min around 2026-12-08 13:46 Europe/Amsterdam.
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Which slots ran or will run per room? | `GET /v1/Slots/event/{iEvent}/{yyyy-MM-dd}` (perm `LIST-BOOKINGS`) | Vault 12:00-13:00 booked, 14:00-15:00 booked; Architect 12:00 and 14:00 open (`type: mask`, not booked); Alchemist 12:00-13:30 booked, 14:00-15:30 booked; Sherlock's Brain Fog no slots today. `type` = `booking` (booked), `mask` (open recurring slot), `block`, `additional` | x-request-ids `6d0631cfb3b543e7a89553d5fbac9898`, `e18ad1a4128141e18a59b4e8f0fd6fd6`, `45cfa7ea2a86476e85a8d5ae8221972e`, `26bbc1623c7445c59534d3eeba35ff31` | Per-room slot list for "now" is readable. `start`/`end` are local Amsterdam wall-clock without zone; `startUtc`/`endUtc` (documented as UTC) came back **null**, so the app must apply Europe/Amsterdam itself |
+| Does the slot read carry the booking? | Same response | No: on booked slots `iOrder`, `iCustomer`, `order`, `bookCount` are null | same | Need a second call for the order |
+| Company calendar | `GET /v1/Slots/calendar/{dd-MM-yyyy}?timezone=Europe/Amsterdam` | 48 slots, 6 events. Booked slots carry `order` with `iOrder`/`iCustomer` and `customer` with name fields, but **no email** (fields: `id`, `iCustomer`, `firstName`, `lastName`, `language`, `orderCount`, `companyName`, `internalInfo`). Sherlock's Brain Fog is absent on days without slots | `280998df2abf4f5891c6cbb0ba7b40e7` | One call gives every room's slots plus the order id for "now". Good for the host's slot picker |
+| Order behind each slot | `GET /v2/order?iEvent={id}&dateField=serviceAt&dateFrom=today&dateTo=today` (documented filter) | One order per booked slot, `serviceAt` = slot start. List items already include `customer` with `emailAddress` (14 of 14 orders today) and `orderItems` (`iSku`, `skuName`, `quantity`, `unitPrice`, `totalPrice`, `iEvent`, `eventName`). One order can cover two rooms at the same time (Vault + Alchemist 16:00) | x-request-ids `dfcbd83715c3490696fef25f71746a13` (Vault), `3f62cc29cf0f473ba8c4de2616fd17c9` (Architect), `4d88208620d442d1848fbb5719272409` (Alchemist), `a2c13572a8c54e9dba08214256d5a234` (Sherlock's Brain Fog, 0 today; 31 in the next 30 days, `080e81aaef30419a95bbd4efccf9a4d5`) | Join slot to order on `items[].iEventSlot` (present on order items) or on `serviceAt` + `iEvent` |
+| Contact data: booker only, or players too? | `GET /v2/order/{iOrder}` for the 4 booked slots in the window and 6 others today | **Booker only.** `customer` fields: `iCustomer`, `emailAddress`, `firstName`, `lastName`, `phone1`, `country`, `language` (sometimes `gender`, `companyName`, address). `tickets`: one per player (7, 7, 4, 4 in the window) but each has only `iTicket`; **no `attendees`** on any ticket (documented `AttendeeDto` has name/email fields, but it is empty). Order item `attributes` keys: `language`, `i_eventslot`, `i_upselling`, `digital_value` (no player data) | window: `ba6c57ffe30e4cf19622f7c438eabb64`, `f2cfa4499d35456f86039f8bb5e67786`, `9c43bff012454139b5e04807d93cd7ac`, `7e6733903d7f498ab1e0e332121e108f`; others e.g. `a5bd8a5b1a1e4551af8066f0a916ff59`, `ef23d598b8834bd1b1902adc31324254` | The app can prefill the **booker's** email for a slot. Other players are not in Quinbook; the host types their email when the buyer is not the booker |
+
+Privacy note for the app: these reads return full booker name, email and phone. Show the host at most the booker's first name and a masked email (e.g. `j***@g***.com`) to pick from, keep the full address server-side, and never log it.
+
+### 3. Catalogue sync
+
+| Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| What does one `GET /v1/stock/en` give? | Read (perm `LIST-STOCK OR ADD-BOOKINGS OR EDIT-BOOKINGS`) | HTTP 200, 118 items, 11 categories in one response. Per item: `iSku`, `iStockItem`, `name`, `type`/`digitalType`, `price` (gross), `digitalValue` (voucher credit), `totalStock`, `minStock`, `hasStock`, `visibleOnline`, `visibleOffline`, `imageSmallUrl`/`imageMediumUrl`/`imageFullUrl` (all 118 filled), `iTaxgroup`, `sort`, `categoryIds` + `categorySorts`, `deletedAt`, `minOrder`/`maxOrder`. Per category: `iStockCategory`, `name`, `sort`, `visibleOnline`/`visibleOffline`, image URLs | `a918f94ec7ea4e7f943c82ea7d8615b4`, `b94806430bd747c9bf860a0280840d56` | Enough for a daily (or on-open) sync: categories, price, credit, stock, images, visibility in one call |
+| What it does not give | Same | `taxrate` 0 on all items (rate behind `iTaxgroup` not exposed); `iStockCategory`, `categoryName`, `orderCount`, `itemsCount` empty on every item; category `StockItems` null; no article groups (`iStockItemGroup` empty); no change timestamp (only `createdAt`) | same | Use `categoryIds`, not `iStockCategory`. Sync = full replace, no delta. Map `iTaxgroup` to a rate in config (13136 = 9%, 14214 = 21%) |
+| Are Rik's new categories there? | Same read | Four new categories created today 12:43-12:44: **Aftersale Vouchers** (5539), **Aftersale Clothing** (5542), **Aftersale Home** (5545), **Aftersale Specials** (5548), all visible online and offline, **0 items each**. **No "Test" category** yet | `b94806430bd747c9bf860a0280840d56` | Names differ from the brief ("Aftersale " prefix); the app should key on the ids, not the names |
+| Is `categoryIds` filled once items are assigned? | Count items per category via `categoryIds` | Yes for existing categories: 45 items carry `categoryIds` (e.g. `"2771,4599"`; "Aftersale \| Giftcards \| Shop" 26 items, "General Gift Card" 19, room categories 3-5). An item can sit in several categories | same | Mechanism proven on existing categories. For the new ones: re-run section 3 of the script after Rik assigns items; expected to fill the same way, not yet observed |
+| Visibility | Same | `visibleOffline` true on 109 items, `visibleOnline` on 70 | same | App filter: in one of the Aftersale category ids, `visibleOffline` true, `deletedAt` null |
+| `TEST-VOUCHER` | Same | sku 238525 now reads value 1.00, **price 1.00** (was 0.85 on 2026-12-06), no category | same | Rik changed it in the backend, or the earlier read differed; check before using it in a test |
+
+### Open questions for Rik (phase 1 Quinbook)
+
+1. 25 December reads the Weekdays tariff for The Vault and The Architect. Intended, or should holidays use "Weekends / Holidays"?
+2. Sherlock's Brain Fog has one tariff ("Launch discount") and no voucher items per player count. Fine for the app (it reads pool prices), but the name suggests a temporary price: is a regular tariff coming?
+3. Players other than the booker are not in Quinbook (no attendees). OK that the host types the email when the buyer is not the booker?
+4. Assign items to the four Aftersale categories (and create "Test" if still wanted) so the `categoryIds` check can be closed. Keep "Aftersale | Giftcards | Shop" (4599) or retire it?
+5. `TEST-VOUCHER` now reads price 1.00 instead of 0.85; did you change it?
+
+## Add players to an existing booking (Quinbook stream, 2026-12-08, docs + one cart test)
+
+Question from the orchestrator: the host picks today's booking, the app charges the price difference for N+k players, and after the SumUp payment the booking shows N+k players with the payment attached. Checked in Quinbook's API description (`GET /v1/doc/structure`) first. Only reads plus one cart that was deleted; no order touched, no mail sent.
+
+| # | Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|---|
+| 1 | List today's bookings with room, start, players, booker email | `GET /v2/order?iEvent={id}&dateField=serviceAt&dateFrom=today&dateTo=today` (see phase 1 section 2); docs: `search` param = "customer name, order number, invoice index, email", min 2 chars | **Works.** List items carry `serviceAt` (slot start), `customer.emailAddress`, `orderItems[]` with `iSku`, `skuName` (Weekdays / Weekends / Holidays), `quantity` (= players), `eventName`, `totalPrice`. `GET /v2/order/{id}` adds `items[].iEventSlot`, `slotStart`/`slotEnd`, `payments`. One order can hold two rooms | x-request-ids `dfcbd83715c3490696fef25f71746a13`, `4d88208620d442d1848fbb5719272409`, `a5bd8a5b1a1e4551af8066f0a916ff59` | "Just played / starting soon" = filter on `serviceAt` around now (Europe/Amsterdam); "search by email" = `search=` on the same endpoint (documented, not yet run with an email) |
+| 2a | Can an API user change the player count? | Docs | **Documented route:** `POST /v2/order/{iOrder}/to-cart` (perm `EDIT-BOOKINGS`) copies the order into a new cart with `iOrderSource`; `PATCH /v2/order/cart/{id}/items/{itemId} {quantity}` (perm `ADD-BOOKINGS`); `POST /v2/order/cart/{id}/checkout {iOrder, silent}` "updates (adopts) this existing order": unchanged items = patch in place, changed items = **a new order is created and the old one adopted** (receipts, tasks, pictures, survey carried over) | doc structure 2026-12-08 | The API user has both permissions (Q4 used them). Expect a **new order id** after the change, like the refund successor in Q4 |
+| 2b | Does Quinbook recalculate the price itself? | Cart only: `POST /v2/order/cart/items {iSku:214764 (Architect Weekdays), quantity:4, iEvent:12943, iEventSlot:22661701, slotStart:"2027-02-16T10:00:00", slotEnd:"2027-02-16T11:00:00"}`, `GET calculate`, `PATCH .../items/44011 {quantity:6}`, `GET calculate`, then `DELETE` cart 24364 | **Yes.** 4 players: `totalPrice` 159 (VAT 9%, 13.13). 6 players: `totalPrice` 179 (14.78). Matches the pool price table (4p 159, 6p 179), so the difference is 20.00 without the app doing price logic | add `6c97d702d9ab4180941d9cefde368b06`, calc 4p `10b69575fd674d28805eba2a6665c982`, patch `39a9f5fbd8a14758b97a95923dfd202b`, calc 6p `576bdf7358694d9ba442cc5094e62317`, delete `e8cb6a3f67e74a8ab2e936c0af7c3d5a`, read-back 404 `ERR_3003` `b9cf995cad5e4b049c9438e3c3502d15` | The app should not compute the difference from the price table itself: let Quinbook calculate the new total and charge `new total - totalPayed` |
+| 2c | Not yet proven | - | `to-cart` on a real order and `checkout` with `iOrder` were **not run**: they change a live booking and can reissue the invoice. Unknown: whether old payments move to the new order (so `totalPayed` is right), whether `silent:true` suppresses the change mail, whether the slot stays held during the edit, behaviour when N+k exceeds the pool `maxOrder` (Architect/Alchemist 6, Vault 7) | - | Needs one TEST run with Rik's OK (plan below) |
+| 3 | Attach the SumUp payment to the existing order | Docs + Quinbook's answer (2026-12-07) | `POST /v2/order/{iOrder}/payments {amount, paymentHandler:"sumup", reference:<SumUp transaction code>}` on the **new** order id from checkout. Partial amounts are allowed. Proven in Q4 for a new order (with `pos_card`) | Q4 `1445575c3df74f348dd2948a89d9573e` | Works the same way for the difference, once the order is updated |
+| 4 | Where does the per-player price for a slot come from? | Phase 1 section 1 | Slot (`GET /v1/Slots/event/{id}/{date}`) gives `iTicketPool`; `GET /v1/Event/{iEvent}/ticketpools/{iTicketpool}/prices` gives one `total` price per player count. The order item's `iSku` is the pool's SKU, so the booking itself tells which column (Weekdays or Weekends / Holidays) applies. Easiest: the cart `calculate` above | see phase 1 | No need for the "All Days" voucher items |
+| 5 | Fallback item | `GET /v1/stock/en`; same cart test | **"Extra Player fee"** exists: sku 129265, EUR 45.00 per unit, tax group 13136 (9%), offline orderable, standalone. Cart: 2 x 45 = 90, VAT 9% | add `087128a0590349f6b619a05ff74e7e75`, calc `ebc6533b4dcb4619bcac5eb30c574c41` | Fallback works as a separate order (cart + checkout + payment, like Q4) with `internalInfo: "add-players to order <iOrder>"`. Caveats: EUR 45 per player is **not** the pool difference (Architect 4p to 6p is +20 in total, Vault +10 per player), and the booking itself still shows N players |
+
+Test objects: cart 24364 (items 44011, 44014), created and deleted 2026-12-08 ~13:57; never checked out. Nothing left behind.
+
+Proposed TEST run (needs Rik's OK, writes a live order): book `Architect Weekdays` 4 players on a far-future slot for test contact 6736797 with `silent:true` and `internalInfo:"TEST-ADD-PLAYERS"`; record a EUR 1 `sumup`-style payment reference `TEST-...` (no real money); `to-cart`, `PATCH quantity 6`, `checkout {iOrder, silent:true}`; read the new order (players, `totalPayed`, payments carried over, invoice, mail); record the difference as a payment; then cancel with refund and confirm the slot is free again.
+
+Open for Rik: (a) OK for that TEST run? (b) price rule for added players: pool difference (Quinbook calculates, e.g. +20) or the flat "Extra Player fee" of EUR 45 per player?
+
+### Add-players TEST run: stopped before any write (2026-12-08 ~15:10)
+
+The orchestrator relayed Rik's OK for a TEST run on The Alchemist, 2027-01-20 10:00, Weekdays. Pre-check (read-only) found the slot **already booked**: the guard "stop if the slot holds a real booking" applies, so nothing was created.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Slots Alchemist 2027-01-20 | 10:00-11:30 `type: booking`; 12:00 to 22:00 open (`mask`) | `0eeffc2bdd5e49ef917eed152ae0a01d` |
+| Orders on that date (all statuses) | One order, 11895826, serviceAt 10:00, status 4 (PAYPENDING), not cancelled | `6a9448434eda42c0bacf17e6fa4c6b73` |
+| Is it a test order? | No sign of it: customer is **not** the test contact 6736797, `vendorType: onsite`, created 2026-12-08 14:08:50, no `internalInfo`, Weekdays x2 players, total 219, nothing paid | `b7cd015bb0024ed7938065c2bee5b9a6` |
+| Prices (pool 67365) | 4p 229, 5p 239 (difference 10), unchanged | `e61ddd5094864cdfb08178c8b3da8882` |
+
+Not touched: order 11895826. Next step needs a decision: run the same test on a free slot the same day (e.g. 12:00-13:30, `mask`), or confirm that 11895826 is someone's test booking. Rik's direct OK in this session is also still needed before any write.
+
+### What the booking portal already proves (read-only review, 2026-12-08)
+
+Source: `SherlockedTeam/sherlocked-booking-portal` at commit `846b58d` (read-only): `.claude/skills/quinbook/SKILL.md`, `src/lib/modify.ts`, `src/lib/topup-payment.ts`, `src/lib/room-policy.ts`, `docs/test-orders.md`, `docs/quinbook-mail-behaviour.md`.
+
+| Topic | Portal evidence | Meaning for us |
+|---|---|---|
+| Add-player flow | Live in production: `to-cart` -> `PATCH {quantity}` -> `calculate` -> delta = `total - totalPayed` -> checkout-adopt `{iOrder, customer}` | Same route as our docs reading; no need to re-prove the flow itself |
+| Successor after adopt | Original order is cancelled, a successor `iOrder` is created; writes on the original return 409 `V2_ORDER_CHANGED` with `details.successorOrder` (wrapper `mutateOrder` follows it) | App must follow the successor id, as seen in our Q4 refund |
+| Payment after adopt | Successor stays PAYPENDING with Amount Due = the top-up. Portal records it with `POST /v2/order/{successor}/payments {amount, paymentHandler:"transfer", reference}`; proven on test order 11404177 (status 4 -> 6, Amount Due 0) | Payment carry-over is proven: old payments stay, only the delta is due |
+| Price | Quinbook recalculates; Rik 2026-12-08: the extra-player price is whatever Quinbook calculates | Matches our cart test (159 -> 179) |
+| Known issues | (1) Custom-price/admin-discount orders give **negative** totals on recalculation: floor "to pay" at 0. (2) Cross-tariff `iSku` PATCH (weekday <-> weekend) is silently ignored. (3) `ERR_9999` catch-all: rebuild the cart, do not retry | Copy these guards into the host app |
+| Room policy (Rik 2026-05-10) | Architect 2-6, Vault 4-7, Alchemist 4-6 | Block "add player" above the max in the app |
+| Mail | Add-player checkout triggers a Quinbook order-update mail (German). Successor created via the API inherits `silent` from the original | Use `silent:true` if the guest should not get it; still to confirm for our flow |
+| **Host** | Quinbook support (2026-08-21): **production is `api.quinbook.com`**; `api3.quinbook.com` is their dev host (same database, offline during deployments, can carry breaking changes) | **Our scripts default to `api3`** (`scripts/phase0/lib.mjs`, unless `QUINBOOK_BASE_URL` is set). The app must use `api.quinbook.com`; future test runs too |
+
+Not proven by the portal, so the only things left for our TEST run:
+1. `paymentHandler: "sumup"` accepted on a successor order after adopt (portal uses `transfer`; Quinbook's Leon said `sumup` is accepted; the endpoint docs list `onsite, transfer, pos_*`).
+2. Mail behaviour with `silent:true` on both the create and the adopt checkout (no mail at all to the test contact).
+
+Reduced TEST plan (still needs Rik's direct OK in this session): free slot Alchemist 2027-01-20 12:00 (not the 10:00 slot, which holds order 11895826), test contact 6736797, `internalInfo "TEST-PLAYERS"`, `silent:true`; 4 players, record 229 with `transfer` reference `TEST-...`; `to-cart`, `PATCH quantity 5`, checkout-adopt `silent:true`; record the 10.00 delta on the successor with `sumup` reference `TEST-...`; read status and Amount Due; refund both payments, cancel the successor, confirm the slot is free; Rik checks his inbox for mail. Run against `api.quinbook.com`.
+
+### Add-players TEST run on Rik's order 11895826 (2026-12-08 ~16:49, Rik's direct OK "A", host api.quinbook.com)
+
+Rik chose option A in this session: use his own booking 11895826 (Alchemist 2027-01-20 10:00, 2 players, 219, unpaid, customer 2868085 = r\*\*\*@g\*\*\*.com, `silent:false`). No real money moved.
+
+| Step | Call | Result | Evidence (x-request-id) |
+|---|---|---|---|
+| 0 | `GET /v2/order/11895826` on **api.quinbook.com** | 200; our credentials work on the production host | `6f49d80cdefe47bab11be6cdc83a5d3a` |
+| 1 | `POST /v2/order/11895826/to-cart` | 200, cart 24379, item 44029 (sku 214746, qty 2) | `fcef3b79c02b4257817593600493fa77` |
+| 2 | `PATCH /v2/order/cart/24379/items/44029 {quantity:4}` | 200 | `2d34ad7efcad4516abb6fbde75417a60` |
+| 3 | `GET /v2/order/cart/24379/calculate` | total **229** (VAT 18.91) = pool price for 4p; Quinbook did the math | `982c270d46d94a1cbe8321444113da7b` |
+| 4 | `POST /v2/order/cart/24379/checkout {iOrder:11895826, customer:{iCustomer}, silent:true, internalInfo:"TEST-PLAYERS ..."}` | 200, **successor 11896420**, total 229 | `778abf94be814f10ae91539b1dc13413` |
+| 5 | Read successor and source | 11896420: status 4 PAYPENDING, 4 players, 229, `silent:true`. 11895826: status 102, last status CHANGED (replaced) | `99f7999d33bc4da7920d0523b7028455`, `d2e5d65a2f9449bc89f519e18f2ed3e6` |
+| 6 | `POST /v2/order/11896420/payments {amount:10, paymentHandler:"sumup", reference:"TEST-PLAYERS no real money"}` | **200, accepted**: payment 16284025, handler `sumup`, SUCCESS, totalPayed 10, completed false | `7616843c747d45fbadd45000205982ca` |
+| 7 | `POST /v2/order/11896420/payments/16284025/refund` | 200, **new successor 11896426**: +10 and -10 (REFUNDED), totalPayed 0 | `b53e9297fe4e4ea4841b36ec6adf425b` |
+| 8 | Orders on 2027-01-20 (all statuses) | Only 11896426 is active (status 4, 229, paid 0); 11895826 and 11896420 are replaced | `341fe1d35de7411496b4a542f99c8799` |
+
+Conclusions:
+- **`paymentHandler:"sumup"` works on a successor order** after checkout-adopt. Use it for the add-player top-up, with the SumUp transaction code in `reference`.
+- Quinbook calculates the new price itself (2p 219 -> 4p 229, +10).
+- Every change makes a new order id (adopt: 11895826 -> 11896420; refund: 11896420 -> 11896426). The app must always follow the newest id.
+- Mail: `silent:true` was sent on the checkout and is set on the successor. Whether any mail went out is for Rik to check in his inbox (r\*\*\*@g\*\*\*.com) for 2026-12-08 ~16:49.
+
+State left behind: booking now **11896426**, Alchemist 2027-01-20 10:00, **4 players**, total 229, unpaid, `silent:true`, `internalInfo` TEST-PLAYERS. Cart 24379 was consumed by the checkout. Not reverted to 2 players or cancelled: Rik decides.
+
+### Cleanup of the add-players test (2026-12-09, Rik's direct OK in this session)
+
+| Step | Call | Result | Evidence (x-request-id) |
+|---|---|---|---|
+| Pre-check | `GET /v2/order/11896426` | status 4, 4 players, 229, paid 0, customer 2868085, `internalInfo` TEST-PLAYERS, slot 2027-01-20 10:00: matches the test | `5a4162df4733405c86ea98f648441e16` |
+| Cancel | `POST /v2/order/11896426/cancel {reason:"TEST-PLAYERS cleanup"}` | 200, `success:true`, `refundMethod:"none"`, no fee, no coupon | `b581addffcd041fda7db65f438332a33` |
+| Read back | `GET /v2/order/11896426` | status 99, last status CANCELD | `a28d249337f54bc8bda9e63e2c6c325b` |
+| Slot | `GET /v1/Slots/event/14287/2027-01-20` | 10:00 is `mask` again (open) | `d8d51db1faa24f7899dd3a468c292cc6` |
+| Active orders that day | `GET /v2/order?iEvent=14287&dateField=serviceAt` | none | `d710a7c6b64e497fa13154dd9580b852` |
+
+All ids from the add-players test: source 11895826 (Rik's booking, replaced), successor 11896420 (replaced after refund), successor 11896426 (cancelled), cart 24379 (consumed), payment 16284025 (+10 sumup) and refund 16284040 (-10). Nothing active is left. Open: whether any Quinbook mail reached Rik for the 2026-12-08 ~16:49 change or this cancel.
+
+## Voucher wiring checklist (2026-12-09)
+
+Rik's answers in this session (2026-12-09), for the orchestrator to record in docs/DECISIONS.md:
+- Validity: **36 months** (Rik: already set up in Quinbook). Not checked by API yet: token requests are frozen since the 400 on 2026-12-09 ~20:55 UTC.
+- Expires at the end of the year: **no**.
+- Sold **only by hosts** at the Beurs: items visible offline/POS, not online.
+- Host name may go into the order's `internalInfo`, but that is not the commission system. **Host commission must be available in Sherlocked OS**, only for certain roles/permissions, **with a CSV download**.
+
+### Quinbook backend (Rik)
+
+| # | Task | Detail |
+|---|---|---|
+| 1 | Six voucher items | Type Digital, digital type Voucher. Value / gross price: 100/85.00, 125/106.25, 150/127.50, 200/170.00, 225/191.25, 250/212.50. Tax group "In Person Players" (13136, 9%). Validity 36 months, "expires at end of year" off. Short name, e.g. "Beurs Voucher €150" |
+| 2 | Visibility | Offline/POS on, online off |
+| 3 | Category | Aftersale Vouchers (5539); the app shows exactly this category |
+| 4 | Voucher PDF | Enable the "Discount" variable in the coupon template of these items (the Q4 PDF showed only the price paid, not the credit) |
+| 5 | Confirmation mail | Mention the credit in the template text (Settings > Templates) |
+| 6 | Cleanup later | Delete `TEST-VOUCHER` (sku 238525) when testing is done |
+| 7 | Unblock API user | Check that API user "after-sales-beurs" is active and whether the secret was regenerated (400 "Invalid Credentials / Inactive user" since 2026-12-09) |
+
+### App (proven Quinbook calls, host api.quinbook.com)
+
+1. Catalogue: `GET /v1/stock/en`, items with `categoryIds` containing 5539, `visibleOffline`, `deletedAt` null; use `digitalValue` (credit), `price`, `imageMediumUrl`.
+2. Sale: `POST /v2/order/cart/items {iSku, quantity:1}` -> `GET calculate` -> checkout `{customer:{emailAddress,...}, paymentHandler:"onsite", internalInfo:"host:<id> ...", silent:false}` -> after the SumUp Solo payment `POST /v2/order/{id}/payments {amount, paymentHandler:"sumup", reference:<SumUp transaction code>}` -> read `issuedCoupons`. Quinbook mails code + PDF.
+3. Commission: the app writes one sale record per voucher (host, Quinbook order id, voucher code id, SumUp transaction code, amount, time) to Sherlocked OS, where role-based reporting and CSV export live (os stream). `internalInfo` on the order is the audit trail to reconcile against Quinbook; Quinbook cannot filter orders on `internalInfo`, so it is not the reporting source.
+
+### Still to verify once the API user works
+- The six new items appear in `GET /v1/stock/en` with category 5539, value/price as above, validity 36 months.
+- One EUR 1 end-to-end test (SumUp Solo -> Quinbook order -> voucher mail with the credit visible), then refund and cancel.
+
+### Voucher items check (2026-12-09 ~21:45 UTC, after Rik rotated the secret; api.quinbook.com)
+
+`GET /v1/stock/en`: 200, x-request-id `18cc97aaa10542938a34ca0e53dcdee3`, 176 items. Login with the new secret works from this sandbox.
+
+| sku | Name | Type | Value | Price | Validity (`digitalExpire`) | End of year | Tax group | Offline | Online | Category |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 238828 | Beurs voucher 100 | DIGITAL/COUPON | 100 | 85.00 | 36 | off | 13136 | yes | no | 5539 |
+| 238831 | Beurs voucher 125 | DIGITAL/COUPON | 125 | 106.25 | 36 | off | 13136 | yes | no | 5539 |
+| 238834 | Beurs voucher 150 | DIGITAL/COUPON | 150 | 127.50 | 36 | off | 13136 | yes | no | 5539 |
+| 238837 | Beurs voucher 200 | DIGITAL/COUPON | 200 | 170.00 | 36 | off | 13136 | yes | no | 5539 |
+| 238840 | Beurs voucher 225 | DIGITAL/COUPON | 225 | 191.25 | 36 | off | 13136 | yes | no | 5539 |
+| 238843 | Beurs voucher 250 | DIGITAL/COUPON | 250 | 212.50 | 36 | off | 13136 | yes | no | 5539 |
+
+Conclusion: all six match Rik's decisions (2026-12-08 amounts, 2026-12-09 validity/visibility). `digitalExpire` is documented as "days", but the "€100 Voucher" (60 months in the backend) reads 60 and TEST-VOUCHER (36 months) reads 36, so the value is in **months**. Checklist items 1-3 and 7 are done; still open: voucher PDF shows the credit (4), mail text (5), EUR 1 end-to-end test, delete TEST-VOUCHER.
+
+### Naming check: "Sherlock's Brain Fog" (2026-12-09, read-only)
+
+Rik (via orchestrator, 2026-12-09): the room is called **Sherlock's Brain Fog** everywhere. This doc now uses that name.
+
+| What | Result | Evidence (x-request-id) |
+|---|---|---|
+| Six Beurs voucher items (238828-238843) | Names "Beurs voucher NNN"; no meta title, meta description or metadata; no mention of Brain Fog at all | `089d3ab1ef504534a680939fa30f2ae9` |
+| Whole catalogue | Only "Sherlock's Brain Fog Presale Deal" (225421) mentions it, with the correct name | same |
+| Event 21097 | name "Sherlock's Brain Fog" (correct); shortname **"HOLMS"** (internal code, may show in backend lists or exports) | `f7217a3c1e0845a59844be665f1f22cf` |
+| Mail / coupon templates | Not readable by API (no endpoint in the public spec); Rik checks in the backend | - |
+
+### TEST-VOUCHER template test sale: blocked by permissions (2026-12-10, Rik's direct OK)
+
+| Step | Call | Result | Evidence (x-request-id) |
+|---|---|---|---|
+| Pre-check | `GET /v1/stock/en` | TEST-VOUCHER sku 238525: value 1.00, price 1.00, validity 36, 13136, offline only, `generateDocument: false` | `a4fd1d327015463492a8d6402e1b6dba` |
+| Add to cart | `POST /v2/order/cart/items {iSku:238525, quantity:1}` | **403 `AUTH_INSUFFICIENT_PERMISSIONS`, missing `ADD-BOOKINGS`**. Nothing created | `1ce38271c63b42a1b1618e9829d332a0` |
+| Token | `GET /v1/me?compact=true` | 200, company 1905170; the token's `perm` claim is a bitmask, so the exact set is not readable here | `40d8eff7a6c74e5aab607852b78b6a86` |
+
+On 2026-12-06/08 the same flow worked (Q4, add-players test), so the API user behind the secret rotated on 2026-12-09 has lost "Add Orders" (and probably "Edit Orders" / "Cancellation"), or the new secret belongs to a different API user. Rik to check in the backend: API user "after-sales-beurs" needs Add Orders (`ADD-BOOKINGS`), Edit Orders (`EDIT-BOOKINGS`), List Orders (`LIST-BOOKINGS`), Cancellation (`8-BOOKINGS`), List Items (`LIST-STOCK`). Also: TEST-VOUCHER has `generateDocument: false`; if the PDF should be attached, switch on document generation for the item.
+
+### TEST-VOUCHER template test sale (2026-12-10 ~01:02 UTC, Rik's direct OK; permissions restored by Rik)
+
+Same route as the host app: cart -> calculate -> checkout (`paymentHandler:"onsite"`, `silent:false`) -> record payment `sumup`. No real money: reference `TEST-NO-REAL-MONEY`. Customer: test contact 6736797 (Newground TEST).
+
+| Step | Call | Result | Evidence (x-request-id) |
+|---|---|---|---|
+| Add to cart | `POST /v2/order/cart/items {iSku:238525, quantity:1}` | 200, cart 24484 (permissions are back) | `a54c2daf4bce4de5840089747429c662` |
+| Calculate | `GET /v2/order/cart/24484/calculate` | total 1.00, VAT 0.08 (9%) | `6f63aea6812045958aefa0a8fe5422b2` |
+| Checkout | `POST /v2/order/cart/24484/checkout {customer:{iCustomer:6736797}, paymentHandler:"onsite", internalInfo:"TEST-VOUCHER template test ...", silent:false}` | 200, **order 11903446**, order number **01905170.00027568** | `75146ddfaa0d4af3a4e1913792b3696a` |
+| Payment | `POST /v2/order/11903446/payments {amount:1, paymentHandler:"sumup", reference:"TEST-NO-REAL-MONEY"}` | 200, payment 16293901 SUCCESS, completed | `d8b382d62bfe46928915a1464249b4e2` |
+| Read order | `GET /v2/order/11903446` | status 9 COMPLETED (CREATED > BUNDLED > PAYPENDING > PAYCOMPLETED > COMPLETED); 1 line TEST-VOUCHER, 1.00, VAT 9%; `silent:false` | `edc6ec3168e44af98da3f801d1c58553` |
+| Issued coupon | `issuedCoupons` + `GET /v1/Coupons/4580644` | **iCoupon 4580644**, type cash, value 1.00, tax group 13136, code format **8 characters: one digit + 7 capital letters** (e.g. `9AAAAAAA`), valid from 2026-12-09 01:02:40 (one day back), **valid until 2029-12-10 01:02:40 (+36 months)**, `fileStatus: pending`, `publicUrl` present (PDF link) | `20638e1977214c458cb6fcaa4d830452` |
+
+Findings that matter:
+- **The voucher is not single-use**: `availableCount: 100`, `oncePerOrder: false`, `availableAmount: -1` ("not tracked"). The real vouchers sold today show the same `availableCount 100` (Q1 list, 2026-12-06). So the guest text "single use, unused value expires" may not match how Quinbook actually behaves. A redemption test (partly used, then used again) is needed before the PDF text is final.
+- `GET /v1/Coupons/{id}` shows `soldPrice`/`soldTaxRate` null, while the cash-coupon list showed them filled for the Q4 voucher; check via `GET /v1/coupons/cash` if needed.
+- Mail with `silent:false` should have gone to the test contact (Newground). PDF attachment: TEST-VOUCHER has `generateDocument:false`; Rik to check whether the PDF came with the mail.
+
+Created and left in place (not redeemed, refunded or cancelled; Rik decides): cart 24484 (consumed), order 11903446 (01905170.00027568), payment 16293901 (1.00 sumup, no real money), coupon 4580644.
+
+### VAT and voucher-balance decisions (Rik, 2026-12-10, via orchestrator)
+
+- VAT: clothing, games, mug and Home Mysteries Bundle at 21% (tax group 14214 "Products"); only Mary's Dream Journal and the vouchers at 9% (13136 "In Person Players"). Current state (read-only, `f4cded1f29d84c82bedbd97538f239e5`): all clothing, games (238981, 238984, 238987), mug 238990 and bundle 239050 are on 14214, vouchers on 13136. Mary's Dream Journal is not in the catalogue any more (both earlier skus 173547 and 173562 are gone, `ecb6dc456a4c4a17b6a4b839a260b41e`); if it should be sold, Rik recreates it on 13136.
+- Voucher balance: a voucher keeps its remaining balance (Rik's screenshot of an existing voucher: value 159.00, redeemed 149.00, remaining 10.00). This matches `availableCount 100` / `oncePerOrder false`. The redemption test is not needed. Guest text must not say "single use" or "unused value expires"; say the remaining balance stays on the code until it expires.
+
+### Test data still open
+
+| What | Id | State | Waiting for |
+|---|---|---|---|
+| Order (TEST-VOUCHER template test) | 11903446 / 01905170.00027568 | COMPLETED, 1.00 recorded as `sumup` "TEST-NO-REAL-MONEY" (payment 16293901) | Rik: keep or refund + cancel |
+| Coupon from that order | 4580644 | active, value 1.00, valid until 2029-12-10 | Rik |
+| Item TEST-VOUCHER | sku 238525 | offline only, no category | Rik: delete when testing ends |
+
+### Mary's Dream Journal re-check (2026-12-10 ~01:15 UTC, read-only, `GET /v1/stock/en` on api.quinbook.com)
+
+| Field | Value |
+|---|---|
+| sku | 239188 |
+| Name (exact) | Mary's Dream Journal |
+| Items with this name | 1 (search on dream/journal/mary over 177 items) |
+| price | 15.00 |
+| iTaxgroup | **13174, not 13136** |
+| categoryIds | 5545 (Shop) |
+| visibleOffline / visibleOnline | true / false |
+| hasStock / totalStock | true / 0 |
+| digitalType | GENERIC |
+
+Conclusion: the tax group does not match Rik's decision (booklet at 9% = group 13136). Group 13174 also holds Time Crimes, TC Off-site, ROOM10, Assisted Booking (Admin fee) and four BotB bar/cocktail items. The API exposes no tax-group endpoint and `taxrate` is always 0 in the catalogue, so the rate of 13174 cannot be read; Rik must set the item to 13136 in the backend. Second point: stock is tracked (`hasStock` true) with `totalStock` 0, so the tablet may be unable to sell it until stock is added or tracking is switched off (not tested). Nothing was changed.
+
+### Mary's Dream Journal re-check 2 (2026-12-10 ~01:21 UTC, read-only, `GET /v1/stock/en`)
+
+After Rik reported the item "on 9%" with stock booked in: sku 239188, price 15.00, categoryIds 5545, visibleOffline true, hasStock true, **totalStock 4** (was 0), **iTaxgroup still 13174** (not 13136). Stock is fixed; the tax group is unchanged. If Rik changed the rate of group 13174 itself to 9% instead of moving the item to 13136, that change also hits Time Crimes, TC Off-site, ROOM10, Assisted Booking (Admin fee) and the four BotB bar items in that group. The API cannot show group rates, so this needs a look in the backend. Nothing was changed.
+
+### Mary's Dream Journal re-check 3 (2026-12-10 ~01:22 UTC, read-only, `GET /v1/stock/en`)
+
+sku 239188: **iTaxgroup 13136** (fixed), price 15.00, categoryIds 5545, visibleOffline true, totalStock 4. The eight other items in group 13174 (Time Crimes 126499, TC Off-site 232567, ROOM10 232570, Assisted Booking (Admin fee) 234022, BotB 233020/233026/233032/233035) are all still on 13174, with the same prices as before. Their assignment is unchanged. Whether the rate of group 13174 itself was edited cannot be seen through the API. Nothing was changed.
+
+### TEST-VOUCHER cleanup attempt (2026-12-10 ~01:30 UTC, Rik's direct OK in this session: "Annuleer en blokkeer")
+
+| Step | Call | Result | Evidence |
+|---|---|---|---|
+| Pre-check | `GET /v2/order/11903446` | 200: status 9, total 1.00, paid 1.00 (ref TEST-NO-REAL-MONEY), customer 6736797, 1x sku 238525, issued coupon 4580644 | req 2329eeeeba45414291ab7eb8d603e8e4 |
+| Disable coupon | `POST /v1/Coupons/cash/4580644/disable {disabled:true, disabledReason:"TEST-VOUCHER cleanup"}` | **403 AUTH_INSUFFICIENT_PERMISSIONS, missing ADD-CASHCOUPONS** | req cd88a04fd7a34c57b1e3b0539b06ce2c |
+| Cancel order | `POST /v2/order/11903446/cancel {refundMethod:"onsite", reason:"TEST-VOUCHER cleanup", reference:"TEST-NO-REAL-MONEY"}` | **403 AUTH_INSUFFICIENT_PERMISSIONS, missing 8-BOOKINGS** | req 916bcd062bfe4876843b47a8d081c24b |
+| Post-check | `GET /v2/order/11903446`, `GET /v1/Coupons/4580644` | order still status 9, paid 1.00; coupon disabledAt null, usedCount 0 | req b2b55201583a4e8baf76d1984d65d37c, a059f329ab374a47a94e80a1084e83ff |
+
+Conclusion: nothing changed; the API user lacks ADD-CASHCOUPONS and 8-BOOKINGS. The cancel of 11896426 on 2026-12-09 worked, so 8-BOOKINGS was dropped when the permissions were reset. ADD-CASHCOUPONS is also the permission the docs list for `POST /v1/Coupons/cash`, which very likely explains the old 403 on creating a value coupon. Rik must add both permissions to the API user in the backend (or disable the coupon and cancel the order there by hand); I retry on his word. Test data still open: order 11903446, coupon 4580644, item TEST-VOUCHER 238525.
+
+Retry after Rik said the permissions were restored (2026-12-10 ~01:45 UTC, fresh token): still 403. Disable: missing ADD-CASHCOUPONS (req 5ffbbd1ecdbb4cd1ab44851e61b39bc2). Cancel: missing 8-BOOKINGS (req f80afd9de4b34b3cb59f16b34653df28). Order 11903446 is unchanged (status 9) and coupon 4580644 is still active. The second TEST-VOUCHER sale (silent:false) was not started, following the agreed order: clean up first.
+
+Retry 2026-12-10 ~09:15 UTC (after "Rechten staan weer aan", relayed): still 403. Disable: missing ADD-CASHCOUPONS (req c939087b184f400b9c9af19eda62ab98). Cancel: missing 8-BOOKINGS (req cea7c204fb334efa9ee8d7f3a8c9de94). The token's permission claim (`perm`) is identical to the one at 01:45 UTC, so the API user's rights did not change on the server side. The change was probably saved on a different user or role. Order 11903446 and coupon 4580644 are unchanged. The second test sale was not started.
+
+### TEST-VOUCHER cleanup done + test sale 2 (2026-12-10 ~09:23 UTC, Rik's direct OK "Rechten terug, ga door"; Rik ticked "Cancellation (Orders)" and "Add Vouchers" on API user aftersales-beurs)
+
+The token `perm` claim changed (`...;16;1;12807;17;0;` became `...;16;15;12815;31;0;`) after Rik ticked both boxes. Before that, the previous retries had seen an unchanged claim.
+
+| Step | Call | Result | Evidence |
+|---|---|---|---|
+| Disable coupon 4580644 | `POST /v1/Coupons/cash/4580644/disable {disabled:true, disabledReason:"TEST-VOUCHER cleanup"}` | 200 `{success:true, disabled:true}` | req 6253dae1ce864a0f8ab364feb3784c0f |
+| Cancel order 11903446 | `POST /v2/order/11903446/cancel {refundMethod:"onsite", reason:"TEST-VOUCHER cleanup", reference:"TEST-NO-REAL-MONEY"}` | 200 success, refundMethod onsite | req 8530a59331a9418080bb43bfed0e4d1c |
+| Post-check | `GET /v2/order/11903446`, `GET /v1/Coupons/4580644` | order status 8, statuses end REFUNDED/COMPLETED, payments +1.00 and -1.00, totalPayed 0; coupon now 404 ERR_3005 (not findable) | req 01c917a226cf4329b765f6da8586eab2, d8bfc7f760514dc5845c220d4a7b779b |
+| Test sale 2 | cart 24502 → calculate (1.00, VAT 0.08) → checkout `{iCustomer:6736797, paymentHandler:onsite, silent:false}` → sumup payment ref TEST-NO-REAL-MONEY | order **11904022 / 01905170.00027571**, status 9, payment 16294723 SUCCESS, item tax rate 9 | req 4616b345dde64b2d8aecd64606341bbe, f8c406bee93049c1a4e22f11d89170f5 |
+| Issued coupon | read-back | coupon **4580830**, cash, value 1.00, code 8 chars shape AA9AA99A (letters and digits mixed, unlike the first code), valid until 2029-12-10, availableCount 100, iTaxGroup 13136, fileStatus pending, public URL present | req 42aae8b76e124790ad48526572e30fea, 80b00c1a87204bdbb0b18f007f70734b |
+
+Mail: the API returns no mail status. `silent:false` was set, so Quinbook should have sent the confirmation mail and the coupon PDF to the test contact (customer 6736797). Rik checks his inbox and forwards both to the voucher stream. Note: the first sale (11903446) was also `silent:false`, so a mail went out then too, with the old templates.
+
+Test data still open: order 11904022 + coupon 4580830 (to cancel and disable once Rik has the mail), item TEST-VOUCHER 238525 (stays unless Rik says otherwise). Cleaned up: order 11903446 (cancelled), coupon 4580644 (disabled).
+
+## Pickup feature research (2026-12-10, read-only, api.quinbook.com)
+
+| # | Question | Tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|---|
+| P1 | How does a shop item appear on an order? Any examples? | Scanned the 3000 newest orders (`GET /v2/order?dateFrom=2026-06-01&limit=100&offset=..`, 30 pages) for lines with `type` other than `ticketpools`; read 2 example orders | Shop items are order lines `type:"stockitems"` with `iSku`, `skuName`, `quantity`, `iOrderItem`; `slotStart`/`iEvent`/`iEventSlot` null. The link to the booking is only that they sit **in the same order** as the `ticketpools` line (which has `slotStart`, `iEvent`, `iEventSlot`). No upsell flag on v2 order lines (docs mention `isUpselling` / PriceAdjustment type `upselling` on other DTOs, and slots have `hasUpselling`). Real examples: order 11265214 (booking 18-08 + 1 T-shirt) and 11223241 (booking 08-08 + 2 sweaters, 2 T-shirts, 1 Vandermist Dossier). Both `vendorType:"onsite"` (added by staff, not an online shop) and both carry a staff note in `internalInfo`. In 3000 orders: 142 stockitems lines, mostly gift cards, room vouchers and fees; merch only in those 2 orders | scan req f40678bd9ef0403482e7844f17e15107; orders 9e834f2b88694f468059332403eab12d, 9889ee9a35ee42219e4b6502c94960ca | Shape is clear and usable. No online upsell sales yet, which matches Rik's statement |
+| P2 | Can open orders with stock items be listed/filtered? Any delivered/collected state? | Docs of `GET /v2/order` filters; sanity test of `iSku` filter | Filters: `dateFrom/dateTo` + `dateField=serviceAt`, `iEvent`, `status`, `search`, `paymentHandler`, `iSku`, `nonbinding`. **`iSku` filter returned nothing for sku 238525 although order 11904022 holds it** (so it does not work for stockitems). Statuses: 0-12 (CREATED ... COMPLETED, REFUNDED, BILL...). **No delivered / fulfilled / collected state on order or line.** The docs mention fulfillment "Shipment records (v1/shipment)" but no such endpoint is in the API | iSku test req f642b20fadd84a5f8d8352c6610e75d5 | Pickup list = `GET /v2/order?dateField=serviceAt&dateFrom=..&dateTo=..` (per day, optionally per `iEvent`), then filter lines `type=="stockitems"` in the app. The "collected" state must live in our own store (Sherlocked OS), optionally mirrored as a line in `internalInfo` |
+| P3 | When is stock lowered: at sale or handover? | Earlier catalogue reads; TEST-VOUCHER stock over the two test sales | Stock goes down **at sale**: voucher items have negative stock (units sold, e.g. Alchemist presale -468); TEST-VOUCHER went from 2 to 1 after sale 1 (-1), cancel of sale 1 (+1) and sale 2 (-1). The API has **no stock-write endpoint** (only `GET /v1/Stock/{language}`) | p1-stock.json (2026-12-09) vs catalogue read 2026-12-10 | "Collected" must **not** change stock (that would count twice), and it cannot through the API anyway. Exact stock moments for `hasStock:true` merch are not proven with a test; would need a TEST- stock item and Rik's OK |
+| P4 | Internal note: field, read/write, replace or append, permission? | Docs of `PATCH /v2/order/{iOrder}/flags` (`OrderFlagsPatchDto`) | Field `internalInfo` (string), read on `GET /v2/order/{id}`, written via `PATCH /v2/order/{iOrder}/flags {internalInfo}`. Merge-patch per field: a non-null value **replaces the whole note** (no append). HTML-encoded server-side (`'` comes back as `&#39;`). Permission **EDIT-BOOKINGS**; the API user has it (payments and to-cart with the same permission worked). Staff already use this field for notes (both example orders) | doc structure `PATCH /v2/order/{iOrder}/flags` | The app must read the current note, HTML-decode it, append a line (e.g. `[Pickup 2026-12-10 14:32] 2x Sweater collected by <host>`) and write the whole text back, accepting a small race risk. Not tested with a write: needs a TEST- order and Rik's OK (order 11904022 would do) |
+| P5 | Today's bookings per room with booker, time, group size | Phase 1 section 2 (2026-12-08) | `GET /v2/order?iEvent={room}&dateField=serviceAt&dateFrom=today&dateTo=today`: `serviceAt`, `customer` (first/last name, email), `orderItems[].quantity` (= players), `eventName`. Detail adds `iEventSlot`, `slotStart`. Permission **LIST-BOOKINGS** (the API user has it). Sherlocked-quinbook26 was not read in this session | req dfcbd83715c3490696fef25f71746a13 and others in Phase 1 section 2 | Usable as is. Show the first name and a masked email only |
+
+Writes that would settle the open points (only with Rik's OK): (a) PATCH `internalInfo` on TEST order 11904022 twice, to confirm replace vs append and the encoding; (b) sell one unit of a TEST stock item with `hasStock:true` and read stock before and after.
+
+### Cleanup of TEST-VOUCHER test sale 2 (2026-12-10, Rik's direct OK "Mail binnen, ruim op")
+
+| Step | Result | Evidence |
+|---|---|---|
+| Disable coupon 4580830 | 200 `{success:true, disabled:true}` | req 1a5b85dc21e3419595d9c1e6fb772d2d |
+| Cancel order 11904022 (refundMethod onsite, ref TEST-NO-REAL-MONEY) | 200 success; post-check status 8, totalPayed 0; coupon now 404 | req 4f7a0e6a8a2148388616b00e538e01c1, 8c117e6142d14550b5a055182aa1b63b, 7feb3117350d4b89977b50a97e9c52a2 |
+
+Test data still open: item TEST-VOUCHER sku 238525 only (stays unless Rik says otherwise). Cancelled orders 11896426, 11903446, 11904022 stay visible in Quinbook as cancelled. Carts expire by themselves.
+
+### Internal note test, attempt 1 (2026-12-10, Rik's direct OK "Test de notitie")
+
+`PATCH /v2/order/11904022/flags` (cancelled TEST order) with `internalInfo` and with `silent` only: every call **409 V2_ORDER_CANCELLED** (req 191d57de83154dc09679bc9062240741, 8fae7c43221c480e9f9fc24a4fc1d5f3, ef80cfc74965455b96187a389d8a0f62, 64baab45bf9b4192882a1625baaf5254). Note unchanged. Finding: **notes cannot be written on a cancelled order** (fine for Pickup: only active orders matter). There is no active TEST order now, so the replace-vs-append test needs a new silent TEST-VOUCHER sale (EUR 1 fake payment, no mail), cancelled afterwards.
+
+### Rik's Pickup test order 11906599 (2026-12-10 ~16:13 UTC, read-only, for the app stream)
+
+| # | Question | Result | Evidence |
+|---|---|---|---|
+| 1 | vendorType | `onsite`, paymentHandler `transfer`. The order was made by Rik (in the backend, apparently), so it does not show which value a real online shop sale would get. That stays unknown until an online test order exists | detail req f78a206fc7ad4bc8a586fe2168fd2574 |
+| 2 | Lines | 1 line: `type:"stockitems"`, iSku 238753, skuName "Hat \| Blue", quantity 1, iOrderItem 14431204, slotStart/iEvent/iEventSlot null, unitPrice 25. No ticket line, so this is a shop-only order, not tied to a booking | same |
+| 3 | status / cancelled / serviceAt / customer | status 4 (PAYPENDING), cancelled false, completed false, totalPayed 0, customer 6736797 (Rik's test contact). `serviceAt` is **null in the detail** but **2026-12-10T16:09:32 (= createdAt) in the list row**: for a shop-only order the list falls back to the creation time. Customer (firstName, lastName, emailAddress, phone1, address, shipment) **is in the list row**, so no detail call is needed for name or email. List row lines (`orderItems`) carry iOrderItem, iSku, skuName, type, quantity, unitPrice, iEvent, eventName | list `dateField=serviceAt&dateFrom=2026-12-10&dateTo=2026-12-10&search=11906599` req 13fd6f6830d64291bd591b31a9b02468 |
+| 4 | Upsell markers | None, in neither the detail nor the list (no `isUpselling`, no priceAdjustments, `i_upselling` absent on the stock line) | same |
+| 5 | internalInfo | Detail: empty. List row: field **absent** (the list never returns internalInfo, so a detail call is needed to read the note) | same |
+
+Rik, 2026-12-10: real Pickup orders are **always online orders that were already paid online**; no other route exists. Consequences: (1) test order 11906599 (backend, transfer, PAYPENDING) is not representative for status, payment handler or vendorType; (2) a real Pickup order will be paid (expected status 9 COMPLETED with an online payment handler) and the list cannot tell "to collect" from "collected", so the collected state must live in our own store; (3) the expected `vendorType` for an online sale is not yet seen through the API: that needs one real or test online order (shop not live yet).
+
+### Internal note test on Rik's test order 11906599 (2026-12-10 ~16:30 UTC, Rik's direct OK "doe alles wat je nodig vind op de test order")
+
+| Step | Call | Result | Evidence |
+|---|---|---|---|
+| Pre | `GET /v2/order/11906599` | internalInfo "" (customer 6736797, status 4) | req 6b15d6d7b8b1436b93b1bf958f637d91 |
+| Write A | `PATCH /v2/order/11906599/flags {internalInfo:"TEST-PICKUP A: Tom's note & <b>x</b>"}` | 200, `changeLog:[{type:internalInfo, old:"", update:...}]`; read back **HTML-encoded**: `Tom&#39;s note &amp; &lt;b&gt;x&lt;/b&gt;` | req 7e6b37a7d3124d5295874dc5861a0f70, 3231122464454a89925c7491e6c0d446 |
+| Write B | same, `"TEST-PICKUP B"` | 200; read back exactly "TEST-PICKUP B": **A is gone, so the write replaces** | req 7779c3586d884fb2bea31d5c8fdb46d5, 7d1cfe75fcb9487281f4c09da88a1783 |
+| Append by read-modify-write | old + `\n[Pickup 2026-12-10 17:30] 1x Hat \| Blue collected by TEST-host` | 200; newline kept, both lines present | req f75a31e1bdd54847a0fc617b5a79204c, 0c83325394644a7b89f1deedf040d7ba |
+| Double-encoding check | write "TEST A & B", read back `&amp;`, write that raw + "\nline2" | read back `TEST A &amp;amp; B\nline2`: **writing back without decoding corrupts the note** | req d9e154ead74f42a189021c8bb5292fee, bdd54b72c9c34398910a404b7a355335, 7a543e4ac7a74bcda580ae2c3e276e14 |
+| Restore | `internalInfo:""` | note empty again (verified) | req eda12c15ad8047e58812bf513757ad6a |
+
+Conclusion for the app: `PATCH flags` **replaces** the note. To add a Pickup line without losing staff notes: GET the order, **HTML-decode** `internalInfo` (`&amp; &lt; &gt; &quot; &#39;`), append a line, PATCH the whole text. The response `changeLog.old` shows the value it overwrote, which can be used to detect a concurrent edit (compare with what was read). Needs EDIT-BOOKINGS (present). Cancelled orders refuse it (409). The order itself was not otherwise changed (status 4, no mail flag touched). Side note: "Hat | Blue" (sku 238753, category 5542) has hasStock true, totalStock 14; whether this unpaid order already lowered that stock is not known (no earlier reading).
+
+### Upsell example search (2026-12-10, read-only)
+
+Rik, 2026-12-10: Pickup orders will come from **Quinbook's own upsell in the booking flow**, and every such order is tied to a booking date and time. Search: `GET /v1/Slots/calendar/{dd-MM-yyyy}` for each day from 2026-10-11 to 2027-02-08 (121 days, 4960 slots), checking `hasUpselling` (documented: true when the booking's order has an OrderItem with PriceAdjustment type `upselling`). Result: **0 slots with hasUpselling true** (first req ebe6eeeed1dd40ceba919da5fbc85312, log p1-upsell-search.jsonl). The two earlier merch-plus-booking orders (11265214, 11223241) were added by staff at the desk, not through the upsell flow. Conclusion: no real upsell order exists yet, so the exact markers (PriceAdjustment `upselling` on the line, `hasUpselling` on the slot, `vendorType` for online) are documented but not yet seen. Expected shape: one order holding a `ticketpools` line (slotStart = booking time) plus `stockitems` lines, paid online. The Pickup list can then use `GET /v2/order?dateField=serviceAt&dateFrom=..&dateTo=..` per day, and the slot calendar's `hasUpselling` flag can point to which bookings carry an upsell. To confirm the markers: one upsell booking through the real booking flow (Rik, when the upsell is configured), then a read.
+
+### Removing item TEST-VOUCHER (2026-12-10, Rik: "Verwijder TEST-VOUCHER ook maar")
+
+The API has no write or delete endpoint for stock items: the only stock route is `GET /v1/Stock/{language}`, and the DELETE routes cover only coupons, hooks, slots and carts (doc structure, checked 2026-12-10). The API cannot remove the item; Rik deletes or deactivates sku 238525 in the Quinbook backend. After that, a catalogue read can confirm it is gone.
