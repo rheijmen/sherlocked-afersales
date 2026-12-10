@@ -16,6 +16,10 @@ Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 202
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
 | Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
 
+## Tote bag in the report (Rik, 2026-12-10)
+
+Rik: the Tote bag stays in both Clothing and Shop, "that is fine". So there is no fixed report category: the host app logs the category of the tab the host sold it from (`clothing` or `shop`), and OS counts it there. No change in OS needed; it reports whatever `category_id` the line carries. Replaces the earlier proposal "always one fixed category (Shop)".
+
 ## Follow-up release live (2026-12-10)
 
 With Rik's OK (2026-12-10, "Merge migreer deploy"): PR SherlockedTeam/sherlocked-crm-portal#32 squash-merged to `main` (14d073e, after merging main incl. #33 Brain Fog naming); "Database migratie (handmatig)" run 48442159550 succeeded (0017 `aftersales_app_sessions`); "Vercel Deploy (handmatig)" run 48442364062 succeeded. Still open for Rik: Tote bag report category (proposal Shop, app-side) and giveaways separate (built as yes).
@@ -101,7 +105,7 @@ This goes into the same follow-up release (gap rows above plus this setting). St
 
 1. Write the log exactly as in "Write contract for the host app": insert `pending` before payment, `paid` on SumUp success, `booked` after the Quinbook payment, reversals as new rows only. Idempotent on `sale_id` / `reversal_id`; never run migrations.
 2. `host_id` = `l1nda-<id>`, `host_name` = L1nda name; the Test Account as `test-...` and its lines in category `test`.
-3. One line per Quinbook sku with `category_id` from this fixed list: `vouchers`, `players`, `clothing`, `shop`, `specials`, `free_amount`, `test`. The Tote bag (in two Quinbook categories) always logs as one fixed category, so counts do not split.
+3. One line per Quinbook sku with `category_id` from this fixed list: `vouchers`, `players`, `clothing`, `shop`, `specials`, `free_amount`, `test`. The Tote bag logs the category of the tab it was sold from (Rik, 2026-12-10).
 4. Giveaways as a line with `unit_price_paid_cents = 0`; free amount as one line in `free_amount` with the note in `product_name`.
 5. The same `DATABASE_URL` as OS (Vercel env of the app project; Rik sets it, or the orchestrator with Rik's OK). The app needs insert/update rights only on the four `aftersales_*` tables if a separate database user is wanted.
 
