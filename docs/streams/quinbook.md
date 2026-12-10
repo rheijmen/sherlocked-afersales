@@ -559,3 +559,19 @@ Conclusion: nothing changed; the API user lacks ADD-CASHCOUPONS and 8-BOOKINGS. 
 Retry after Rik said the permissions were restored (2026-12-10 ~01:45 UTC, fresh token): still 403. Disable: missing ADD-CASHCOUPONS (req 5ffbbd1ecdbb4cd1ab44851e61b39bc2). Cancel: missing 8-BOOKINGS (req f80afd9de4b34b3cb59f16b34653df28). Order 11903446 is unchanged (status 9) and coupon 4580644 is still active. The second TEST-VOUCHER sale (silent:false) was not started, following the agreed order: clean up first.
 
 Retry 2026-12-10 ~09:15 UTC (after "Rechten staan weer aan", relayed): still 403. Disable: missing ADD-CASHCOUPONS (req c939087b184f400b9c9af19eda62ab98). Cancel: missing 8-BOOKINGS (req cea7c204fb334efa9ee8d7f3a8c9de94). The token's permission claim (`perm`) is identical to the one at 01:45 UTC, so the API user's rights did not change on the server side. The change was probably saved on a different user or role. Order 11903446 and coupon 4580644 are unchanged. The second test sale was not started.
+
+### TEST-VOUCHER cleanup done + test sale 2 (2026-12-10 ~09:23 UTC, Rik's direct OK "Rechten terug, ga door"; Rik ticked "Cancellation (Orders)" and "Add Vouchers" on API user aftersales-beurs)
+
+The token `perm` claim changed (`...;16;1;12807;17;0;` became `...;16;15;12815;31;0;`) after Rik ticked both boxes. Before that, the previous retries had seen an unchanged claim.
+
+| Step | Call | Result | Evidence |
+|---|---|---|---|
+| Disable coupon 4580644 | `POST /v1/Coupons/cash/4580644/disable {disabled:true, disabledReason:"TEST-VOUCHER cleanup"}` | 200 `{success:true, disabled:true}` | req 6253dae1ce864a0f8ab364feb3784c0f |
+| Cancel order 11903446 | `POST /v2/order/11903446/cancel {refundMethod:"onsite", reason:"TEST-VOUCHER cleanup", reference:"TEST-NO-REAL-MONEY"}` | 200 success, refundMethod onsite | req 8530a59331a9418080bb43bfed0e4d1c |
+| Post-check | `GET /v2/order/11903446`, `GET /v1/Coupons/4580644` | order status 8, statuses end REFUNDED/COMPLETED, payments +1.00 and -1.00, totalPayed 0; coupon now 404 ERR_3005 (not findable) | req 01c917a226cf4329b765f6da8586eab2, d8bfc7f760514dc5845c220d4a7b779b |
+| Test sale 2 | cart 24502 → calculate (1.00, VAT 0.08) → checkout `{iCustomer:6736797, paymentHandler:onsite, silent:false}` → sumup payment ref TEST-NO-REAL-MONEY | order **11904022 / 01905170.00027571**, status 9, payment 16294723 SUCCESS, item tax rate 9 | req 4616b345dde64b2d8aecd64606341bbe, f8c406bee93049c1a4e22f11d89170f5 |
+| Issued coupon | read-back | coupon **4580830**, cash, value 1.00, code 8 chars shape AA9AA99A (letters and digits mixed, unlike the first code), valid until 2029-12-10, availableCount 100, iTaxGroup 13136, fileStatus pending, public URL present | req 42aae8b76e124790ad48526572e30fea, 80b00c1a87204bdbb0b18f007f70734b |
+
+Mail: the API returns no mail status. `silent:false` was set, so Quinbook should have sent the confirmation mail and the coupon PDF to the test contact (customer 6736797). Rik checks his inbox and forwards both to the voucher stream. Note: the first sale (11903446) was also `silent:false`, so a mail went out then too, with the old templates.
+
+Test data still open: order 11904022 + coupon 4580830 (to cancel and disable once Rik has the mail), item TEST-VOUCHER 238525 (stays unless Rik says otherwise). Cleaned up: order 11903446 (cancelled), coupon 4580644 (disabled).
