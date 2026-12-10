@@ -16,9 +16,9 @@
   body {
     background-color: #ffffff;
     color: {{TEXT}};
-    font-family: Georgia, 'Times New Roman', Times, serif;
-    font-size: 11pt;
-    line-height: 1.45;
+    font-family: 'Times New Roman', Times, Georgia, serif;
+    font-size: 10pt;
+    line-height: 1.2;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -31,19 +31,16 @@
   .frame-inner { width: 100%; border: 0.5pt solid {{GOLD_LINE}}; background-color: {{PAGE_BG}}; }
   .frame-inner-cell { padding: 5mm 13mm 5mm 13mm; text-align: center; }
 
-  .brand { font-size: 12pt; letter-spacing: 1.5pt; color: {{GOLD_TEXT}}; margin: 1mm 0 0 0; }
-  .rule { width: 100%; border-top: 0.75pt solid {{GOLD_LINE}}; font-size: 1pt; line-height: 1pt; height: 1pt; }
-
   .title { font-size: 30pt; line-height: 1.15; font-weight: normal; color: {{HEADING}}; margin: 4mm 0 3mm 0; }
 
-  .plaque-outer { width: 62%; margin: 0 auto; border: 1.5pt solid {{GOLD_LINE}}; background-color: {{PAGE_BG}}; }
-  .plaque-outer-cell { padding: 1.2mm; }
+  .plaque-outer { width: 72%; margin: 0 auto; border: 2.5pt solid {{GOLD_LINE}}; background-color: {{PAGE_BG}}; }
+  .plaque-outer-cell { padding: 1.3mm; }
   .plaque-inner { width: 100%; border: 0.75pt solid {{GOLD_LINE}}; background-color: #ffffff; }
   .plaque-inner-cell { padding: 5mm 4mm; text-align: center; font-size: 32pt; line-height: 1.1; font-weight: bold; color: {{AMOUNT}}; background-color: #ffffff; }
 
   .cols { width: 100%; margin: 5mm 0 0 0; }
-  .col-left { width: 60%; padding: 0 3mm 0 0; text-align: center; vertical-align: bottom; }
-  .col-right { width: 40%; padding: 0 0 0 3mm; text-align: center; vertical-align: bottom; }
+  .col-left { width: 50%; padding: 0 3mm 0 0; text-align: center; vertical-align: bottom; }
+  .col-right { width: 50%; padding: 0 0 0 3mm; text-align: center; vertical-align: bottom; }
 
   .label { font-size: 14pt; color: {{HEADING}}; margin: 0 0 2mm 0; }
   .box { width: 100%; border: 1pt solid {{GOLD_LINE}}; background-color: #ffffff; }
@@ -56,7 +53,7 @@
   .howto { font-size: 11.5pt; line-height: 1.5; color: {{BODY}}; margin: 0; }
   .hl { color: {{HIGHLIGHT}}; font-weight: {{HIGHLIGHT_WEIGHT}}; }
 
-  .conditions { font-size: 9pt; line-height: 1.45; color: {{MUTED}}; margin: 4mm 6mm 0 6mm; }
+  .conditions { font-size: 9pt; font-style: italic; line-height: 1.45; color: {{CONDITIONS}}; margin: 4mm 6mm 0 6mm; }
   .contact { font-size: 11pt; color: {{BODY}}; margin: 4mm 0 0 0; }
   .ref { font-size: 8pt; color: {{MUTED}}; margin: 3mm 0 0 0; }
 </style>
@@ -72,8 +69,6 @@
             <!-- LOGO START (if the logo does not show in the Quinbook PDF, delete from here to LOGO END) -->
             <img src="{{LOGO_DATA_URI}}" width="98" height="113" style="width: 26mm; height: 30mm;" alt="Sherlocked" />
             <!-- LOGO END -->
-            <p class="brand">Sherlocked Escape Rooms</p>
-            <table class="rule" cellpadding="0" cellspacing="0" style="margin-top: 3mm;"><tr><td>&nbsp;</td></tr></table>
 
             <h1 class="title">Voucher value</h1>
 
@@ -109,8 +104,6 @@
                 </td>
               </tr>
             </table>
-
-            <table class="rule" cellpadding="0" cellspacing="0" style="margin-top: 5mm;"><tr><td>&nbsp;</td></tr></table>
 
             <p class="howto-title">How to use your Sherlocked voucher</p>
             <p class="howto">

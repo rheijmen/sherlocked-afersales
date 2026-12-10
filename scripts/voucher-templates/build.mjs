@@ -32,26 +32,26 @@ const themes = {
     '{{VARIANT_NAME}}': 'dark (faithful to the printed gift card)',
     '{{PAGE_BG}}': '#000000',
     '{{TEXT}}': '#ffffff',
+    '{{CONDITIONS}}': '#a8956a',
     '{{HEADING}}': '#ffffff',
     '{{BODY}}': '#cdb98a',
     '{{MUTED}}': '#a8956a',
     '{{HIGHLIGHT}}': '#DAA51F',
     '{{HIGHLIGHT_WEIGHT}}': 'normal',
     '{{GOLD_LINE}}': '#DAA51F',
-    '{{GOLD_TEXT}}': '#DAA51F',
     '{{AMOUNT}}': '#DAA51F',
   },
   print: {
     '{{VARIANT_NAME}}': 'print-friendly (white page, low ink)',
     '{{PAGE_BG}}': '#ffffff',
-    '{{TEXT}}': '#111111',
+    '{{TEXT}}': '#222222',
+    '{{CONDITIONS}}': '#888888',
     '{{HEADING}}': '#111111',
     '{{BODY}}': '#222222',
     '{{MUTED}}': '#444444',
     '{{HIGHLIGHT}}': '#000000',
     '{{HIGHLIGHT_WEIGHT}}': 'bold',
     '{{GOLD_LINE}}': '#DAA51F',
-    '{{GOLD_TEXT}}': '#8a6410',
     '{{AMOUNT}}': '#DAA51F',
   },
 };
@@ -67,11 +67,11 @@ for (const [name, theme] of Object.entries(themes)) {
 // --- 2. previews with sample values (made up, no real guest data) ------------
 
 const couponSample = {
-  '[DISCOUNT]': '&euro; 150.00',
+  '[DISCOUNT]': '150 &euro;',
   '[CODE]': 'SAMPLE-7K4M-2Q9X',
-  '[VALIDTHRU]': '09-12-2029',
+  '[VALIDTHRU]': '10.12.2029',
   '[ORDER_ID]': 'TEST-000000',
-  '[DATE]': '09-12-2026',
+  '[DATE]': '10.12.2026',
 };
 
 // Stand-in for the blocks Quinbook injects itself; the real ones have Quinbook's own markup.
