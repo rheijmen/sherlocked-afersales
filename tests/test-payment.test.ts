@@ -138,3 +138,23 @@ describe("test payment switches", () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe("payment_reference contract (os stream, 2026-12-10)", () => {
+  it("a real sale's reference is the bare SumUp code, never suffixed", async () => {
+    const { createOsWriter } = await import("@/lib/order/os-log");
+    const calls: { text: string; p: unknown[] }[] = [];
+    const w = createOsWriter({ query: async (text, p) => (calls.push({ text, p }), []) });
+    await w.sync({ id: "s1", status: "booked", payment: { transactionCode: "TXREAL", transactionId: "t", tipCents: 0 }, paidAt: "2026-12-10T10:00:00Z", order: { orderId: 9 }, lines: [] } as never);
+    const paid = calls.find((c) => c.text.includes("payment_reference"));
+    expect(paid?.p[2]).toBe("TXREAL");
+  });
+  it("only the test payment suffixes, in the fixed format", async () => {
+    const db = fakeSql();
+    const ok = provider({ status: "successful", transactionCode: "TXT", transactionId: "abcdef12-0001", amountCents: 100, tipCents: 0 });
+    const tp = createTestPayments({ sql: db.sql, payment: ok.p, refund: async () => ({ ok: true }), newId: () => `test-${++n}` });
+    const r = await tp.start({ ...req, readerId: "rdr_FORMAT0001" });
+    await tp.poll(r.ok ? r.state.id : "");
+    expect(String(db.sales.get(r.ok ? r.state.id : "")?.payment_reference)).toMatch(/^TXT\|refund:(ok|failed:\d+)$/);
+    expect(db.lines[0].text).toContain("'test'");
+  });
+});
