@@ -168,6 +168,8 @@ export function cookieOptions(secure: boolean) {
 // Headers the proxy sets for route handlers after a successful check (incoming copies are stripped).
 export const DEVICE_HEADER = "x-aftersales-device";
 export const DEVICE_READER_HEADER = "x-aftersales-device-reader";
+/** How this request got in: "device" (enrolled, signed cookie) or "ip" (whitelisted address, no device identity). Set by the proxy only. */
+export const ACCESS_HEADER = "x-aftersales-access";
 
 /** Device names may contain spaces, " | " or non-ASCII; the proxy URI-encodes them in the header. */
 export function encodeDeviceHeader(name: string): string {

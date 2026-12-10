@@ -30,10 +30,12 @@ export async function POST(req: Request) {
   body = { ...body, lines: sanitizeLines(body.lines) };
   // With the device gate on, the server decides the reader: the enrolled iPad's bound Solo (fixed
   // binding or the one in its signed cookie). Whatever reader the browser sent is ignored.
-  if (gateConfig(process.env).enabled) {
-    const device = deviceFromHeaders(req.headers);
-    const reader = (device && fixedReaders().get(device)) || req.headers.get(DEVICE_READER_HEADER) || undefined;
-    body = { ...body, readerId: reader, deviceName: device ?? undefined };
+  // A tablet that got in by its whitelisted IP address has no device identity: it sends the Solo it
+  // chose (kept on the tablet), and the sale service checks that id against the paired readers.
+  const device = deviceFromHeaders(req.headers);
+  if (gateConfig(process.env).enabled && device) {
+    const reader = fixedReaders().get(device) || req.headers.get(DEVICE_READER_HEADER) || undefined;
+    body = { ...body, readerId: reader, deviceName: device };
   } else {
     body = { ...body, deviceName: undefined };
   }

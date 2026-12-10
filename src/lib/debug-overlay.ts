@@ -58,7 +58,7 @@ function later(ms){setTimeout(function(){
  show('--- after '+ms/1000+' s: scripts '+n+', stylesheets '+document.styleSheets.length+', readyState '+document.readyState+', viewport '+innerWidth+'x'+innerHeight);
  show('    body background '+getComputedStyle(document.body).backgroundColor+', first block '+(el?el.className+' '+el.offsetWidth+'x'+el.offsetHeight+' display '+cs.display+' color '+cs.color:'none'));
  show('    page text: '+(txt.replace(box.textContent.replace(/\\s+/g,' '),'').slice(0,160)||'(none)'));
- show('    next data: '+(window.__next_f?'__next_f '+window.__next_f.length:'no __next_f')+');
+ show('    next data: '+(window.__next_f?'__next_f '+window.__next_f.length:'no __next_f'));
 },ms);}
 later(3000);later(10000);
 }catch(e){try{document.title='debug failed: '+e.message;}catch(x){}}

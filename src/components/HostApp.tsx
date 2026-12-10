@@ -82,6 +82,8 @@ type Config = {
   misconfigured?: boolean;
   /** Device gate: this iPad is not enrolled (401) or the gate is misconfigured (503). */
   gate?: "enrol" | "misconfigured";
+  /** Why the gate refused (401): this address is not on the IP whitelist, or no whitelist and no code yet. */
+  gateInfo?: { reason?: "ip_not_allowed" | "no_code"; ip?: string | null; adminRoute?: boolean };
   ordersEnabled: boolean;
   scanEnabled?: boolean;
 };
@@ -176,7 +178,11 @@ export default function HostApp() {
         const local = readStoredReader();
         const id = d?.gate ? d.readerId : local?.id;
         if (d?.gate) setDeviceName(d.device);
-        if (!id) return d?.gate ? setReader(null) : undefined;
+        if (!id) {
+          // No Solo yet on this tablet: the start screen opens with the Solo picker (Rik, 2026-12-10).
+          if (d?.gate) setReader(null);
+          return setReaderModal("required");
+        }
         const list = await pairedList();
         if (!list) return setReader(local?.id === id ? local : { id, name: id });
         const r = list.find((x) => x.id === id);
@@ -221,7 +227,8 @@ export default function HostApp() {
       .then(async (r) => {
         if (r.status === 401) {
           clearDeviceData(); // revoked or never enrolled: no host list or catalogue left on the device
-          return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "enrol" } as Config;
+          const gateInfo = (await r.clone().json().catch(() => ({}))) as Config["gateInfo"];
+          return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "enrol", gateInfo } as Config;
         }
         if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === "device_gate_misconfigured")
           return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "misconfigured" } as Config;
@@ -534,7 +541,7 @@ export default function HostApp() {
       </div>
     );
   // Not enrolled (first start, or the iPad's code was changed or removed): the code screen.
-  if (config?.gate === "enrol" || catErrorKind === "device") return <EnrolScreen />;
+  if (config?.gate === "enrol" || catErrorKind === "device") return <EnrolScreen info={config?.gateInfo} />;
   if (config?.gate === "misconfigured")
     return (
       <div className="center">
@@ -588,20 +595,41 @@ export default function HostApp() {
         </div>
       </div>
     );
+  // The Solo picker, also on the start screen: a tablet without a Solo chooses one before anyone logs in.
+  const readerModalEl = readerModal && (
+    <ReaderModal
+      current={reader}
+      required={readerModal === "required"}
+      onClose={() => setReaderModal(null)}
+      onChoose={(r) => {
+        try {
+          localStorage.setItem(READER_KEY, JSON.stringify(r));
+        } catch {
+          /* stays in memory for this session */
+        }
+        setReader(r);
+        setReaderModal(null);
+        if (host) flash(`Pinapparaat: ${r.name}`);
+      }}
+    />
+  );
   if (!host) {
     return (
-      <Login
-        hosts={hosts}
-        letter={letter}
-        setLetter={setLetter}
-        onHost={(h) => {
-          setHost(h);
-          void refresh(); // fresh prices, stock and items for every shift
-        }}
-        catalogueInfo={{ fetchedAt, loading, error: catError, source: catalogue?.source ?? null, refresh }}
-        location={location}
-        dataMode={config?.dataMode ?? null}
-      />
+      <>
+        <Login
+          hosts={hosts}
+          letter={letter}
+          setLetter={setLetter}
+          onHost={(h) => {
+            setHost(h);
+            void refresh(); // fresh prices, stock and items for every shift
+          }}
+          catalogueInfo={{ fetchedAt, loading, error: catError, source: catalogue?.source ?? null, refresh }}
+          location={location}
+          dataMode={config?.dataMode ?? null}
+          />
+        {readerModalEl}
+      </>
     );
   }
 
@@ -766,23 +794,7 @@ export default function HostApp() {
       </div>
       {showChat && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
-      {readerModal && (
-        <ReaderModal
-          current={reader}
-          required={readerModal === "required"}
-          onClose={() => setReaderModal(null)}
-          onChoose={(r) => {
-            try {
-              localStorage.setItem(READER_KEY, JSON.stringify(r));
-            } catch {
-              /* stays in memory for this session */
-            }
-            setReader(r);
-            setReaderModal(null);
-            flash(`Pinapparaat: ${r.name}`);
-          }}
-        />
-      )}
+      {readerModalEl}
       {giveawayAsk && (
         <div className="modal" role="dialog" aria-label={giveawayAsk.product.name}>
           <div className="panel codepanel">
@@ -1771,7 +1783,9 @@ function ReaderModal({
 }
 
 // First start on a new iPad (device gate): one field for this iPad's code. Short, bilingual.
-function EnrolScreen() {
+function EnrolScreen({ info }: { info?: Config["gateInfo"] }) {
+  // With an IP whitelist (as the host cockpit): tell the visitor their address; the code is the admin route.
+  const blockedByIp = info?.reason === "ip_not_allowed";
   const [code, setCode] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1787,7 +1801,18 @@ function EnrolScreen() {
     <div className="login">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img className="loginlogo small" src="/logo.svg" alt="Sherlocked" />
-      <h1>Connect this iPad | Koppel deze iPad</h1>
+      <h1>{blockedByIp ? "No access from here | Geen toegang vanaf hier" : "Connect this iPad | Koppel deze iPad"}</h1>
+      {blockedByIp && (
+        <>
+          <p className="note">
+            This address is not on the list. | Dit adres staat niet op de lijst. IP: <b>{info?.ip ?? "?"}</b>
+          </p>
+          <p className="note">The shop only opens on the Sherlocked network. An admin can add this address in Sherlocked OS (After Sales, Settings).</p>
+          <p className="note">De shop werkt alleen op het netwerk van Sherlocked. Een admin kan dit adres toevoegen in Sherlocked OS (After Sales, Settings).</p>
+          {info?.adminRoute !== false && <p className="note">Admin? Enter your code. | Admin? Vul je code in.</p>}
+        </>
+      )}
+      {info?.adminRoute !== false && (
       <form
         className="enrol"
         onSubmit={(e) => {
@@ -1800,6 +1825,7 @@ function EnrolScreen() {
           Connect | Koppelen
         </button>
       </form>
+      )}
       {msg && <p className="bad">{msg}</p>}
     </div>
   );
