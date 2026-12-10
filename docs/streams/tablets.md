@@ -566,6 +566,38 @@ Three tablets, two Solos (report only):
 - The gate's "in use" warning and a fixed `DEVICE_READERS` binding assume one Solo per tablet. `DEVICE_READERS` does accept the same reader for two tablets, without a warning.
 - Sherlocked owns two Solos (DECISIONS, 2026-12-06). For a third desk: a third Solo, paired by the sumup stream. If The Alchemist is a different building, its Solo needs that building's Wi-Fi.
 
+## 9. Access by IP whitelist instead of a code per iPad (Rik, 2026-12-10): proposal
+
+Rik's direction, in this session: do exactly what the host desk cockpit does. Whitelist the Beurs IP addresses, with an admin way in from elsewhere. Store the IP addresses in Sherlocked OS, possibly under a separate "Beurs Settings". The start screen then only needs the two Solos: pick one and go. Not built; this is the proposal for the app and os streams.
+
+What the cockpit does, as far as it can be read: rheijmen/sherlocked-hostcockpit holds only documents, no code. `CLAUDE.md`: "Access: IP whitelist of the two fixed Beurs IPs plus an admin login from elsewhere. Do not ship an open URL." `docs/briefing.md` adds a warning: "Beurs van Berlage is a multi-tenant building, other tenants may share the addresses. Confirm before relying on it." How the cockpit's admin login is built, and where its IP list lives today, is not in that repository: not found.
+
+Proposal:
+
+| Part | Proposal | Why |
+|------|----------|-----|
+| Rule | A request passes when it comes from a whitelisted IP address, or carries a valid admin cookie. Anything else: 401 on every `/api/*` route, as now | Same shape as the cockpit: whitelist plus a way in for admins |
+| Client address | `x-vercel-forwarded-for` (then `x-real-ip`), as `src/lib/enrol-backoff.ts` already does. Vercel overwrites the forwarded header, so a visitor cannot fake it | Vercel docs, request headers |
+| Where the list lives | Sherlocked OS `app_settings`, a new key `beurs` with `{"allowedIps": ["..."]}`, edited under OS > Beurs Settings. One list for the cockpit and the after-sales app. The app reads it through the existing OS connection, cached for a minute | Rik's wish; `hosts.ts` already reads `app_settings` key `aftersales` the same way |
+| Fallback | An env variable `ALLOWED_IPS` for when the OS database is not connected (`DATABASE_URL` is not set on every environment today). No list from either source: closed, with a clear "not set up" message | Never open by accident (review finding G1) |
+| Admin way in | Keep what is built: the code screen and the signed cookie become the admin route. One admin code instead of one per iPad. Rik or a manager types it once on a device outside the Beurs | No new login system; removes `DEVICE_CODES` per tablet |
+| Start screen at the Beurs | No code screen. If this tablet has no Solo yet: the Solo picker first, then the host login | What Rik asked for |
+| Which tablet made a sale | Without a code per iPad the server no longer knows the tablet's name. Use the chosen Solo's name on the sale instead (the Solo is at the desk) | Keeps "which desk" in the sale log |
+
+What changes for Rik: no `DEVICE_CODES` per iPad, no code to type at the Beurs. New: the IP addresses in OS, and one admin code.
+
+Points to settle before relying on it:
+
+| # | Point | Why it matters |
+|---|-------|----------------|
+| 1 | Are the two Beurs IP addresses Sherlocked's alone, and is the guest Wi-Fi on a different address? | Everyone behind a whitelisted address gets in without a code. If guests or other tenants share it, a guest with the address reaches the till's data |
+| 2 | The Alchemist tablet: which IP address does that location have? | A third location needs its own entry in the list |
+| 3 | The iPad mini 4 is a cellular model | On 4G it is outside the whitelist and shows the admin code screen. Keep it on Wi-Fi |
+| 4 | If the provider changes the address | The tablets are locked out until the list is updated in OS. The "not allowed" screen should show the visitor's address and who to call (the cockpit briefing asks for the same) |
+| 5 | How does the cockpit's admin login work today, and is its code somewhere this stream can read? | "Exactly the same" needs the original to copy |
+
+Work split, if Rik confirms: os stream adds the `beurs` settings key and its screen; app stream changes `src/proxy.ts` and `src/lib/device-gate.ts` (allow by IP, keep the cookie as admin route) and the start screen; tablets stream re-tests (the same attacks as section 7, plus a request from a non-listed address) and rewrites the runbook. Until this is live the current code per iPad stays on: the hostname is public.
+
 ## Created or changed
 
 - Code: `src/app/globals.css`, one block of tap-target rules. No other app code.
