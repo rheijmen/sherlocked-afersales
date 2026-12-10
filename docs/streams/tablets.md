@@ -206,7 +206,7 @@ Belangrijk: het icoon is een eigen app met eigen geheugen, los van Safari. Alles
 
 C. App instellen (in de app van het icoon)
 12. Open "Beurs Shop". Draai de iPad liggend.
-13. Geen code nodig (Rik, 2026-12-10): je ziet direct het scherm "Kies eerst een pinapparaat". Zie je toch "Geen toegang vanaf hier", dan staat het adres van dit netwerk niet op de IP-lijst (sectie 9); het scherm toont welk adres je moet laten toevoegen. Alleen als er nog met koppelcodes wordt gewerkt zie je "Connect this iPad | Koppel deze iPad" met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
+13. Geen code nodig (Rik, 2026-12-10): je ziet direct het scherm "Kies eerst een pinapparaat". Zie je toch "Geen toegang vanaf hier", dan staat het adres van dit netwerk niet op de IP-lijst (sectie 9); het scherm toont welk adres je moet laten toevoegen. Dat gebeurt in Sherlocked OS, Beurs Settings: het adres toevoegen en "Aftersales Shop" aanvinken. Alleen als er nog met koppelcodes wordt gewerkt zie je "Connect this iPad | Koppel deze iPad" met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
 14. Je ziet "Kies eerst een pinapparaat" met de Solo's. Kies de Solo die bij deze iPad hoort.
 15. Kies daarna een naam om in te loggen. Voor de test: letter A, "Test Account".
 16. Wisselen kan later via "Solo: <naam>" links onder je naam. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
@@ -643,10 +643,40 @@ Not checked, needs the deployment: that Vercel really overwrites `x-vercel-forwa
 To switch it on (nothing of this is done):
 1. Find the public address or addresses of the Beurs network. On a Beurs computer, the blocked page of the shop shows it, and so does OS (After Sales > Settings shows "Your current address").
 2. Confirm that the guest Wi-Fi does not share that address (point 1 of the table above).
-3. Either merge and deploy OS PR 35 and enter the addresses in OS, or, for a quick start, set `ALLOWED_IPS` on the "tablets" environment.
-4. The OS list needs the shop to reach the OS database: `DATABASE_URL` and `OS_SALES_LOG_ENABLED` on the "tablets" environment. Without them only `ALLOWED_IPS` works.
+3. Either merge and deploy OS PR 35 and enter the addresses in OS, or, for a quick start, set `ALLOWED_IPS` on the "tablets" environment. (Superseded 2026-12-10: see "Shared list in OS Beurs Settings" below.)
+4. The OS list needs the shop to reach the OS database: `DATABASE_URL` and `OS_SALES_LOG_ENABLED` on the "tablets" environment. Without them only `ALLOWED_IPS` works. (Superseded 2026-12-10: see "Shared list in OS Beurs Settings" below.)
 5. Ask the orchestrator to deploy to the "tablets" environment.
 6. `DEVICE_CODES` can then be reduced to one admin code (for example `Admin:<code>`); the tablets at the Beurs no longer need one.
+
+### Shared list in OS "Beurs Settings" (Rik, 2026-12-10): replaces the JSON key
+
+Rik decided (via the orchestrator and the os stream): one central whitelist in OS, a table with one row per address and an assignment per app, shared by the host cockpit and the Aftersales Shop. The Beurs address is already in the cockpit's current list and must be kept (Rik: "staat al in de huidige Allowlist, dus die behouden"); it reaches the shop through the import step, nobody retypes it. OS PR 35 (JSON key `app_settings "aftersales".ipWhitelist`) was closed unmerged; the OS side is draft PR 36 (`stream/beurs-settings`, migration 0018).
+
+What changed in the shop (code only, switched off by default, not deployed):
+
+| Part | Before | Now |
+|---|---|---|
+| Source in OS | `app_settings` row "aftersales", `json.ipWhitelist` | `select w.address from beurs_ip_whitelist w join beurs_ip_whitelist_apps a on a.entry_id = w.id where w.active and a.app = 'aftersales_shop'` |
+| Switch | rode on `OS_SALES_LOG_ENABLED` + `DATABASE_URL` | own switch `OS_IP_WHITELIST_ENABLED` + `DATABASE_URL` |
+| Unchanged | | 30 s cache, last good OS list on a read error, then `ALLOWED_IPS`, never open on failure; admin code as the way round |
+
+| Question | Tried | Result | Conclusion |
+|---|---|---|---|
+| Does the query return only the shop's active addresses? | Throwaway local Postgres 16 with the 0018 table shape and four TEST rows: both apps, cockpit only, shop but inactive, shop IPv6 | Exactly `203.0.113.10` and `2001:db8::1` | Cockpit-only and inactive rows are ignored |
+| What if the shop is deployed before migration 0018? | Same query against a missing table | SQLSTATE 42P01, caught by `loadAllowlist` | Falls back to `ALLOWED_IPS`, logs once per 30 s |
+| Is the switch independent of the sales log? | Unit test | `OS_SALES_LOG_ENABLED` alone leaves the read off | Whitelist can go on in Production without the sales log |
+| Real OS database | Not tested | Table does not exist yet | Check after migration 0018 |
+
+Known behaviour to remember: zero active shop rows in OS means "use `ALLOWED_IPS`", not "block everyone". Keep `ALLOWED_IPS` during rollout and empty it once the OS list is live, so OS is the only truth.
+
+Order to switch on. Every live step needs Rik's OK:
+
+1. Merge OS PR 36 and run migration 0018 (new empty tables and the Beurs Settings page).
+2. In Beurs Settings: import the current cockpit list, check it equals the cockpit's live list.
+3. Tick "Aftersales Shop" on the Beurs address row(s); add The Alchemist's address if it differs.
+4. In Vercel, on the environment that serves the hostname (Production since 2026-12-10): `OS_IP_WHITELIST_ENABLED=true`, `DATABASE_URL` present, remove `DEVICE_GATE=off`.
+5. Orchestrator deploys. Check from the Beurs: the Solo picker opens without a code. Check from outside (4G): "No access from here | Geen toegang vanaf hier".
+6. Then empty `ALLOWED_IPS`.
 
 ## Created or changed
 
