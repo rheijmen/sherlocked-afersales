@@ -202,7 +202,6 @@ input.codedisplay::placeholder{color:var(--line)}
 .names.today{margin:18px auto 22px}.names.today button{border-color:var(--gold)}
 .readerbtn{display:block;background:none;padding:0;margin-top:2px;font-size:12px;color:var(--mut);text-align:left}.readerbtn.none{color:#e07a6b;font-weight:700}
 /* Sherlocked logo (Rik, 2026-12-09) */
-.loginlogo{width:220px;height:220px;display:block;margin:0 auto 4px}.loginlogo.small{width:120px;height:120px}
 .sw img{height:70%;width:auto;max-width:80%;opacity:.9}
 /* tablets stream (2026-12-09): 44px tap targets on the iPad mini for the rail's log-out and reader buttons, modal text links and the info button */
 .who .out{min-height:44px}

@@ -982,8 +982,6 @@ function Login(props: {
   if (!letter) {
     return (
       <div className="login">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="loginlogo" src="/logo.png" alt="Sherlocked" />
         <h1>Who is selling? | Wie verkoopt?</h1>
         {hosts.some((h) => h.today) && (
           <div className="names today">
@@ -1011,8 +1009,6 @@ function Login(props: {
   const list = hosts.filter((h) => surname(h.name)[0].toUpperCase() === letter);
   return (
     <div className="login">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="loginlogo small" src="/logo.png" alt="Sherlocked" />
       <h1>{letter}</h1>
       <div className="names">
         {list.map((h) => (
@@ -1897,8 +1893,6 @@ function EnrolScreen({ info }: { info?: Config["gateInfo"] }) {
   }
   return (
     <div className="login">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="loginlogo small" src="/logo.png" alt="Sherlocked" />
       <h1>{blockedByIp ? "No access from here | Geen toegang vanaf hier" : "Connect this iPad | Koppel deze iPad"}</h1>
       {blockedByIp && (
         <>

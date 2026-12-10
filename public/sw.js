@@ -4,7 +4,7 @@
 // - Product images (cdn.quinbook.com), fonts and the QR decoder (/zxing/*.wasm): cache first.
 // - Every other /api/* call (quote, sales): network only. A sale never runs on cached data.
 
-const VERSION = "v5"; // v5: logo as PNG (the SVG did not show on the iPad mini 4, Safari 15)
+const VERSION = "v6"; // v6: no logo on the start screen (Rik, 2026-12-10); v5: logo as PNG
 const SHELL = `shell-${VERSION}`;
 const STATIC = `static-${VERSION}`;
 const IMAGES = `images-${VERSION}`;
@@ -16,7 +16,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/logo.png", "/logo-mark.png", "/zxing/zxing_reader.wasm"]))
+      .then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/logo-mark.png", "/zxing/zxing_reader.wasm"]))
       .then(() => self.skipWaiting()),
   );
 });
