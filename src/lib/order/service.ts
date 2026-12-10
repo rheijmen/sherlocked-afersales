@@ -37,6 +37,17 @@ export type SaleServiceDeps = {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * A paid sale that needs a person: one log line for the Vercel logs. Ids, host, device, the SumUp
+ * transaction code and the amount only; no guest data (emails are masked out of the error text).
+ */
+export function reportRepair(sale: Sale, log: (msg: string) => void = console.error) {
+  const error = (sale.lastError ?? "").replace(/[^\s@<>"']+@[^\s@<>"']+/g, "<email>").slice(0, 300);
+  log(
+    `NEEDS_REPAIR ${JSON.stringify({ saleId: sale.id, hostId: sale.hostId, device: sale.deviceName ?? null, location: sale.location, totalCents: sale.totalCents, sumup: sale.payment?.transactionCode ?? null, error })}`,
+  );
+}
+
 export function createSaleService(deps: SaleServiceDeps) {
   const now = () => (deps.now ? deps.now() : new Date());
 
@@ -77,6 +88,7 @@ export function createSaleService(deps: SaleServiceDeps) {
     } catch (e) {
       sale.status = "needs_repair";
       sale.lastError = e instanceof Error ? e.message : String(e);
+      reportRepair(sale);
     }
     await deps.log.update(sale);
     return sale;
@@ -176,6 +188,7 @@ export function createSaleService(deps: SaleServiceDeps) {
           // Never book on an amount we did not ask for: a person checks SumUp.
           sale.status = "needs_repair";
           sale.lastError = `amount_mismatch: paid ${result.amountCents} (tip ${result.tipCents}), expected ${sale.totalCents}`;
+          reportRepair(sale);
           await deps.log.update(sale);
           return sale;
         }

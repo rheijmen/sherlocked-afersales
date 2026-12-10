@@ -3,6 +3,7 @@ import { serverEnv } from "@/lib/env";
 import { deviceFromHeaders, DEVICE_READER_HEADER, gateConfig } from "@/lib/device-gate";
 import { fixedReaders } from "@/lib/device-binding";
 import { saleService } from "@/lib/order/runtime";
+import { osDbEnabled } from "@/lib/os-db";
 import { sanitizeLines } from "@/lib/order/lines";
 import type { SaleRequest } from "@/lib/order/types";
 import { publicSale } from "./view";
@@ -13,6 +14,12 @@ export const dynamic = "force-dynamic";
 // Behind the ORDERS_ENABLED feature flag, OFF by default: answers 503 and does nothing.
 export async function POST(req: Request) {
   if (!serverEnv().ordersEnabled) return NextResponse.json({ error: "orders_disabled" }, { status: 503 });
+  // No payment without a durable sale log (OS database): otherwise a paid sale whose Quinbook
+  // order fails lives only in one serverless instance's memory. Checked before the Solo is touched.
+  if (!osDbEnabled()) {
+    console.error("sale refused: ORDERS_ENABLED is on but the OS sale log is off (OS_SALES_LOG_ENABLED / DATABASE_URL)");
+    return NextResponse.json({ error: "durable_log_required" }, { status: 503 });
+  }
   let body: SaleRequest;
   try {
     body = await req.json();

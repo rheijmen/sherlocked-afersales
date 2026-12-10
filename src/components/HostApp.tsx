@@ -52,7 +52,7 @@ type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email:
 type PaidVoucher = { code: string; creditCents: number; validUntil: string | null };
 type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null };
 
-type Step = null | "guest" | "pay" | "nopay" | "fail" | "done" | "repair";
+type Step = null | "guest" | "pay" | "nopay" | "fail" | "done" | "repair" | "unknown";
 type GuestStage = "mode" | "room" | "pick" | "other" | "confirm";
 type Terms = { itemId: number; creditCents: number; priceCents: number; label: string; step: number };
 
@@ -425,6 +425,7 @@ export default function HostApp() {
           return flash("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.");
         }
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
+        if (data?.error === "durable_log_required") return flash("Afrekenen staat uit. Meld het de manager.");
         flash("Afrekenen lukt niet. Probeer opnieuw.");
         return;
       }
@@ -438,11 +439,17 @@ export default function HostApp() {
   }
 
   function pollSale(id: string) {
+    let missing = 0;
     const tick = async () => {
       if (saleRef.current?.id !== id) return;
       try {
         const res = await fetch(`/api/sales/${id}`, { cache: "no-store" });
-        const { sale } = (await res.json()) as { sale: PublicSale };
+        if (res.status === 404) {
+          // The server no longer knows this sale: never keep the host waiting on a payment we cannot see.
+          if (++missing >= 2) return setStep("unknown");
+        } else missing = 0;
+        const { sale } = (await res.json()) as { sale?: PublicSale };
+        if (!sale) throw new Error("no sale");
         setAttempt(sale.attempt);
         if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient);
         if (sale.status === "failed") return setStep("fail");
@@ -600,6 +607,7 @@ export default function HostApp() {
   else if (step === "pay") body = <PayStep total={cartTotal} attempt={attempt} simulate={!config?.ordersEnabled} onPaid={simulatePaid} onDeclined={simulateDeclined} onCancel={cancelPayment} />;
   else if (step === "fail") body = <FailStep onRetry={startPayment} onBack={cancelPayment} />;
   else if (step === "repair") body = <RepairStep onDone={reset} />;
+  else if (step === "unknown") body = <UnknownStep onDone={reset} />;
   else if (step === "nopay")
     body = (
       <NoPaymentStep
@@ -1595,6 +1603,22 @@ function FailStep({ onRetry, onBack }: { onRetry: () => void; onBack: () => void
           </button>
           <button className="ghost" onClick={onBack}>
             Terug naar winkelwagen
+          </button>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function UnknownStep({ onDone }: { onDone: () => void }) {
+  return (
+    <div className="center">
+      <div>
+        <h1 className="bad">Status onbekend</h1>
+        <p className="note">Kijk in SumUp of er betaald is. Niet opnieuw laten betalen. Meld het de manager.</p>
+        <p className="actions">
+          <button className="go" onClick={onDone}>
+            Begrepen, uitloggen
           </button>
         </p>
       </div>
