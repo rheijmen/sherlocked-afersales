@@ -16,6 +16,37 @@ Sherlocked OS is the repository `SherlockedTeam/sherlocked-crm-portal` (Rik, 202
 | Does the download open in Excel and is it safe? | CSV writer with RFC 4180 and Dutch Excel presets, formula-injection guard | Comma/dot or semicolon/comma + BOM; cells starting with `= + - @` are neutralized | `test/export.test.ts` | CSV done. XLSX is a thin adapter in the host project once the stack is known. |
 | Quinbook / SumUp calls | None made | n/a | n/a | Not needed for this stream; fake data only. No test data created anywhere. |
 
+## Plan: Beurs Settings with one central IP whitelist (2026-12-10, plan only)
+
+Rik (2026-12-10, via the orchestrator): IP whitelisting moves out of the Host Cockpit tab into one shared OS page "Beurs Settings", stored as a table (one row per address) with an assignment to the app(s) it applies to (Host Cockpit, Aftersales Shop, later more). Nothing built, migrated or deployed; the cockpit's live list is not touched.
+
+**How it works today** (read in `sherlocked-crm-portal` main 67297be): the cockpit is a separate app. OS edits its list on the tab Host Cockpit > IP whitelisting and **pushes** it with `PUT /settings` (optimistic version check); the cockpit stores it in its own Vercel Edge Config (fallback env `ALLOWED_IPS`) and never reads from OS (`docs/host-cockpit-admin.md`, A.6). The cockpit itself refuses an empty whitelist (422). Draft PR #35 (not merged) adds a second, separate list for the host app in `app_settings` row `aftersales`, key `ipWhitelist`.
+
+**Design**
+- Menu: BEURS > **Beurs Settings** (`/beurs-settings`), first item after After Sales. Admins only, for viewing and editing (same rule as the cockpit whitelist today). Other Beurs-wide settings can move there later.
+- Tables (migration 0018, additive):
+  - `beurs_ip_whitelist`: `id` serial PK, `address` text unique (normalised IPv4/IPv6), `label` text, `note` text, `active` boolean default true, `created_at/by`, `updated_at/by`.
+  - `beurs_ip_whitelist_apps`: `entry_id` FK -> `beurs_ip_whitelist` on delete cascade, `app` text (`host_cockpit` | `aftersales_shop`, list in code, extendable), unique (`entry_id`, `app`).
+- Page: one table with address, label, note, active, and a checkbox per app. Same validation as the cockpit editor (valid address, no duplicates), the warning when you remove or deactivate your own current address, and a block when an app would end up with zero active addresses. Audit `beurs.whitelist.update` with added / removed / changed rows.
+- "Which addresses are mine":
+  - **Aftersales Shop** (reads the OS database already): `SELECT w.address FROM beurs_ip_whitelist w JOIN beurs_ip_whitelist_apps a ON a.entry_id = w.id WHERE w.active AND a.app = 'aftersales_shop'`. Cache 30 s. On a database error keep the last good list; with no list at all, fall back to the app's own emergency list / pairing code (as PR #35 describes). Never fail open.
+  - **Host Cockpit** (no change in the cockpit): on every save in Beurs Settings, OS computes the active `host_cockpit` addresses and pushes them with the existing `PUT /settings` (version check, retry once on conflict). The cockpit keeps enforcing from its Edge Config, so there is never a moment without a list. If the push fails, the page shows it and the table marks the cockpit as "not in sync"; a "Push again" button retries.
+
+**Steps**
+
+| # | Step | What changes | Risk | Rik approves |
+|---|---|---|---|---|
+| 1 | Close PR #35 unmerged; fold its host-app reading into this plan | Nothing live (PR #35 was never merged or deployed) | None | Closing PR #35 |
+| 2 | Build on a new branch with a draft PR: tables (0018), Beurs Settings page, cockpit push from the table, shop query | Code only | None until merged | - |
+| 3 | Merge, run migration 0018, deploy | New empty tables and page; cockpit tab and cockpit list unchanged | Low: additive tables; nothing reads them yet | Merge, migration, deploy (as before) |
+| 4 | Import: button "Import current cockpit list" reads the cockpit's live list (`GET /settings`, read only) and inserts each address as a row assigned to `host_cockpit` | Rows in the OS table; the cockpit list itself is not changed | None for the cockpit (read only) | Running the import |
+| 5 | Check: the page shows the table's cockpit addresses next to the cockpit's live list; they must be identical | Nothing | Catches import mistakes before any push | Confirm the two lists match |
+| 6 | Add the shop's tablet addresses as rows assigned to `aftersales_shop` (and tick `aftersales_shop` on cockpit rows where the same Beurs address applies) | Shop starts reading its list from the table | Shop could lock out a tablet if an address is wrong; pairing-code fallback stays | Which addresses get which app |
+| 7 | Switch the cockpit over: the old tab becomes read-only with a link to Beurs Settings; the first save in Beurs Settings pushes the (identical) list | Cockpit edits now come only from Beurs Settings | Lockout if a wrong list is pushed: mitigated by step 5, own-address warning, the cockpit's own refusal of an empty list, version check | The switch |
+| 8 | Remove the old tab editor and any `app_settings.aftersales.ipWhitelist` fallback | Code cleanup | None | Merge + deploy |
+
+Who may edit: admins only (OS role admin), as the cockpit whitelist today. Not tied to `AFTERSALES_EMAILS`, because the list also guards the cockpit.
+
 ## Tote bag in the report (Rik, 2026-12-10)
 
 Rik: the Tote bag stays in both Clothing and Shop, "that is fine". So there is no fixed report category: the host app logs the category of the tab the host sold it from (`clothing` or `shop`), and OS counts it there. No change in OS needed; it reports whatever `category_id` the line carries. Replaces the earlier proposal "always one fixed category (Shop)".
