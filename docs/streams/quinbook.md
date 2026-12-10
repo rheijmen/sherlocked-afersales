@@ -487,3 +487,23 @@ Rik (via orchestrator, 2026-12-09): the room is called **Sherlock's Brain Fog** 
 | Token | `GET /v1/me?compact=true` | 200, company 1905170; the token's `perm` claim is a bitmask, so the exact set is not readable here | `40d8eff7a6c74e5aab607852b78b6a86` |
 
 On 2026-12-06/08 the same flow worked (Q4, add-players test), so the API user behind the secret rotated on 2026-12-09 has lost "Add Orders" (and probably "Edit Orders" / "Cancellation"), or the new secret belongs to a different API user. Rik to check in the backend: API user "after-sales-beurs" needs Add Orders (`ADD-BOOKINGS`), Edit Orders (`EDIT-BOOKINGS`), List Orders (`LIST-BOOKINGS`), Cancellation (`8-BOOKINGS`), List Items (`LIST-STOCK`). Also: TEST-VOUCHER has `generateDocument: false`; if the PDF should be attached, switch on document generation for the item.
+
+### TEST-VOUCHER template test sale (2026-12-10 ~01:02 UTC, Rik's direct OK; permissions restored by Rik)
+
+Same route as the host app: cart -> calculate -> checkout (`paymentHandler:"onsite"`, `silent:false`) -> record payment `sumup`. No real money: reference `TEST-NO-REAL-MONEY`. Customer: test contact 6736797 (Newground TEST).
+
+| Step | Call | Result | Evidence (x-request-id) |
+|---|---|---|---|
+| Add to cart | `POST /v2/order/cart/items {iSku:238525, quantity:1}` | 200, cart 24484 (permissions are back) | `a54c2daf4bce4de5840089747429c662` |
+| Calculate | `GET /v2/order/cart/24484/calculate` | total 1.00, VAT 0.08 (9%) | `6f63aea6812045958aefa0a8fe5422b2` |
+| Checkout | `POST /v2/order/cart/24484/checkout {customer:{iCustomer:6736797}, paymentHandler:"onsite", internalInfo:"TEST-VOUCHER template test ...", silent:false}` | 200, **order 11903446**, order number **01905170.00027568** | `75146ddfaa0d4af3a4e1913792b3696a` |
+| Payment | `POST /v2/order/11903446/payments {amount:1, paymentHandler:"sumup", reference:"TEST-NO-REAL-MONEY"}` | 200, payment 16293901 SUCCESS, completed | `d8b382d62bfe46928915a1464249b4e2` |
+| Read order | `GET /v2/order/11903446` | status 9 COMPLETED (CREATED > BUNDLED > PAYPENDING > PAYCOMPLETED > COMPLETED); 1 line TEST-VOUCHER, 1.00, VAT 9%; `silent:false` | `edc6ec3168e44af98da3f801d1c58553` |
+| Issued coupon | `issuedCoupons` + `GET /v1/Coupons/4580644` | **iCoupon 4580644**, type cash, value 1.00, tax group 13136, code format **8 characters: one digit + 7 capital letters** (e.g. `9AAAAAAA`), valid from 2026-12-09 01:02:40 (one day back), **valid until 2029-12-10 01:02:40 (+36 months)**, `fileStatus: pending`, `publicUrl` present (PDF link) | `20638e1977214c458cb6fcaa4d830452` |
+
+Findings that matter:
+- **The voucher is not single-use**: `availableCount: 100`, `oncePerOrder: false`, `availableAmount: -1` ("not tracked"). The real vouchers sold today show the same `availableCount 100` (Q1 list, 2026-12-06). So the guest text "single use, unused value expires" may not match how Quinbook actually behaves. A redemption test (partly used, then used again) is needed before the PDF text is final.
+- `GET /v1/Coupons/{id}` shows `soldPrice`/`soldTaxRate` null, while the cash-coupon list showed them filled for the Q4 voucher; check via `GET /v1/coupons/cash` if needed.
+- Mail with `silent:false` should have gone to the test contact (Newground). PDF attachment: TEST-VOUCHER has `generateDocument:false`; Rik to check whether the PDF came with the mail.
+
+Created and left in place (not redeemed, refunded or cancelled; Rik decides): cart 24484 (consumed), order 11903446 (01905170.00027568), payment 16293901 (1.00 sumup, no real money), coupon 4580644.
