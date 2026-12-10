@@ -1,14 +1,13 @@
 # Voucher-templates voor Quinbook
 
-Drie bestanden om in Quinbook te plakken, voor de zes Beurs-vouchers (waarde 100/125/150/200/225/250).
+Twee bestanden om in Quinbook te plakken, voor de zes Beurs-vouchers (waarde 100/125/150/200/225/250).
 
 | Bestand | Wat | Waar in Quinbook |
 |---|---|---|
 | `coupon-a4-print.html` | Voucher-PDF, wit met goud. **Gekozen (Rik, 2026-12-09).** | Item > tab "Coupon template" |
 | `voucher-confirmation-email.html` | Bevestigingsmail bij een voucheraankoop | Nieuwe, aparte mailtemplate, gekoppeld aan de voucherverkopen |
-| `coupon-a4-dark.html` | Zwarte variant, alleen ter referentie | Niet plakken |
 
-Voorbeelden met verzonnen gegevens staan in `preview/` (PNG en PDF).
+Beide bestanden bevatten de placeholders (`[CODE]`, `*|FIRSTNAME|*` enzovoort). Quinbook vult die zelf in; plak ze dus precies zoals ze zijn.
 
 ## A. Voucher-PDF plakken
 
@@ -59,4 +58,4 @@ Zie `docs/streams/voucher.md` voor de open vragen en de aannames die alleen een 
 
 ## Iets aanpassen
 
-De twee voucherbestanden komen uit een bron: `src/coupon.src.html`. Pas die aan en draai `node scripts/voucher-templates/build.mjs`. Dat maakt beide varianten en alle previews opnieuw.
+De voucher komt uit `src/coupon.src.html`. Pas die aan en draai `node scripts/voucher-templates/build.mjs`; dat maakt `coupon-a4-print.html` opnieuw. De mail pas je direct aan in `voucher-confirmation-email.html`.

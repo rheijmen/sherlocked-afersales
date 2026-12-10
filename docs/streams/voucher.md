@@ -7,11 +7,10 @@ Branch `stream/voucher`. Started 2026-12-09. Files only: no Quinbook API calls, 
 | File | What |
 |---|---|
 | `docs/voucher-templates/coupon-a4-print.html` | Coupon template, white page with gold accents. **Recommended.** |
-| `docs/voucher-templates/coupon-a4-dark.html` | Coupon template, black with gold, close to the printed gift card |
 | `docs/voucher-templates/voucher-confirmation-email.html` | Purchase confirmation mail for a voucher order |
 | `docs/voucher-templates/README.md` | Paste instructions for Rik (Dutch) |
-| `docs/voucher-templates/preview/` | The three files filled with made-up sample values; coupon PDF and PNG (A4, 150 dpi); mail PNG at 650 px and at phone width (390 px) |
-| `docs/voucher-templates/src/`, `scripts/voucher-templates/build.mjs` | Single source for both coupon variants, and the build that regenerates variants and previews |
+| `docs/voucher-templates/evidence/` | Quinbook's own preview PDF of the coupon on TEST-VOUCHER (2026-12-10) |
+| `docs/voucher-templates/src/`, `scripts/voucher-templates/build.mjs` | Source of the coupon, and the build that regenerates it; sample previews go to the system temp folder, not the repo |
 
 ## Findings
 
@@ -72,6 +71,7 @@ Branch `stream/voucher`. Started 2026-12-09. Files only: no Quinbook API calls, 
 | QR code on the voucher? | No (2026-12-09): removed. Code and "Valid Until" now sit side by side. | `[QRIMAGE]` is no longer used; rows above that mention the QR are history. |
 | Colour of the amount? | Gold `#DAA51F`, the Sherlocked gold used everywhere. | Amount and all gold lines use `#DAA51F`. |
 | Which placeholders on the voucher? | Rik pasted Quinbook's own list with descriptions (2026-12-10); it matches the example file one to one. | Used: `[DISCOUNT]` (Discount / value), `[CODE]`, `[VALIDTHRU]`, `[ORDER_ID]` (Order number), `[DATE]` (Creation date, replaces the timestamp `[ORDER_AT]`). Left out: `[QRIMAGE]` (Rik), `[PUBLIC_DESCRIPTION]` (content unknown), `[REC_*]` (buyer details on what is often a gift), `[CREATED_AT]` and `[ORDER_AT]` (timestamps). |
+| Sample previews and the dark variant? | Removed (Rik, 2026-12-10): files with made-up values looked like the templates and hid the placeholders. | Only the two paste files stay in `docs/voucher-templates/`. |
 | Test on TEST-VOUCHER? | Yes, Rik will do it. | Waiting for the test PDF and test mail. |
 
 ## Still open

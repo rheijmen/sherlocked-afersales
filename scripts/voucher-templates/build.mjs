@@ -2,9 +2,9 @@
 //
 //   node scripts/voucher-templates/build.mjs
 //
-// 1. docs/voucher-templates/src/coupon.src.html -> coupon-a4-dark.html and coupon-a4-print.html
-//    (same layout, two colour themes, logo embedded as a data URI).
-// 2. preview/: the three templates filled with made-up sample values, plus PDF and PNG renders.
+// 1. docs/voucher-templates/src/coupon.src.html -> coupon-a4-print.html
+//    (logo embedded as a data URI).
+// 2. Previews in the system temp folder: the templates filled with made-up sample values, plus PDF and PNG renders.
 //
 // No Quinbook calls. Needs Playwright with Chromium and pdftoppm (poppler) for the renders.
 
@@ -12,12 +12,14 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dir = join(root, 'docs', 'voucher-templates');
-const previewDir = join(dir, 'preview');
+// Previews hold made-up sample values; they stay outside the repo so nobody pastes them.
+const previewDir = join(tmpdir(), 'sherlocked-voucher-preview');
 mkdirSync(previewDir, { recursive: true });
 
 const read = (p) => readFileSync(p, 'utf8');
@@ -28,19 +30,6 @@ const fill = (html, values) =>
 // --- 1. coupon variants -----------------------------------------------------
 
 const themes = {
-  dark: {
-    '{{VARIANT_NAME}}': 'dark (faithful to the printed gift card)',
-    '{{PAGE_BG}}': '#000000',
-    '{{TEXT}}': '#ffffff',
-    '{{CONDITIONS}}': '#a8956a',
-    '{{HEADING}}': '#ffffff',
-    '{{BODY}}': '#cdb98a',
-    '{{MUTED}}': '#a8956a',
-    '{{HIGHLIGHT}}': '#DAA51F',
-    '{{HIGHLIGHT_WEIGHT}}': 'normal',
-    '{{GOLD_LINE}}': '#DAA51F',
-    '{{AMOUNT}}': '#DAA51F',
-  },
   print: {
     '{{VARIANT_NAME}}': 'print-friendly (white page, low ink)',
     '{{PAGE_BG}}': '#ffffff',
@@ -135,4 +124,5 @@ for (const [suffix, width, scale] of [['650', 700, 2], ['phone', 390, 2]]) {
 }
 
 await browser.close();
-console.log('built templates and previews in', dir);
+console.log('built', join(dir, 'coupon-a4-print.html'));
+console.log('previews (sample values, not for pasting) in', previewDir);
