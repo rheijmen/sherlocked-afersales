@@ -194,25 +194,41 @@ C. App instellen (in de app van het icoon)
 16. Kies de Solo die bij deze iPad hoort. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
 17. Controleer: links staat nu "Solo: <naam>".
 
-D. Testverkoop (simulatie)
-18. Tik op Vouchers, kies een voucher, loop de uitleg door en tik op "Akkoord".
-19. Tik linksonder op Payment en daarna op "Gast kiezen". Kies een gast.
-20. Tik op "Afrekenen". Je ziet "Laat de gast pinnen" met de regel "Simulatie: betalen staat uit". Er gaat niets naar de Solo.
-21. Tik op "Simuleer: betaald". Je ziet de vouchercode. Tik op "Klaar, uitloggen".
-22. Sluit de app helemaal af (veeg omhoog, veeg de app weg) en open hem opnieuw. Log in en controleer dat er nog steeds "Solo: <naam>" staat.
+D. Testverkoop: echte betaling van EUR 1,00
+
+Stand 2026-12-10: op de preview staan bestellen en pinnen AAN (door Rik ingesteld: `ORDERS_ENABLED`, `SUMUP_READER_ID`, `SUMUP_MAX_AMOUNT_CENTS`). Elke verkoop is dus een echte Quinbook-bestelling en een echte pinbetaling.
+
+Regel: op de preview mag alleen het artikel TEST-VOUCHER (EUR 1,00) verkocht worden, ingelogd als Test Account. Geen ander artikel, geen echte gast, geen e-mailadres van een gast.
+
+18. Log in als "Test Account" (letter A). Alleen dit account ziet de categorie Test.
+19. Tik links op Test en kies TEST-VOUCHER. Controleer dat er EUR 1,00 staat. Staat er een ander bedrag: stop en meld het (SumUp weigert bedragen onder EUR 1,00).
+20. Loop de uitleg door en tik op "Akkoord". Tik linksonder op Payment en controleer: 1 artikel, totaal EUR 1,00.
+21. Tik op "Gast kiezen" en kies "Ander e-mailadres". Vul je eigen e-mailadres in. De voucher wordt daarheen gemaild.
+22. Tik op "Afrekenen". Kijk op de Solo van deze iPad: daar moet EUR 1,00 verschijnen. Verschijnt het op een andere Solo of nergens: tik op "Annuleer" en meld het.
+23. Betaal met je eigen pas op de Solo.
+24. De iPad springt vanzelf door en toont de vouchercode. Tik op "Klaar, uitloggen".
+25. Noteer drie dingen en stuur ze naar de orchestrator: het Quinbook-bestelnummer (staat in de vouchermail en in Quinbook bij bestellingen), de SumUp-transactiecode (op de bon of in SumUp, begint met T), en de tijd.
+26. Terugboeken doe je niet zelf in de app. De quinbook- en sumup-stream boeken de bestelling en de EUR 1,00 terug op basis van die nummers.
+27. Sluit de app helemaal af (veeg omhoog, veeg de app weg) en open hem opnieuw. Log in en controleer dat er nog steeds "Solo: <naam>" staat.
+
+Gaat er iets mis: bij "Betaling mislukt" is er niets afgeschreven. Bij een melding dat je de Solo moet controleren: niet opnieuw proberen, eerst melden.
+
+Let op `SUMUP_READER_ID`: die instelling wijst één vaste Solo aan als noodwaarde. Haal hem weg voordat de tweede iPad wordt ingesteld. Elke iPad gebruikt dan zijn eigen keuze uit stap 16, of de vaste koppeling in `DEVICE_READERS`.
+
+Alternatief, als bestellen UIT staat (`ORDERS_ENABLED` niet gezet): kies een voucher, loop de uitleg door, kies een gast en tik op "Afrekenen". Je ziet "Simulatie: betalen staat uit"; er gaat niets naar de Solo. Tik op "Simuleer: betaald" en daarna op "Klaar, uitloggen". Doe dan stap 27.
 
 E. Hosts in de app houden (Begeleide toegang)
-23. Instellingen > Toegankelijkheid > Begeleide toegang: zet aan.
-24. Tik op Toegangscode-instellingen > Stel toegangscode in. Kies een code die alleen jij en de managers kennen.
-25. Zet in hetzelfde scherm "Automatisch slot scherm" op de langste keuze.
-26. Open "Beurs Shop". Druk drie keer snel op de bovenste knop. Tik op "Start".
-27. Stoppen: drie keer op de bovenste knop, toegangscode, "Stop".
+28. Instellingen > Toegankelijkheid > Begeleide toegang: zet aan.
+29. Tik op Toegangscode-instellingen > Stel toegangscode in. Kies een code die alleen jij en de managers kennen.
+30. Zet in hetzelfde scherm "Automatisch slot scherm" op de langste keuze.
+31. Open "Beurs Shop". Druk drie keer snel op de bovenste knop. Tik op "Start".
+32. Stoppen: drie keer op de bovenste knop, toegangscode, "Stop".
 
 F. Dagelijks en bij problemen
-28. Begin van de dag: open de app en kijk of links "Solo: <naam>" staat en of de Solo aan staat.
-29. Nieuwe versie van de app: stop Begeleide toegang, veeg de app weg, open hem opnieuw. Daarna Begeleide toegang weer starten. Het icoon hoef je niet opnieuw te maken.
-30. iPad opnieuw opgestart: Begeleide toegang kan dan uit staan. Start hem opnieuw (stap 26).
-31. Verandert het webadres van de app ooit: doe stap 8 tot en met 22 opnieuw.
+33. Begin van de dag: open de app en kijk of links "Solo: <naam>" staat en of de Solo aan staat.
+34. Nieuwe versie van de app: stop Begeleide toegang, veeg de app weg, open hem opnieuw. Daarna Begeleide toegang weer starten. Het icoon hoef je niet opnieuw te maken.
+35. iPad opnieuw opgestart: Begeleide toegang kan dan uit staan. Start hem opnieuw (stap 31).
+36. Verandert het webadres van de app ooit: doe stap 8 tot en met 27 opnieuw.
 
 What the runbook rests on:
 
@@ -471,8 +487,8 @@ Checklist voor Rik (iPad mini 4, A1550):
 5. Kijk: zie je het Sherlocked-logo en het koppelscherm of het inlogscherm? Dan werkt de basis. Blijft het scherm leeg of zwart: stop, maak een foto en stuur die door. Dan werkt deze iPad niet.
 6. Typ de koppelcode als erom wordt gevraagd en tik op "Koppelen".
 7. Log in als "Test Account" (letter A).
-8. Tik op Vouchers, kies een voucher, loop de uitleg door, tik op Payment, kies een gast en tik op "Afrekenen". Kijk of alles netjes in beeld staat en of tikken vlot genoeg gaat.
-9. Tik op "Simuleer: betaald". Je moet een vouchercode zien.
+8. Tik door de schermen (Vouchers, Clothing, Shop, Players) zonder af te rekenen. Kijk of alles netjes in beeld staat en of tikken vlot genoeg gaat.
+9. Let op: op de preview staat betalen aan. Doe hier geen verkoop met een gewone voucher; volg voor de testverkoop deel D van de handleiding in sectie 3 (alleen TEST-VOUCHER, EUR 1,00).
 10. Werkt dit allemaal: ga verder met de handleiding in sectie 3 vanaf stap 8 (app op het beginscherm).
 11. Laat weten: de softwareversie, of het scherm goed vulde, en of het snel genoeg voelde.
 
