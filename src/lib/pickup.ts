@@ -27,7 +27,7 @@ export type QbPickupOrder = {
 };
 
 export type PickupLine = { iOrderItem: number; sku: number; name: string; size: string | null; ordered: number; collected: number; open: number };
-export type PickupOrder = { iOrder: number; date: string; shortName: string; maskedEmail: string; lines: PickupLine[] };
+export type PickupOrder = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid: boolean; lines: PickupLine[] };
 
 export const HOST_APP_NOTE = /^\s*host-app sale=/;
 const CANCELLED_STATUSES = new Set([8]); // 8 = cancelled (quinbook stream); refunded orders are not paid in full
@@ -40,8 +40,9 @@ export function toPickupOrders(
   const out: PickupOrder[] = [];
   for (const o of orders) {
     if (o.cancelled || (o.status != null && CANCELLED_STATUSES.has(o.status))) continue;
-    if ((o.vendorType ?? "").toLowerCase() === "onsite") continue;
-    if (!(typeof o.total === "number" && typeof o.totalPayed === "number" && o.totalPayed >= o.total && o.total > 0)) continue;
+    // Online upsells and items staff added to a booking both count (Rik, 2026-12-10); items added
+    // later may be unpaid: shown with "Nog betalen".
+    const unpaid = !(typeof o.total === "number" && typeof o.totalPayed === "number" && o.totalPayed >= o.total);
     if (opts.appOrderIds.has(o.iOrder) || HOST_APP_NOTE.test(o.internalInfo ?? "")) continue;
     // Real pickups are Quinbook's own upsell in the booking flow: always on an order with a booking line.
     if (!(o.orderItems ?? []).some((it) => it.type === "ticketpools")) continue;
@@ -60,7 +61,7 @@ export function toPickupOrders(
     if (!lines.length) continue;
     const c = o.customer ?? {};
     const full = [c.firstName, c.lastName].map((x) => (x ?? "").trim()).filter(Boolean).join(" ");
-    out.push({ iOrder: o.iOrder, date: (o.serviceAt || o.createdAt || "").slice(0, 16), shortName: full ? shortName(full) : "Gast", maskedEmail: c.emailAddress ? maskEmail(c.emailAddress) : "", lines });
+    out.push({ iOrder: o.iOrder, date: (o.serviceAt || o.createdAt || "").slice(0, 16), shortName: full ? shortName(full) : "Gast", maskedEmail: c.emailAddress ? maskEmail(c.emailAddress) : "", unpaid, lines });
   }
   return out;
 }

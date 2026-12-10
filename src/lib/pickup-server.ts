@@ -11,8 +11,12 @@ import { quinbookGet, quinbookWrite } from "@/lib/quinbook/client";
 const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim());
 export const pickupEnabled = (env: Record<string, string | undefined> = process.env) => on(env.PICKUP_ENABLED);
 const noteEnabled = (env: Record<string, string | undefined> = process.env) => on(env.PICKUP_NOTE_ENABLED);
-/** YYYY-MM-DD; unset = Pickup shows nothing (Rik names the date). */
-export const pickupSince = (env: Record<string, string | undefined> = process.env) => (/^\d{4}-\d{2}-\d{2}$/.test((env.PICKUP_SINCE ?? "").trim()) ? env.PICKUP_SINCE!.trim() : null);
+/** YYYY-MM-DD. Default 2027-01-10 (Rik, 2026-12-10: "nu even 10 jan 2027 aanhouden"); PICKUP_SINCE overrides. */
+export const PICKUP_SINCE_DEFAULT = "2027-01-10";
+export const pickupSince = (env: Record<string, string | undefined> = process.env) => {
+  const v = (env.PICKUP_SINCE ?? "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : PICKUP_SINCE_DEFAULT;
+};
 
 /** Off, or (live) not behind the access check: refuse. Demo data is fake and stays available. */
 export function pickupRefusal(req: Request, env: Record<string, string | undefined> = process.env): NextResponse | null {
@@ -31,7 +35,7 @@ function demoOrders(today: string): QbPickupOrder[] {
   return [
     { iOrder: 900001, ...paid, serviceAt: `${today}T18:00:00`, customer: { firstName: "Julia", lastName: "Schneider", emailAddress: "julia.schneider@example.com" }, orderItems: [{ iOrderItem: 1, type: "stockitems", iSku: 950048, quantity: 1 }, { iOrderItem: 2, type: "ticketpools", iEvent: 14287, quantity: 4 }] },
     { iOrder: 900002, ...paid, serviceAt: `${today}T20:15:00`, customer: { firstName: "Lucas", lastName: "Martin", emailAddress: "lucas.martin@example.com" }, orderItems: [{ iOrderItem: 3, type: "stockitems", iSku: 950048, quantity: 2 }, { iOrderItem: 5, type: "ticketpools", iEvent: 12943, quantity: 2 }] },
-    { iOrder: 900003, ...paid, serviceAt: "2026-12-01T19:00:00", customer: { firstName: "Emma", lastName: "Laurent", emailAddress: "emma.laurent@example.com" }, orderItems: [{ iOrderItem: 4, type: "stockitems", iSku: 950048, quantity: 1 }, { iOrderItem: 6, type: "ticketpools", iEvent: 12770, quantity: 4 }] },
+    { iOrder: 900003, vendorType: "onsite", total: 25, totalPayed: 0, serviceAt: "2026-12-01T19:00:00", customer: { firstName: "Emma", lastName: "Laurent", emailAddress: "emma.laurent@example.com" }, orderItems: [{ iOrderItem: 4, type: "stockitems", iSku: 950048, quantity: 1 }, { iOrderItem: 6, type: "ticketpools", iEvent: 12770, quantity: 4 }] },
   ];
 }
 

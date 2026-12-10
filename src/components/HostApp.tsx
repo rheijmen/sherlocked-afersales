@@ -2642,7 +2642,7 @@ function FreeAmountModal({
 // Pickup (Rik, 2026-12-10): paid online orders to hand over at the desk. No prices. "Meegegeven"
 // records the handover in Sherlocked OS; stock is never touched.
 type PickupLineView = { iOrderItem: number; sku: number; name: string; size: string | null; open: number };
-type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; lines: PickupLineView[] };
+type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; lines: PickupLineView[] };
 function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => void }) {
   const [orders, setOrders] = useState<PickupOrderView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -2665,6 +2665,7 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
   if (sel) {
     const chosen = sel.lines.filter((l) => (qty[l.iOrderItem] ?? 0) > 0);
     const give = async () => {
+      if (sel.unpaid && !window.confirm("Nog niet betaald. Toch meegeven?")) return;
       setBusy(true);
       const res = await fetch("/api/pickup/collect", {
         method: "POST",
@@ -2685,7 +2686,10 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
           ‹ Terug
         </button>
         <h1>{sel.shortName}</h1>
-        <p className="note">{label(sel.date)}</p>
+        <p className="note">
+          {label(sel.date)}
+          {sel.unpaid && <span className="tag warn"> Nog betalen</span>}
+        </p>
         <div className="pickuplines">
           {sel.lines.map((l) => {
             const n = qty[l.iOrderItem] ?? 0;
@@ -2741,7 +2745,7 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
             <br />
             <span className="e">{o.lines.map((l) => `${l.open}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", ")}</span>
           </span>
-          <span className="tag">Open</span>
+          <span className={`tag ${o.unpaid ? "warn" : ""}`}>{o.unpaid ? "Nog betalen" : "Open"}</span>
         </button>
       ))}
     </>

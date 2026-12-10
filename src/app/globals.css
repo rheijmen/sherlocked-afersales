@@ -269,3 +269,4 @@ input.codedisplay::placeholder{color:var(--line)}
 @keyframes ll-orbit{to{transform:rotate(360deg)}}
 @keyframes ll-pulse{50%{transform:scale(1.6);opacity:.5}}
 @media(prefers-reduced-motion:reduce){.ll-dial,.ll-glass,.ll-dot{animation:none}}
+.tag.warn{background:#5a2a1a;color:#ffb38a}

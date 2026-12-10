@@ -45,3 +45,4 @@
 - 2026-12-09 (from stream/voucher): No QR code on the voucher PDF. The voucher amount is printed in gold; the Sherlocked gold is `#DAA51F`.
 - 2026-12-10 (Rik, in the app session): VAT: clothing and games (all shop items) are 21%. Only the booklet (Mary's Dream Journal) is 9%, and the vouchers are 9% because they are only valid for the Beurs rooms. This replaces "all these products are 9%".
 - 2026-12-10 (Rik, via orchestrator): A partly used voucher keeps its remaining balance until it expires; no single use. Replaces "single use confirmed" of 2026-12-09. Voucher and mail text: "Any remaining balance stays on the voucher until it expires. Not refundable or exchangeable for cash."
+- 2026-12-10 (Rik, in the app session): Pickup shows online upsells AND items staff added to a booking; unpaid ones are shown with "Nog betalen" (they may have been added later). Pickup counts from 10 January 2027 for now.
