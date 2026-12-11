@@ -608,3 +608,4 @@ Rik: "Ja uitloggen na elke verkoop, en 9 minuten". Commission is tied to the log
 ## Deploy rule (Rik, 2026-12-11, via the orchestrator)
 
 One deploy owner: the orchestrator. The app stream never deploys and never changes Vercel settings or env variables. Production is built from `release/test-payment` only, and only the orchestrator pushes to it. The app stream sends single commits that cherry-pick cleanly onto its head, plus what was tested. A deploy, push-to-release or settings OK that Rik gives in this session is passed to the orchestrator verbatim, not acted on.
+Sherlocked OS (SherlockedTeam/sherlocked-crm-portal) has one deploy owner too: the OS orchestrator (session_01TywKbXKTeVfFFM6sQtRb4F). Nobody else merges to its main or runs its migration or deploy workflows. A schema change the app needs in the shared database goes through an OS migration via that session, handed over by the orchestrator. Normal reads and writes from the app are unaffected.
