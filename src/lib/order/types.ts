@@ -100,4 +100,6 @@ export interface GuestDirectory {
 
 export type StartSaleResult =
   | { ok: true; sale: Sale }
-  | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "unknown_guest" | "quote_failed" | "reader_required" | "unknown_reader" | "duplicate_request"; problems?: QuoteProblem[] };
+  | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "unknown_guest" | "quote_failed" | "reader_required" | "unknown_reader" | "duplicate_request"; problems?: QuoteProblem[] }
+  /** Total above the SumUp safety cap (SUMUP_MAX_AMOUNT_CENTS): refused before anything is logged or written. */
+  | { ok: false; error: "above_cap"; capCents: number };

@@ -45,7 +45,7 @@ export function AppFooter({ busy, onLogin, info }: { busy: "idle" | "cart" | "pa
  * version. Language and theme are remembered per host (see lib/host-prefs).
  * Large touch targets, bilingual, little text. Refresh keeps the cart/payment guard.
  */
-export function AppMenu(props: { readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void; lang: Lang; onLang: (l: Lang) => void; theme: Theme; onTheme: (t: Theme) => void }) {
+export function AppMenu(props: { readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void; onTestPayment?: () => void; lang: Lang; onLang: (l: Lang) => void; theme: Theme; onTheme: (t: Theme) => void }) {
   const L = (nl: string, en: string) => (props.lang === "en" ? en : nl);
   const refresh = () => {
     if (props.busy === "payment") return window.alert(L("Niet tijdens het betalen", "Not during a payment"));
@@ -59,6 +59,13 @@ export function AppMenu(props: { readerName: string | null; deviceName: string |
           <b>{props.readerName ? `Solo: ${props.readerName}` : L("Solo koppelen", "Connect Solo")}</b>
           {props.deviceName && <span>{props.deviceName}</span>}
         </button>
+        {/* EUR 1.00 on the Solo, refunded right after; never starts a sale (only when the server allows it). */}
+        {props.onTestPayment && (
+          <button className="menuitem" onClick={props.onTestPayment}>
+            <b>{L("Testbetaling € 1", "Test payment €1")}</b>
+            <span>{L("Wordt direct teruggestort", "Refunded right away")}</span>
+          </button>
+        )}
         <div className="menuset">
           <span>Taal | Language</span>
           <div className="lang" role="group" aria-label="Taal | Language">
