@@ -20,6 +20,7 @@ import { isSize } from "@/lib/catalogue/build";
 import { bookingsFor, eur, eurShort, maskEmail, shortDeviceName, titleLines } from "@/lib/format";
 import { TEXT, type Lang } from "@/lib/i18n";
 import { pick, UiLangContext, useL, useUiLang, type Pick2 } from "@/lib/ui-lang";
+import { enrolView, gateInfoFrom, mergeGateInfo, type GateInfo } from "@/lib/gate-refusal";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
@@ -86,9 +87,9 @@ type Config = {
   dataMode: "demo" | "live";
   misconfigured?: boolean;
   /** Device gate: this iPad is not enrolled (401) or the gate is misconfigured (503). */
-  gate?: "enrol" | "misconfigured";
+  gate?: "enrol";
   /** Why the gate refused (401): this address is not on the IP whitelist, or no whitelist and no code yet. */
-  gateInfo?: { reason?: "ip_not_allowed" | "no_code"; ip?: string | null; adminRoute?: boolean };
+  gateInfo?: GateInfo | null;
   ordersEnabled: boolean;
   testPayment?: boolean;
   pickup?: boolean;
@@ -136,7 +137,7 @@ function useLocation(defaultLocation: LocationId | undefined): LocationId {
 
 export default function HostApp() {
   const [config, setConfig] = useState<Config | null>(null);
-  const { catalogue, fetchedAt, error: catError, errorKind: catErrorKind, loading, refresh } = useCatalogue(config?.dataMode ?? null);
+  const { catalogue, fetchedAt, error: catError, errorKind: catErrorKind, gateInfo: catGateInfo, loading, refresh } = useCatalogue(config?.dataMode ?? null);
   const location = useLocation(config?.defaultLocation);
 
   const [host, setHost] = useState<Host | null>(null);
@@ -266,13 +267,12 @@ export default function HostApp() {
     if (stored && Array.isArray(stored.hosts) && stored.hosts.length) setConfig(stored);
     fetch("/api/config", { cache: "no-store" })
       .then(async (r) => {
-        if (r.status === 401) {
-          clearDeviceData(); // revoked or never enrolled: no host list or catalogue left on the device
-          const gateInfo = (await r.clone().json().catch(() => ({}))) as Config["gateInfo"];
+        // Any gate refusal (401, or 503 while the whitelist is empty/unreadable): the blocked screen.
+        const gateInfo = r.status === 401 || r.status === 503 ? gateInfoFrom(r.status, await r.clone().json().catch(() => ({}))) : null;
+        if (gateInfo) {
+          if (r.status === 401) clearDeviceData(); // revoked or never enrolled: no host list or catalogue left on the device
           return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "enrol", gateInfo } as Config;
         }
-        if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === "device_gate_misconfigured")
-          return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "misconfigured" } as Config;
         return r.json();
       })
       .then((c: Config) => {
@@ -643,16 +643,8 @@ export default function HostApp() {
       </div>
     );
   // Not enrolled (first start, or the iPad's code was changed or removed): the code screen.
-  if (config?.gate === "enrol" || catErrorKind === "device") return <EnrolScreen info={config?.gateInfo} />;
-  if (config?.gate === "misconfigured")
-    return (
-      <div className="center">
-        <div>
-          <h1 className="bad">Not set up | Niet ingesteld</h1>
-          <p>Device codes are missing on the server. | De koppelcodes ontbreken op de server.</p>
-        </div>
-      </div>
-    );
+  // Whichever request the gate refused, the same screen, with the address from whichever refusal has it.
+  if (config?.gate === "enrol" || catErrorKind === "device") return <EnrolScreen info={mergeGateInfo(config?.gate === "enrol" ? config.gateInfo : null, catGateInfo)} />;
   // Live: no host list from L1nda. Show why; never fall back to demo names.
   if (config?.hostsError && !host)
     return (
@@ -2036,9 +2028,9 @@ function ReaderModal({
 }
 
 // First start on a new iPad (device gate): one field for this iPad's code. Short, bilingual.
-function EnrolScreen({ info }: { info?: Config["gateInfo"] }) {
-  // With an IP whitelist (as the host cockpit): tell the visitor their address; the code is the admin route.
-  const blockedByIp = info?.reason === "ip_not_allowed";
+function EnrolScreen({ info }: { info?: GateInfo | null }) {
+  // Code field only when the server explicitly offers the code route (adminRoute true); see lib/gate-refusal.
+  const v = enrolView(info);
   const [code, setCode] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -2052,30 +2044,35 @@ function EnrolScreen({ info }: { info?: Config["gateInfo"] }) {
   }
   return (
     <div className="login">
-      <h1>{blockedByIp ? "No access from here | Geen toegang vanaf hier" : "Connect this iPad | Koppel deze iPad"}</h1>
-      {blockedByIp && (
-        <>
-          <p className="note">
-            This address is not on the list. | Dit adres staat niet op de lijst. IP: <b>{info?.ip ?? "?"}</b>
-          </p>
-          <p className="note">The shop only opens on the Sherlocked network. An admin can add this address in Sherlocked OS (After Sales, Settings).</p>
-          <p className="note">De shop werkt alleen op het netwerk van Sherlocked. Een admin kan dit adres toevoegen in Sherlocked OS (After Sales, Settings).</p>
-          {info?.adminRoute !== false && <p className="note">Admin? Enter your code. | Admin? Vul je code in.</p>}
-        </>
+      <h1>{v.title}</h1>
+      {v.lines.map((l) => (
+        <p key={l} className="note">
+          {l}
+        </p>
+      ))}
+      {v.showIp && (
+        <p className="note">
+          IP: <b>{info?.ip ?? "?"}</b>
+        </p>
       )}
-      {info?.adminRoute !== false && (
-      <form
-        className="enrol"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (code.trim()) void submit();
-        }}
-      >
-        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-label="Code" />
-        <button className="go" disabled={!code.trim() || busy}>
-          Connect | Koppelen
+      {v.showCode && (
+        <form
+          className="enrol"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (code.trim()) void submit();
+          }}
+        >
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-label="Code" />
+          <button className="go" disabled={!code.trim() || busy}>
+            Connect | Koppelen
+          </button>
+        </form>
+      )}
+      {v.retry && (
+        <button className="ghost" onClick={() => window.location.reload()}>
+          Opnieuw proberen | Try again
         </button>
-      </form>
       )}
       {msg && <p className="bad">{msg}</p>}
     </div>

@@ -89,7 +89,7 @@ export function logGateProblems(problems: string[]) {
   const text = problems.join("; ");
   if (!text || text === logged) return;
   logged = text;
-  console.error(`[device-gate] misconfigured, every API route answers 503: ${text}`);
+  console.error(`[device-gate] code route off (${text}); access only via the IP whitelist, 503 while that list is empty or unreadable`);
 }
 
 const enc = new TextEncoder();
