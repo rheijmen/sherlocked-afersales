@@ -92,3 +92,4 @@
 - 2026-12-11: The blocked ("No access") screen gets a small Refresh link that clears the cache and reloads, same code as Refresh in the menu; deployed to production on release/test-payment (Rik approved).
 - 2026-12-11: One deploy owner: the orchestrator coordinates and performs every deploy of the host app, one at a time (Rik: deploys were running through each other). Rules and log in docs/DEPLOYS.md.
 - 2026-12-11: Players, "Speelt nu": a group stays there until the next slot in that room starts (Rik: "uitloop tot het volgende slot. Dan zitten we safe"), instead of disappearing at the end of the game time. The voucher guest picker is unchanged ("Net klaar"). The fallback for the last group of the day is not decided yet.
+- 2026-12-11: "Speelt nu" until the next slot goes to production (Rik: "Ja, deploy Speelt nu"), with a cap of 90 minutes after the end of the game for the last group of the day or a long gap (setting PLAYERS_NOW_GRACE_MINUTES).
