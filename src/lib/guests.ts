@@ -4,7 +4,7 @@ import { DEMO_GUESTS } from "@/lib/catalogue/demo";
 import { maskEmail, shortName } from "@/lib/format";
 import type { GuestDirectory } from "@/lib/order/types";
 import { weekendFromSkuName, type BookingInfo } from "@/lib/players";
-import { emailForRef, todaysBookingByEmail, todaysBookings, todaysBookingsSWR, whenOf, type LiveBooking } from "@/lib/quinbook/bookings";
+import { customerForRef, emailForRef, todaysBookingByEmail, todaysBookings, todaysBookingsSWR, whenOf, type LiveBooking } from "@/lib/quinbook/bookings";
 
 // Bookings around now: who just finished or is about to play. Used by the voucher recipient
 // picker and by the Players flow. The tablet only gets a short name, a masked email and an
@@ -77,5 +77,10 @@ export const guestDirectory: GuestDirectory = {
     if (serverEnv().dataMode !== "demo") return /^qb-/.test(ref) ? emailForRef(ref) : null;
     const m = ref.match(/^demo-(\d+)$/);
     return m ? (DEMO_GUESTS[Number(m[1])]?.email ?? null) : null;
+  },
+  // Live only: the booker's Quinbook customer (demo guests have none, demo never books in Quinbook).
+  async customerFor(ref: string) {
+    if (serverEnv().dataMode === "demo" || !/^qb-/.test(ref)) return null;
+    return customerForRef(ref);
   },
 };

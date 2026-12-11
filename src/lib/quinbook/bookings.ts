@@ -19,7 +19,7 @@ type QbOrder = {
   iOrder: number;
   cancelled?: boolean | null;
   serviceAt?: string | null;
-  customer?: { firstName?: string | null; lastName?: string | null; emailAddress?: string | null } | null;
+  customer?: { iCustomer?: number | null; firstName?: string | null; lastName?: string | null; emailAddress?: string | null } | null;
   orderItems?: QbItem[] | null;
 };
 
@@ -32,6 +32,8 @@ export type LiveBooking = {
   shortName: string;
   email: string | null;
   maskedEmail: string;
+  /** Quinbook customer of the booker (server-side only; used to book a voucher for this guest). */
+  customerId: number | null;
   players: number;
   weekend: boolean;
 };
@@ -75,6 +77,7 @@ export function toBookings(orders: QbOrder[], today: string): LiveBooking[] {
         shortName: full ? shortName(full) : "Gast",
         email,
         maskedEmail: email ? maskEmail(email) : "",
+        customerId: Number.isInteger(c.iCustomer) && Number(c.iCustomer) > 0 ? Number(c.iCustomer) : null,
         players: 0,
         weekend: weekendFromSkuName(it.skuName),
       };
@@ -165,6 +168,10 @@ export async function todaysBookingByEmail(email: string, now = new Date()): Pro
 }
 
 /** Full email for a ref from today's list (server-side only, for sending the voucher). */
+export async function customerForRef(ref: string): Promise<number | null> {
+  return (await todaysBookings()).find((b) => b.ref === ref)?.customerId ?? null;
+}
+
 export async function emailForRef(ref: string): Promise<string | null> {
   return (await todaysBookings()).find((b) => b.ref === ref)?.email ?? null;
 }

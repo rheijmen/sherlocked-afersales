@@ -38,6 +38,8 @@ export type Sale = {
   lines: QuotedLine[];
   totalCents: number;
   recipientEmail: string | null;
+  /** Quinbook customer of the chosen guest's booking (R1); never sent to the tablet. */
+  recipientCustomerId?: number | null;
   status: SaleStatus;
   attempt: number;
   /** Enrolled iPad that made the sale (device gate), or null when the gate is off. */
@@ -73,6 +75,8 @@ export type BookOrderInput = {
   location: LocationId;
   lines: QuotedLine[];
   recipientEmail: string | null;
+  /** Quinbook customer of the chosen guest's booking (R1), resolved server-side. */
+  recipientCustomerId?: number | null;
   amountCents: number;
   /** SumUp transaction code; null when nothing was paid (giveaway-only sale, EUR 0.00). */
   transactionCode: string | null;
@@ -81,12 +85,16 @@ export type BookOrderInput = {
 export type BookedOrder = { orderId: number; orderNumber: string | null };
 
 /** Why a sale cannot be booked in Quinbook yet; checked before the Solo so nobody pays for a failing booking. */
-export type NotBookableReason = "customer_lookup_missing" | "players_not_bookable";
+export type NotBookableReason =
+  | "customer_lookup_missing" // no route switched on for this sale (R1/R2 off)
+  | "voucher_needs_booked_guest" // voucher to "another email": find-or-create not built (R3)
+  | "walkin_not_configured" // R2 on but QUINBOOK_WALKIN_CUSTOMER_ID unset
+  | "players_not_bookable";
 
 export interface OrderBooker {
   book(input: BookOrderInput): Promise<BookedOrder>;
   /** Known booking gaps for these lines and host (null = bookable). Optional: fakes in tests can leave it out. */
-  refusal?(input: { hostIsTest: boolean; lines: QuotedLine[] }): NotBookableReason | null;
+  refusal?(input: { hostIsTest: boolean; lines: QuotedLine[]; guestCustomerId?: number | null }): NotBookableReason | null;
   issuedVouchers(orderId: number): Promise<IssuedVoucher[]>;
 }
 
@@ -101,6 +109,8 @@ export interface SaleLog {
 /** Resolves a guest button (masked on the tablet) to the real email, server-side. */
 export interface GuestDirectory {
   emailFor(guestRef: string): Promise<string | null>;
+  /** Quinbook customer of the booking behind a guest ref (R1); optional for fakes. */
+  customerFor?(guestRef: string): Promise<number | null>;
 }
 
 export type StartSaleResult =

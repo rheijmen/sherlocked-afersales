@@ -565,7 +565,11 @@ export default function HostApp() {
           return flash(
             data.reason === "players_not_bookable"
               ? L("Spelers bijboeken via de app kan nog niet. Doe het bij de balie.", "Adding players in the app is not available yet. Do it at the desk.")
-              : L("Afrekenen kan nog niet voor deze host: alleen het testaccount. Meld het de manager.", "Checkout is not available for this host yet: test account only. Tell the manager."),
+              : data.reason === "voucher_needs_booked_guest"
+                ? L("Voucher naar een ander e-mailadres kan nog niet. Kies de gast uit de lijst.", "Voucher to another email address is not available yet. Pick the guest from the list.")
+                : data.reason === "walkin_not_configured"
+                  ? L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager.")
+                  : L("Afrekenen kan nog niet voor deze host: alleen het testaccount. Meld het de manager.", "Checkout is not available for this host yet: test account only. Tell the manager."),
           );
         if (data?.error === "above_cap") return flash(L(`Bedrag boven de testlimiet (${eur(data.capCents, uiLang)})`, `Amount above the test limit (${eur(data.capCents, uiLang)})`));
         flash(L("Afrekenen lukt niet. Probeer opnieuw.", "Checkout failed. Please try again."));
