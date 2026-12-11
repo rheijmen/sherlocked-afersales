@@ -122,6 +122,18 @@ export const ROOMS = ["The Architect", "The Vault", "The Alchemist", "Sherlock's
  * Quinbook iEvent per room and the game length (minutes), as the host cockpit uses them
  * (rheijmen/sherlocked-hostcockpit lib/rooms.js, 2026-12-09). Used for today's guest list.
  */
+/**
+ * Players flow (Rik via the sumup stream, 2026-12-11): a group stays under "Speelt nu" this long after its
+ * computed end, so a group still in or just out of the room can still buy extra players. Default 30 min,
+ * PLAYERS_NOW_GRACE_MINUTES overrides (whole minutes 0..120). The voucher picker keeps "Net klaar".
+ */
+export const PLAYERS_NOW_GRACE_MINUTES_DEFAULT = 30;
+export function playersNowGraceMinutes(env: Record<string, string | undefined> = process.env): number {
+  const raw = (env.PLAYERS_NOW_GRACE_MINUTES ?? "").trim();
+  const n = Number(raw);
+  return raw !== "" && Number.isInteger(n) && n >= 0 && n <= 120 ? n : PLAYERS_NOW_GRACE_MINUTES_DEFAULT;
+}
+
 export const ROOM_EVENTS: Record<number, { room: (typeof ROOMS)[number]; gameMinutes: number }> = {
   12943: { room: "The Architect", gameMinutes: 60 },
   12770: { room: "The Vault", gameMinutes: 80 },

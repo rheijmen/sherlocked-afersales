@@ -2444,13 +2444,14 @@ function PlayersView({
     setList(null);
     fetch("/api/bookings", { cache: "no-store" })
       .then((r) => r.json())
-      .then((d) => setList(d.bookings ?? []))
+      // Players buckets: "Speelt nu" includes groups just out of the room (grace, server-side).
+      .then((d) => setList(((d.bookings ?? []) as BookingInfo[]).map((b) => ({ ...b, when: b.playersWhen ?? b.when }))))
       .catch(() => setList([]));
   }, [bookingsKey]);
 
   const MODES = {
     done: [L("Al gespeeld", "Already played"), L("Heeft al eerder vandaag gespeeld", "Played earlier today")],
-    now: [L("Speelt nu", "Playing now"), L("Groep die nu in een kamer zit", "Group in a room right now")],
+    now: [L("Speelt nu", "Playing now"), L("Groep in een kamer of net klaar", "Group in a room or just finished")],
     next: [L("Moet nog beginnen", "Not started yet"), L("Groep die zo gaat spelen", "Group about to play")],
     other: [L("Ander e-mailadres", "Other email address"), L("Zoek de boeking op e-mail", "Find the booking by email")],
   } as const;
