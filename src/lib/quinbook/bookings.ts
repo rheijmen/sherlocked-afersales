@@ -89,12 +89,33 @@ export function toBookings(orders: QbOrder[], today: string): LiveBooking[] {
 }
 
 /** Played, playing or still to come, relative to now. */
-export function whenOf(b: Pick<LiveBooking, "start" | "end">, now = new Date(), graceMinutes = 0): "done" | "now" | "next" {
+export function whenOf(b: Pick<LiveBooking, "start" | "end">, now = new Date()): "done" | "now" | "next" {
   const t = now.getTime();
-  // graceMinutes: Players only, "now" lasts this long after the computed end.
-  if (t >= Date.parse(b.end) + graceMinutes * 60_000) return "done";
+  if (t >= Date.parse(b.end)) return "done";
   if (t >= Date.parse(b.start)) return "now";
   return "next";
+}
+
+/**
+ * Players flow: "now" from the start until the next BOOKED group in the same room starts (Rik,
+ * 2026-12-11), capped at the computed end + capMinutes for the last group or a long gap. Only booked
+ * groups count (today's bookings); empty slots of the room are not read. Once the next group has
+ * started, the earlier one is "done", so at most one group per room is "now".
+ */
+export function playersWhenOf(
+  b: Pick<LiveBooking, "room" | "start" | "end">,
+  sameDay: Pick<LiveBooking, "room" | "start">[],
+  now = new Date(),
+  capMinutes = 0,
+): "done" | "now" | "next" {
+  const t = now.getTime();
+  const start = Date.parse(b.start);
+  if (t < start) return "next";
+  const nextStart = sameDay
+    .filter((o) => o.room === b.room && Date.parse(o.start) > start)
+    .reduce((min, o) => Math.min(min, Date.parse(o.start)), Infinity);
+  const until = Math.min(nextStart, Date.parse(b.end) + capMinutes * 60_000);
+  return t < until ? "now" : "done";
 }
 
 async function listOrders(today: string, search?: string): Promise<QbOrder[]> {
