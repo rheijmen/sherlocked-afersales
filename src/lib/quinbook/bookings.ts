@@ -89,9 +89,10 @@ export function toBookings(orders: QbOrder[], today: string): LiveBooking[] {
 }
 
 /** Played, playing or still to come, relative to now. */
-export function whenOf(b: Pick<LiveBooking, "start" | "end">, now = new Date()): "done" | "now" | "next" {
+export function whenOf(b: Pick<LiveBooking, "start" | "end">, now = new Date(), graceMinutes = 0): "done" | "now" | "next" {
   const t = now.getTime();
-  if (t >= Date.parse(b.end)) return "done";
+  // graceMinutes: Players only, "now" lasts this long after the computed end.
+  if (t >= Date.parse(b.end) + graceMinutes * 60_000) return "done";
   if (t >= Date.parse(b.start)) return "now";
   return "next";
 }

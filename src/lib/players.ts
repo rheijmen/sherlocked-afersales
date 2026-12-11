@@ -14,8 +14,10 @@ export type BookingInfo = {
   ref: string;
   room: string;
   start: string; // ISO
-  /** Played, playing now, or still to start (relative to now). */
+  /** Played, playing now, or still to start (relative to now). Used by the voucher picker. */
   when: "done" | "now" | "next";
+  /** The same for the Players flow, where "now" lasts PLAYERS_NOW_GRACE_MINUTES after the end. */
+  playersWhen?: "done" | "now" | "next";
   shortName: string;
   maskedEmail: string;
   players: number;

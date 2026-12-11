@@ -1,3 +1,4 @@
+import { playersNowGraceMinutes } from "@/config/app";
 import "server-only";
 import { serverEnv } from "@/lib/env";
 import { DEMO_GUESTS } from "@/lib/catalogue/demo";
@@ -22,6 +23,7 @@ const toInfo = (b: LiveBooking, now = new Date()): BookingInfo => ({
   room: b.room,
   start: b.start,
   when: whenOf(b, now),
+  playersWhen: whenOf(b, now, playersNowGraceMinutes()),
   shortName: b.shortName,
   maskedEmail: b.maskedEmail,
   players: b.players,
@@ -39,6 +41,7 @@ export function demoBookings(now = new Date()): BookingInfo[] {
       room: g.room,
       start: d.toISOString(),
       when: g.when,
+      playersWhen: g.when,
       players: g.players,
       // From the booking's sku, like live: GET /v2/order -> orderItems[].skuName.
       weekend: weekendFromSkuName(g.skuName),
