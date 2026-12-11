@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { serverEnv } from "@/lib/env";
 import { hostDirectory, L1ndaError } from "@/lib/hosts";
+import { idleMinutes } from "@/lib/idle";
 
 export const dynamic = "force-dynamic";
 
@@ -33,5 +34,7 @@ export async function GET(req: Request) {
     // Testbetaling EUR 1.00 (refunded): only offered when the server allows it; the route re-checks everything.
     testPayment: env.ordersEnabled && /^(1|true|on|yes)$/i.test((process.env.TEST_PAYMENT_ENABLED ?? "").trim()),
     scanEnabled: env.scanEnabled,
+    // Log out after this many minutes without a touch (Rik, 2026-12-11: 9). Env now; later an OS setting.
+    idleMinutes: idleMinutes(process.env.IDLE_LOGOUT_MINUTES ?? undefined),
   });
 }

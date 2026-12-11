@@ -21,6 +21,7 @@ import { bookingsFor, eur, eurShort, maskEmail, shortDeviceName, titleLines } fr
 import { TEXT, type Lang } from "@/lib/i18n";
 import { pick, UiLangContext, useL, useUiLang, type Pick2 } from "@/lib/ui-lang";
 import { enrolView, gateInfoFrom, mergeGateInfo, type GateInfo } from "@/lib/gate-refusal";
+import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
@@ -100,6 +101,8 @@ type Config = {
   testPayment?: boolean;
   pickup?: boolean;
   scanEnabled?: boolean;
+  /** Idle logout in minutes (default 9). */
+  idleMinutes?: number;
 };
 const CONFIG_KEY = "aftersales:config:v1";
 /** This tablet's SumUp Solo, chosen once per device (two tablets, two readers; Rik, 2026-12-09). */
@@ -164,6 +167,12 @@ export default function HostApp() {
   const [showPrices, setShowPrices] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [testPaying, setTestPaying] = useState(false);
+  // Idle logout (Rik, 2026-12-11): seconds left while the 30 s warning shows, else null.
+  const [idleWarn, setIdleWarn] = useState<number | null>(null);
+  const lastActivity = useRef(Date.now());
+  const idleBusy = useRef(false);
+  const idleReset = useRef<() => void>(() => {});
   const [toast, setToast] = useState<string | null>(null);
   const [quoteProblems, setQuoteProblems] = useState<{ quote: Quote } | null>(null);
   const [checking, setChecking] = useState(false);
@@ -310,6 +319,15 @@ export default function HostApp() {
   }, []);
 
   async function startTestPayment() {
+    setTestPaying(true);
+    try {
+      await runTestPayment();
+    } finally {
+      setTestPaying(false);
+    }
+  }
+
+  async function runTestPayment() {
     const res = await fetch("/api/test-payment", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -332,6 +350,57 @@ export default function HostApp() {
     flash(L("Testbetaling: geen uitslag. Kijk in SumUp.", "Test payment: no result. Check SumUp."));
   }
 
+  // ---- idle logout ----
+  // Never during a payment on the Solo or a test payment; the full time starts again afterwards.
+  idleBusy.current = step === "pay" || testPaying;
+  const idleLimitMs = (config?.idleMinutes ?? IDLE_DEFAULT_MINUTES) * 60_000;
+  useEffect(() => {
+    if (!host) {
+      setIdleWarn(null);
+      return;
+    }
+    lastActivity.current = Date.now();
+    let warned = false;
+    const touch = () => {
+      lastActivity.current = Date.now();
+      if (warned) {
+        warned = false;
+        setIdleWarn(null);
+      }
+    };
+    // Wall-clock check, also right when the app returns from the background or the iPad wakes up.
+    const check = () => {
+      if (idleBusy.current) lastActivity.current = Date.now();
+      const st = idleState(Date.now(), lastActivity.current, idleLimitMs, idleBusy.current);
+      if (st.phase === "expired") {
+        warned = false;
+        setIdleWarn(null);
+        idleReset.current();
+      } else if (st.phase === "warn") {
+        warned = true;
+        setIdleWarn(st.secondsLeft);
+      } else if (warned) {
+        warned = false;
+        setIdleWarn(null);
+      }
+    };
+    const opts = { capture: true, passive: true } as const;
+    const acts = ["pointerdown", "touchstart", "keydown"] as const;
+    acts.forEach((e) => window.addEventListener(e, touch, opts));
+    const onVisible = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", check);
+    window.addEventListener("focus", check);
+    const id = window.setInterval(check, 1000);
+    return () => {
+      acts.forEach((e) => window.removeEventListener(e, touch, opts));
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", check);
+      window.removeEventListener("focus", check);
+      window.clearInterval(id);
+    };
+  }, [host, idleLimitMs]);
+
   function reset() {
     setHost(null);
     setLetter(null);
@@ -353,8 +422,10 @@ export default function HostApp() {
     setCustom("");
     setPaid(null);
     setAttempt(1);
+    setMenuOpen(false);
     saleRef.current = null;
   }
+  idleReset.current = reset;
 
   // Add-to-cart flight (Rik, 2026-12-10): the white bar shows briefly, then flies into the cart block
   // and shrinks; on arrival the cart bumps and its counter updates. Transform/opacity only; taps keep
@@ -845,6 +916,7 @@ export default function HostApp() {
         flash={flash}
         catalogue={catalogue}
         inCart={cart.flatMap((l) => (l.pickup ? [l.pickup.iOrder] : []))}
+        onHandedOver={reset}
         // An open amount is one line in the normal cart, exactly as an extra player (Rik, 2026-12-11).
         onAdd={
           config?.pickupPay
@@ -885,7 +957,18 @@ export default function HostApp() {
   else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
   else if (view === "test") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={(p) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p))} category="test" />;
   else if (view === "players")
-    body = <PlayersView hostId={host.id} location={location} onAdd={(line) => add(line)} onDone={flash} />;
+    body = (
+      <PlayersView
+        hostId={host.id}
+        location={location}
+        onAdd={(line) => add(line)}
+        // A completed change ends the host's turn, as every sale does (Rik, 2026-12-11).
+        onDone={(m) => {
+          flash(m);
+          reset();
+        }}
+      />
+    );
   else
     body = (
       <ProductsView
@@ -915,7 +998,8 @@ export default function HostApp() {
       <LiveLoader active={guestLoading} label={L("Gasten ophalen", "Fetching guests")} onRetry={() => void loadGuests()} onClose={() => setGuestLoading(false)} />
       <LiveLoader active={!catalogue && loading} label={L("Producten ophalen", "Fetching products")} onRetry={() => void refresh()} />
       <div className="app">
-        <nav className="rail">
+        {/* After a completed sale the only way on is "Klaar, uitloggen" (Rik: log out after every sale). */}
+        <nav className={`rail ${step === "done" ? "locked" : ""}`} aria-disabled={step === "done"}>
           {(catalogue?.source === "demo" || config?.dataMode === "demo") && <div className="demotag">DEMO</div>}
           {/* One menu behind the host name (Rik, 2026-12-10): Solo, Help, Refresh, Log out, version. */}
           <div className="who">
@@ -1141,6 +1225,24 @@ export default function HostApp() {
       {fly && (
         <div key={fly.id} ref={flyRef} className="toast show flybar" role="status">
           {fly.text}
+        </div>
+      )}
+      {idleWarn !== null && (
+        <div className="modal" role="alertdialog" aria-live="assertive">
+          <div className="panel">
+            <h2>{L(`Uitloggen over ${idleWarn} s`, `Logging out in ${idleWarn} s`)}</h2>
+            <p className="actions">
+              <button
+                className="go"
+                onClick={() => {
+                  lastActivity.current = Date.now();
+                  setIdleWarn(null);
+                }}
+              >
+                Ik ben er nog | I&apos;m still here
+              </button>
+            </p>
+          </div>
         </div>
       )}
       <div className={`toast ${toast ? "show" : ""}`} role="status">
@@ -2852,7 +2954,7 @@ function FreeAmountModal({
 // price, the card shows "Betaald" or the amount still open on the WHOLE order (Quinbook cannot split it).
 type PickupLineView = { iOrderItem: number; sku: number; name: string; size: string | null; open: number };
 type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; openCents?: number | null; lines: PickupLineView[] };
-function PickupView({ hostId, flash, catalogue, onAdd, inCart }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null; onAdd: ((o: PickupOrderView) => void) | null; inCart: number[] }) {
+function PickupView({ hostId, flash, catalogue, onAdd, inCart, onHandedOver }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null; onAdd: ((o: PickupOrderView) => void) | null; inCart: number[]; onHandedOver: () => void }) {
   const L = useL();
   const ul = useUiLang();
   const [orders, setOrders] = useState<PickupOrderView[] | null>(null);
@@ -2894,7 +2996,8 @@ function PickupView({ hostId, flash, catalogue, onAdd, inCart }: { hostId: strin
       flash(`${L("Meegegeven", "Handed over")}: ${chosen.map((l) => `${qty[l.iOrderItem]}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", ")}`);
       setSel(null);
       setQty({});
-      load();
+      // A hand-over ends the host's turn, as every sale does (Rik, 2026-12-11).
+      onHandedOver();
     };
     return (
       <>

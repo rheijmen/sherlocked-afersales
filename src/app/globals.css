@@ -316,3 +316,5 @@ input.codedisplay::placeholder{color:var(--line)}
 .price .paid{color:var(--gold2);font-weight:800}
 .pickuphead .linkbtn.small{font-size:13px;margin-left:12px;color:var(--mut)}
 .tile.incart{border-color:var(--gold)}
+/* After a completed sale only "Klaar, uitloggen" leads on (Rik, 2026-12-11) */
+.rail.locked{pointer-events:none;opacity:.45}
