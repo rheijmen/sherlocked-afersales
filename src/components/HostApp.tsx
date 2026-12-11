@@ -811,6 +811,10 @@ export default function HostApp() {
           />
         {readerModalEl}
         <LiveLoader active={!config} label="Hosts ophalen | Fetching hosts" onRetry={() => window.location.reload()} />
+        {/* The last confirmation stays readable after the automatic logout. */}
+        <div className={`toast ${toast ? "show" : ""}`} role="status">
+          {toast}
+        </div>
       </>
     );
   }
