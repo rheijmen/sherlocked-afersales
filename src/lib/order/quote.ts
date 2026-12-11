@@ -17,7 +17,16 @@ export type PlayersLineInput = { type: "players"; bookingRef: string; add: numbe
  * with the line price set through manualAdjustment.
  */
 export type FreeLineInput = { type: "free"; id: string; amountCents: number; vat: 9 | 21; note: string };
-export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput;
+/**
+ * Pickup payment (Rik, 2026-12-11): the amount still open on an existing online Quinbook order
+ * (total - totalPayed) as one cart line, "net als een extra speler". It can share the cart with any
+ * other line; after the card payment that part is booked as a payment on that order.
+ */
+export type PickupLineInput = { type: "pickup"; iOrder: number; priceCents: number };
+export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput | PickupLineInput;
+
+/** Fresh state of an order for a pickup payment, read server-side from Quinbook right before paying. */
+export type PickupPayInfo = { iOrder: number; openCents: number; changed?: boolean };
 
 export const FREE_MIN_CENTS = 100;
 export const FREE_MAX_CENTS = 100_000; // EUR 1000: a typo guard, not a business rule
@@ -25,7 +34,7 @@ export const FREE_NOTE_MIN = 3;
 
 /** Stable key of a cart line, shared by the tablet and the server. */
 export const lineKey = (l: CartLineInput) =>
-  l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
+  l.type === "pickup" ? `pickup:${l.iOrder}` : l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
 
 /** Key for a precomputed players quote (server-side Quinbook calculate). */
 export const playersQuoteKey = (bookingRef: string, add: number) => `${bookingRef}:${add}`;
@@ -48,6 +57,13 @@ export type QuoteProblem = { key: string } & (
   /** Delta EUR 0.01-0.99: below SumUp's card minimum; rounding up is not allowed (Rik, 2026-12-08). */
   | { reason: "players_below_card_minimum"; priceCents: number }
   | { reason: "free_invalid"; field: "amount" | "vat" | "note" | "count" }
+  /** Pickup payment: order not found, cancelled or replaced (refund/change gives a new order id). */
+  | { reason: "pickup_not_found" }
+  /** Pickup payment: nothing open any more (paid meanwhile). */
+  | { reason: "pickup_paid" }
+  | { reason: "pickup_below_card_minimum"; priceCents: number }
+  /** Pickup payments are switched off on the server (PICKUP_PAY_ENABLED). */
+  | { reason: "pickup_pay_off" }
 );
 
 export type QuotedLine = {
@@ -58,7 +74,7 @@ export type QuotedLine = {
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch" | "players" | "free" | "giveaway";
+  kind: "voucher" | "merch" | "players" | "free" | "giveaway" | "pickup";
   /** Report category in Sherlocked OS (test-host override happens when the log is written). */
   category: ReportCategory;
   name: string;
@@ -68,6 +84,8 @@ export type QuotedLine = {
   booking?: { ref: string; room: string; from: number; to: number };
   /** Free-amount lines only: the host's mandatory note. */
   note?: string;
+  /** Pickup payment lines only: the Quinbook order the payment is recorded on. */
+  pickupOrder?: number;
 };
 
 export type Quote = {
@@ -89,6 +107,10 @@ export function quoteCart(
   bookings: Record<string, BookingInfo | null> = {},
   /** Live players prices from Quinbook (cart calculate), keyed by playersQuoteKey. Missing = price table. */
   playersQuotes: Record<string, PlayersQuote> = {},
+  /** Pickup payments: fresh order state from Quinbook, keyed by iOrder. */
+  pickupOrders: Record<number, PickupPayInfo | null> = {},
+  /** PICKUP_PAY_ENABLED: until the OS release that accepts pickup rows is live, pickup lines are refused. */
+  pickupPay = true,
 ): Quote {
   const problems: QuoteProblem[] = [];
   const lines: QuotedLine[] = [];
@@ -101,17 +123,57 @@ export function quoteCart(
     const prev = merged.get(key);
     if (!prev) merged.set(key, { ...l });
     else if (prev.type === "players" && l.type === "players") merged.set(key, { ...prev, add: prev.add + l.add, priceCents: prev.priceCents + l.priceCents });
-    else if (prev.type !== "players" && prev.type !== "free" && l.type !== "players" && l.type !== "free") merged.set(key, { ...prev, qty: prev.qty + l.qty });
+    else if (prev.type === "item" || prev.type === undefined) {
+      if (l.type === "item" || l.type === undefined) merged.set(key, { ...prev, qty: prev.qty + l.qty });
+    }
   }
 
   // Units per item across sold and given-away lines (one shared stock).
   const itemQty = new Map<number, number>();
-  for (const l of merged.values()) if (l.type !== "players" && l.type !== "free") itemQty.set(l.itemId, (itemQty.get(l.itemId) ?? 0) + l.qty);
+  for (const l of merged.values()) if (l.type === "item" || l.type === undefined) itemQty.set(l.itemId, (itemQty.get(l.itemId) ?? 0) + l.qty);
 
   // One free line per cart until Quinbook is proven to keep two manualAdjustment lines on the same
   // iSku apart (orchestrator, 2026-12-09). Extra free lines are refused.
   let freeSeen = 0;
   for (const [key, l] of merged) {
+    if (l.type === "pickup") {
+      if (!pickupPay) {
+        problems.push({ key, reason: "pickup_pay_off" });
+        continue;
+      }
+      const o = pickupOrders[l.iOrder];
+      if (!o || o.changed) {
+        problems.push({ key, reason: "pickup_not_found" });
+        continue;
+      }
+      if (o.openCents <= 0) {
+        problems.push({ key, reason: "pickup_paid" });
+        continue;
+      }
+      if (o.openCents < MIN_CARD_AMOUNT_CENTS) {
+        problems.push({ key, reason: "pickup_below_card_minimum", priceCents: o.openCents });
+        continue;
+      }
+      if (o.openCents !== l.priceCents) problems.push({ key, reason: "price_changed", priceCents: o.openCents });
+      lines.push({
+        key,
+        itemId: 0,
+        sku: 0,
+        qty: 1,
+        priceCents: o.openCents,
+        creditCents: null,
+        kind: "pickup",
+        category: "pickup",
+        // No guest name: this text goes to SumUp (description) and into the OS report (agreed with OS).
+        name: "Pickup payment",
+        size: null,
+        // The VAT sits on the Quinbook order's own lines; this is a payment on that order.
+        taxRate: null,
+        pickupOrder: o.iOrder,
+      });
+      continue;
+    }
+
     if (l.type === "free" && ++freeSeen > 1) {
       problems.push({ key, reason: "free_invalid", field: "count" });
       continue;
@@ -244,6 +306,9 @@ export function quoteCart(
     noPayment: noPayment && problems.length === 0,
   };
 }
+
+/** Orders with a pickup payment line, so a route can read them fresh before quoting. */
+export const pickupOrderIds = (input: CartLineInput[]) => [...new Set(input.flatMap((l) => (l.type === "pickup" && Number.isInteger(l.iOrder) && l.iOrder > 0 ? [l.iOrder] : [])))];
 
 /** Booking refs used by players lines, so a route can resolve them before quoting. */
 export const bookingRefs = (input: CartLineInput[]) => [...new Set(input.flatMap((l) => (l.type === "players" ? [l.bookingRef] : [])))];

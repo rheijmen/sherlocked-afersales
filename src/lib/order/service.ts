@@ -3,7 +3,7 @@ import { DuplicateSaleError } from "./types";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
-import { bookingRefs, quoteCart } from "./quote";
+import { bookingRefs, pickupOrderIds, quoteCart, type PickupPayInfo } from "./quote";
 import type { GuestDirectory, OrderBooker, Sale, SaleLog, SaleRequest, StartSaleResult } from "./types";
 
 // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
@@ -27,6 +27,10 @@ export type SaleServiceDeps = {
   bookings: (ref: string) => Promise<BookingInfo | null>;
   /** Live players prices (Quinbook cart calculate); empty in demo, where the price table is used. */
   playersQuotes?: (lines: SaleRequest["lines"]) => Promise<Record<string, PlayersQuote>>;
+  /** Pickup payments: fresh order state from Quinbook (open amount), keyed by iOrder. */
+  pickupOrders?: (ids: number[]) => Promise<Record<number, PickupPayInfo | null>>;
+  /** PICKUP_PAY_ENABLED (default on in tests; the runtime reads the env). */
+  pickupPay?: () => boolean;
   newId: () => string;
   now?: () => Date;
   /** Is this a paired reader? Defaults to "any non-empty id" (tests, demo). */
@@ -105,7 +109,9 @@ export function createSaleService(deps: SaleServiceDeps) {
       const refs = bookingRefs(req.lines);
       const bookings = Object.fromEntries(await Promise.all(refs.map(async (r) => [r, await deps.bookings(r)] as const)));
       const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};
-      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes);
+      const pickupIds = pickupOrderIds(req.lines);
+      const pickupOrders = pickupIds.length && deps.pickupOrders ? await deps.pickupOrders(pickupIds) : {};
+      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes, pickupOrders, deps.pickupPay ? deps.pickupPay() : true);
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
 
       // Something to pay: it goes to this tablet's own reader, which must be a paired one.

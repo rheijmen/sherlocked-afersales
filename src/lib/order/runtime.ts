@@ -5,6 +5,7 @@ import { bookingByRef, guestDirectory } from "@/lib/guests";
 import { sumupProvider } from "@/lib/payment/sumup";
 import { findHost } from "@/lib/hosts";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
+import { invalidatePickupCache, pickupPayEnabled, pickupPayInfos } from "@/lib/pickup-server";
 import { playersQuotesFor } from "./pricing";
 import { isPairedReader } from "@/lib/readers";
 import { serverEnv } from "@/lib/env";
@@ -62,7 +63,17 @@ export const saleService = createSaleService({
   findHost: (id) => findHost(id),
   isReader: (id) => isPairedReader(id),
   payment: sumupProvider,
-  orders: quinbookOrderBooker,
+  orders: {
+    ...quinbookOrderBooker,
+    async book(input) {
+      const booked = await quinbookOrderBooker.book(input);
+      if (input.lines.some((l) => l.kind === "pickup")) invalidatePickupCache(); // card shows "Betaald" at once
+      return booked;
+    },
+  },
+  pickupOrders: pickupPayInfos,
+  // Off until the OS release that accepts pickup rows (migration 0020, nullable VAT) is live.
+  pickupPay: () => pickupPayEnabled(),
   log: lazyLog,
   guests: guestDirectory,
   bookings: bookingByRef,

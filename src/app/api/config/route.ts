@@ -27,6 +27,9 @@ export async function GET(req: Request) {
     misconfigured: env.misconfigured,
     ordersEnabled: env.ordersEnabled,
     pickup: /^(1|true|on|yes)$/i.test((process.env.PICKUP_ENABLED ?? "").trim()),
+    // Open Pickup amounts can go in the cart (needs ordering on and the OS release with pickup rows).
+    // In demo the cart route is simulated end to end (no Quinbook, no OS), so it can be shown.
+    pickupPay: (env.ordersEnabled || env.dataMode === "demo") && /^(1|true|on|yes)$/i.test((process.env.PICKUP_PAY_ENABLED ?? "").trim()),
     // Testbetaling EUR 1.00 (refunded): only offered when the server allows it; the route re-checks everything.
     testPayment: env.ordersEnabled && /^(1|true|on|yes)$/i.test((process.env.TEST_PAYMENT_ENABLED ?? "").trim()),
     scanEnabled: env.scanEnabled,

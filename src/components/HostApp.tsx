@@ -45,10 +45,12 @@ type CartLine = {
   players?: { bookingRef: string; add: number };
   /** Free-amount lines only. */
   free?: { vat: 9 | 21; note: string };
+  /** Pickup payment lines only: the open amount of this Quinbook order (always alone in the cart). */
+  pickup?: { iOrder: number };
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch" | "players" | "free" | "giveaway";
+  kind: "voucher" | "merch" | "players" | "free" | "giveaway" | "pickup";
   /** The tab the item was added from (Tote bag is in Clothing and Shop; OS counts it there). */
   category?: AppCategoryId;
   label: string;
@@ -66,7 +68,9 @@ type Terms = { itemId: number; creditCents: number; priceCents: number; label: s
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const toInput = (l: CartLine) =>
-  l.players
+  l.pickup
+    ? { type: "pickup", iOrder: l.pickup.iOrder, priceCents: l.priceCents }
+    : l.players
     ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
     : l.free
       ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
@@ -91,6 +95,8 @@ type Config = {
   /** Why the gate refused (401): this address is not on the IP whitelist, or no whitelist and no code yet. */
   gateInfo?: GateInfo | null;
   ordersEnabled: boolean;
+  /** Open Pickup amounts can go in the cart (ordering on + PICKUP_PAY_ENABLED). */
+  pickupPay?: boolean;
   testPayment?: boolean;
   pickup?: boolean;
   scanEnabled?: boolean;
@@ -251,7 +257,7 @@ export default function HostApp() {
 
   // payment
   const [attempt, setAttempt] = useState(1);
-  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null>(null);
+  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; pickup?: boolean } | null>(null);
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
@@ -391,7 +397,7 @@ export default function HostApp() {
     setCart((c) => {
       const f = c.find((l) => l.key === key);
       // Players: one line per booking; a new choice replaces the old one.
-      if (f && line.kind === "players") return c.map((l) => (l === f ? { ...f, ...line, key, qty: 1 } : l));
+      if (f && (line.kind === "players" || line.kind === "pickup")) return c.map((l) => (l === f ? { ...f, ...line, key, qty: 1 } : l));
       return f ? c.map((l) => (l === f ? { ...l, qty: l.qty + 1 } : l)) : [...c, { ...line, key, qty: 1 }];
     });
     setQuoteProblems(null);
@@ -598,7 +604,7 @@ export default function HostApp() {
   }
 
   function finishPaid(vouchers: PaidVoucher[], to: string | null) {
-    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0 });
+    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0, pickup: cart.some((l) => l.kind === "pickup") });
     setStep("done");
   }
 
@@ -607,6 +613,10 @@ export default function HostApp() {
       .filter((l) => l.kind === "voucher")
       .flatMap((l) => Array.from({ length: l.qty }, () => ({ code: demoCode(), creditCents: l.creditCents ?? 0, validUntil: null })));
     const to = recipient ? (recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)) : null;
+    // Demo: the simulated payment also marks the Pickup order paid, so its card turns to "Betaald".
+    const pickupIds = cart.flatMap((l) => (l.pickup ? [l.pickup.iOrder] : []));
+    if (pickupIds.length && config?.dataMode === "demo")
+      void fetch("/api/pickup/demo-paid", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ iOrders: pickupIds }) }).catch(() => {});
     finishPaid(vouchers, to);
   }
 
@@ -785,7 +795,21 @@ export default function HostApp() {
         }}
       />
     );
-  else if (step === "done") body = <DoneStep paid={paid} host={host} onDone={reset} />;
+  else if (step === "done")
+    body = (
+      <DoneStep
+        paid={paid}
+        host={host}
+        onDone={reset}
+        // Pickup paid: back to Pickup to hand the items over (Rik: "Dan Meegegeven").
+        onPickup={() => {
+          setCart([]);
+          setStep(null);
+          setPaid(null);
+          setView("pickup");
+        }}
+      />
+    );
   else if (terms)
     body = (
       <TermsStep
@@ -803,7 +827,31 @@ export default function HostApp() {
         }}
       />
     );
-  else if (view === "pickup") body = <PickupView hostId={host?.id ?? ""} flash={flash} catalogue={catalogue} />;
+  else if (view === "pickup")
+    body = (
+      <PickupView
+        hostId={host?.id ?? ""}
+        flash={flash}
+        catalogue={catalogue}
+        inCart={cart.flatMap((l) => (l.pickup ? [l.pickup.iOrder] : []))}
+        // An open amount is one line in the normal cart, exactly as an extra player (Rik, 2026-12-11).
+        onAdd={
+          config?.pickupPay
+            ? (o) =>
+                add({
+                  key: `pickup:${o.iOrder}`,
+                  itemId: 0,
+                  pickup: { iOrder: o.iOrder },
+                  priceCents: o.openCents ?? 0,
+                  creditCents: null,
+                  kind: "pickup",
+                  label: `Pickup · ${o.shortName}`,
+                  detail: o.lines.map((l) => `${l.open}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", "),
+                })
+            : null
+        }
+      />
+    );
   else if (view === "cart")
     body = (
       <CartView
@@ -1467,6 +1515,14 @@ function problemText(p: QuoteProblem, L: Pick2 = pick("nl")): string {
           : p.field === "vat"
             ? L("ongeldig btw-tarief", "invalid VAT rate")
             : L("ongeldig bedrag", "invalid amount");
+    case "pickup_not_found":
+      return L("bestelling gewijzigd of geannuleerd: open Pickup opnieuw", "order changed or cancelled: open Pickup again");
+    case "pickup_paid":
+      return L("is al betaald", "is already paid");
+    case "pickup_below_card_minimum":
+      return L(`${eur(p.priceCents)} is te laag voor de pin: reken bij de balie af`, `${eur(p.priceCents, "en")} is too low for the card reader: pay at the desk`);
+    case "pickup_pay_off":
+      return L("Pickup afrekenen staat nog uit", "Pickup payments are not switched on yet");
     case "players_no_price":
       return L("geen prijs voor dit aantal spelers in Quinbook", "no price for this number of players in Quinbook");
   }
@@ -1542,7 +1598,7 @@ function CartView(props: {
               <br />
               <span className="note">{l.detail}</span>
             </div>
-            {l.kind === "players" || l.kind === "free" ? (
+            {l.kind === "players" || l.kind === "free" || l.kind === "pickup" ? (
               <span />
             ) : (
             <div className="qty">
@@ -2111,7 +2167,7 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
   );
 }
 
-function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null; host: Host; onDone: () => void }) {
+function DoneStep({ paid, host, onDone, onPickup }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; pickup?: boolean } | null; host: Host; onDone: () => void; onPickup: () => void }) {
   const vouchers = paid?.vouchers ?? [];
   const L = useL();
   const ul = useUiLang();
@@ -2145,7 +2201,12 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
           </>
         ) : null}
         <p className="actions">
-          <button className="go" onClick={onDone}>
+          {paid?.pickup && (
+            <button className="go" onClick={onPickup}>
+              {L("Nu meegeven", "Hand over now")}
+            </button>
+          )}
+          <button className={paid?.pickup ? "ghost" : "go"} onClick={onDone}>
             {L("Klaar, uitloggen", "Done, log out")}
           </button>
         </p>
@@ -2771,7 +2832,7 @@ function FreeAmountModal({
 // price, the card shows "Betaald" or the amount still open on the WHOLE order (Quinbook cannot split it).
 type PickupLineView = { iOrderItem: number; sku: number; name: string; size: string | null; open: number };
 type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; openCents?: number | null; lines: PickupLineView[] };
-function PickupView({ hostId, flash, catalogue }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null }) {
+function PickupView({ hostId, flash, catalogue, onAdd, inCart }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null; onAdd: ((o: PickupOrderView) => void) | null; inCart: number[] }) {
   const L = useL();
   const ul = useUiLang();
   const [orders, setOrders] = useState<PickupOrderView[] | null>(null);
@@ -2791,6 +2852,10 @@ function PickupView({ hostId, flash, catalogue }: { hostId: string; flash: (t: s
   }, [ul]);
   useEffect(load, [load]);
   const today = new Date().toISOString().slice(0, 10);
+  const openOrder = (o: PickupOrderView) => {
+    setSel(o);
+    setQty(Object.fromEntries(o.lines.map((x) => [x.iOrderItem, x.open])));
+  };
   const label = (d: string) => (d.slice(0, 10) === today ? `${L("Vandaag", "Today")} ${d.slice(11, 16)}` : new Date(d).toLocaleDateString(ul === "en" ? "en-GB" : "nl-NL", { day: "numeric", month: "short" }));
 
   if (sel) {
@@ -2866,6 +2931,12 @@ function PickupView({ hostId, flash, catalogue }: { hostId: string; flash: (t: s
         <section key={o.iOrder} className="pickuporder">
           <p className="pickuphead">
             <b>{label(o.date)}</b> {o.shortName}
+            {/* The one way out Rik approved, small: hand over without payment (asks "Toch meegeven?"). */}
+            {o.unpaid && (
+              <button className="linkbtn small" onClick={() => openOrder(o)}>
+                {L("Toch meegeven", "Hand over anyway")}
+              </button>
+            )}
           </p>
           <div className="grid">
             {o.lines.map((l) => {
@@ -2874,11 +2945,9 @@ function PickupView({ hostId, flash, catalogue }: { hostId: string; flash: (t: s
               return (
                 <button
                   key={l.iOrderItem}
-                  className="tile"
-                  onClick={() => {
-                    setSel(o);
-                    setQty(Object.fromEntries(o.lines.map((x) => [x.iOrderItem, x.open])));
-                  }}
+                  className={`tile ${inCart.includes(o.iOrder) ? "incart" : ""}`}
+                  // Paid: hand over. Open: the amount goes in the cart, as an extra player does.
+                  onClick={() => (!o.unpaid ? openOrder(o) : onAdd && o.openCents ? onAdd(o) : flash(L("Nog niet betaald", "Not paid yet")))}
                 >
                   {found ? <Swatch p={found.product} src={found.variant.imageUrl ?? undefined} /> : <div className="sw"><img src="/logo-mark.png" alt="" /></div>}
                   <span>
@@ -2892,9 +2961,7 @@ function PickupView({ hostId, flash, catalogue }: { hostId: string; flash: (t: s
                       </>
                     )}
                   </span>
-                  <span className="price">
-                    <PickupPrice o={o} />
-                  </span>
+                  <span className="price">{inCart.includes(o.iOrder) ? <span className="paid">{L("In winkelwagen", "In cart")}</span> : <PickupPrice o={o} />}</span>
                   <span className="isku">Code {l.sku}</span>
                 </button>
               );

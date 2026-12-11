@@ -554,3 +554,22 @@ Rik: "Het is niet nodig om het wiel opnieuw uit te vinden. Volgens mij kunnen we
 - The detail screen shows the same amount next to the date.
 - Demo: 900001/900002 paid; 900003 has 25.00 open (desk booking, hat added later); 900004 has two items with 37.50 open on the order.
 - Step 2 (pay the open amount on the Solo, record it in Quinbook, hand over) is being built; the sale-log format is waiting on the OS orchestrator.
+
+## Pickup step 2: the open amount through the normal cart (Rik, 2026-12-11)
+
+Rik, after the demo: "het ziet eruit alsof er een hele andere manier van afrekenen is bedacht. Dat is niet handig." The rule is NO separate pay flow for Pickup ("net als een extra speler").
+
+- Tapping a Pickup card with an open amount adds ONE line to the normal cart, the same way an extra player is added: "Pickup · <guest>", the open amount of the whole order, no quantity stepper. The card then shows "In winkelwagen". The line is paid with the rest of the cart through the normal Payment block and pay screen. There is no own pay button, pay screen or confirm in Pickup.
+- A paid card behaves as before: tap, then "Meegegeven". The one way out Rik approved stays small and secondary: a "Toch meegeven" text link next to the guest name, which opens the hand-over with the existing "Nog niet betaald. Toch meegeven?" question.
+- Done screen after a cart with a Pickup line: "Nu meegeven" goes to Pickup, where the card shows "Betaald".
+- One cart can hold shop items, vouchers, players and Pickup lines together. Booking after the single SumUp payment:
+  - first the new order for the non-Pickup lines (paid with their share, as before)
+  - then, per Pickup line, `POST /v2/order/{iOrder}/payments {amount: line amount, paymentHandler:"sumup", reference:<same SumUp code>}`, idempotency key `pickup-payment-<saleId>`. On 409 V2_ORDER_CHANGED it goes once to `details.successorOrder` (the money is already taken).
+- Partial failure (SumUp OK, the Pickup payment post fails): the sale becomes `needs_repair` with a NEEDS_REPAIR log line, as every paid sale whose booking fails (the Players line is handled the same way). The error says what was already done, e.g. "pickup payment on order 900003 failed (new order 555 was booked)", so a person can finish it in Quinbook.
+- Server checks (pre-payment `/api/checkout/quote` and `/api/sales`): the order is read fresh from Quinbook. Refused cases: `price_changed`, `pickup_paid`, `pickup_not_found` (cancelled or replaced, status 8/102), `pickup_below_card_minimum`, `pickup_pay_off`. `sanitizeLines` accepts `{type:"pickup", iOrder, priceCents}`; the demo exposed that it turned the line into item:NaN, now fixed and tested.
+- Switch: PICKUP_PAY_ENABLED, default off. Production stays off until the OS orchestrator confirms the OS release with pickup rows is live (migration 0020 makes vat_rate_bps nullable; until then a pickup row would fail the insert). /api/config `pickupPay` = (ordersEnabled or demo) and PICKUP_PAY_ENABLED. With it off, an unpaid card only shows the amount.
+- OS log (agreed with the OS orchestrator, Rik OK 2026-12-11): the sale row as usual, plus a line with product_id `pickup-payment:<orderId>`, product_name "Pickup payment", category_id `pickup`, qty 1, vat_rate_bps NULL. No commission (no rule), shown in OS as a separate "Pickup payments (EUR)" column, not in "Sales incl. VAT". No guest name goes to SumUp or OS. The Pickup list keeps an order visible when the sale's only link to it is its own pickup payment (`APP_SALE_ORDERS_SQL`).
+- Demo: the simulated payment marks the demo order paid (`POST /api/pickup/demo-paid`, demo only, refused live), so the card turns to "Betaald".
+- Known limit: a refund or adopt gives new order-item ids, so earlier hand-overs do not carry over to the successor. Rare; left for later.
+- Not tested against live Quinbook: the payment post on a real pickup order, the mixed cart split, and the 409 successor path. First real test: one EUR 1 payment on a TEST order with Rik present. Not now.
+- Tests: tests/pickup-pay.test.ts, tests/pickup-book.test.ts (Pickup only, mixed split, partial-failure message), tests/pickup.test.ts (demo paid). Browser (demo, switch on): card into the cart ("In winkelwagen"), mixed cart Pickup € 25,00 + Dream Journal € 12,50 = € 37,50, simulated pay, "Nu meegeven", card shows "Betaald".

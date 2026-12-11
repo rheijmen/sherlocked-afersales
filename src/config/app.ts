@@ -147,7 +147,7 @@ export const GIVEAWAY_ITEMS = ["tote bag"];
 export const allowsGiveaway = (name: string) => GIVEAWAY_ITEMS.some((g) => name.trim().toLowerCase().startsWith(g));
 
 /** Report category of a sale line in Sherlocked OS (fixed list agreed with the os stream, 2026-12-09). */
-export type ReportCategory = "vouchers" | "players" | "clothing" | "shop" | "specials" | "free_amount" | "test";
+export type ReportCategory = "vouchers" | "players" | "clothing" | "shop" | "specials" | "free_amount" | "test" | "pickup";
 // An item in several tabs (Tote bag in Clothing and Shop) reports under the tab it was sold from
 // (Rik via the os stream, 2026-12-10); there is no fixed report category.
 export function reportCategoryFor(_name: string, appCategory: AppCategoryId): ReportCategory {

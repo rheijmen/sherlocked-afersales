@@ -1,6 +1,6 @@
 import "server-only";
 import { HOSTS } from "@/config/app";
-import { quinbookGet, quinbookWrite } from "./client";
+import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
 import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher } from "@/lib/order/types";
 
 // Quinbook order route: cart -> checkout -> payment with paymentHandler "sumup".
@@ -43,8 +43,61 @@ async function resolveCustomer(_email: string, hostId: string): Promise<number> 
   throw new CustomerResolutionNotImplemented();
 }
 
+/** Successor order id from a 409 V2_ORDER_CHANGED body (proven: details.successorOrder). */
+export function successorFrom(e: unknown): number | null {
+  if (!(e instanceof QuinbookError) || e.status !== 409) return null;
+  const b = (e.body ?? {}) as { code?: string; error?: string; details?: { successorOrder?: unknown }; successorOrder?: unknown };
+  const id = Number(b.details?.successorOrder ?? b.successorOrder);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * Pickup payment (Rik, 2026-12-11): record the Solo payment on the existing online order.
+ *   POST /v2/order/{iOrder}/payments { amount, paymentHandler: "sumup", reference: <SumUp transaction code> }
+ * Proven by the quinbook stream on a PAYPENDING order (partial amounts accepted). The money is already
+ * taken here, so when the order was replaced in the meantime (409 V2_ORDER_CHANGED after a refund or an
+ * adopt) the payment goes to the successor order once; anything else is a repair case.
+ */
+export async function recordPickupPayment(
+  input: { saleId: string; iOrder: number; amountCents: number; transactionCode: string },
+  write: typeof quinbookWrite = quinbookWrite,
+): Promise<number> {
+  const body = { amount: input.amountCents / 100, paymentHandler: "sumup", reference: input.transactionCode };
+  try {
+    await write("POST", `/v2/order/${input.iOrder}/payments`, body, `pickup-payment-${input.saleId}`);
+    return input.iOrder;
+  } catch (e) {
+    const next = successorFrom(e);
+    if (!next) throw e;
+    await write("POST", `/v2/order/${next}/payments`, body, `pickup-payment-${input.saleId}-${next}`);
+    return next;
+  }
+}
+
 export const quinbookOrderBooker: OrderBooker = {
   async book(input: BookOrderInput): Promise<BookedOrder> {
+    // Pickup lines are payments on existing orders; the rest of the cart becomes a new order.
+    const pickups = input.lines.filter((l) => l.kind === "pickup");
+    if (pickups.length) {
+      if (!input.transactionCode) throw new Error("pickup payment without a SumUp transaction code");
+      const rest = input.lines.filter((l) => l.kind !== "pickup");
+      const pickupCents = pickups.reduce((a, l) => a + l.qty * l.priceCents, 0);
+      // Order of writes: the new order first (it issues vouchers), then each pickup payment. A failure
+      // after the card payment is a repair case, as for every sale; the message says what was done.
+      const booked = rest.length ? await quinbookOrderBooker.book({ ...input, lines: rest, amountCents: input.amountCents - pickupCents }) : null;
+      for (const l of pickups) {
+        try {
+          await recordPickupPayment({ saleId: input.saleId, iOrder: l.pickupOrder!, amountCents: l.qty * l.priceCents, transactionCode: input.transactionCode });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          throw new Error(`pickup payment on order ${l.pickupOrder} failed${booked ? ` (new order ${booked.orderId} was booked)` : ""}: ${msg}`);
+        }
+      }
+      if (booked) return booked;
+      const orderId = pickups[0].pickupOrder!;
+      const orderNumber = (await quinbookGet<OrderResponse>(`/v2/order/${orderId}`).catch(() => null))?.orderNumber ?? null;
+      return { orderId, orderNumber };
+    }
     // Players lines change an existing booking (player count + payment), not a new order.
     // How to do that by API is open (quinbook stream). Refuse rather than guess.
     if (input.lines.some((l) => l.kind === "players")) throw new Error("Adding players to a booking is not implemented yet (quinbook stream)");
