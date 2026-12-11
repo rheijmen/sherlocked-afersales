@@ -544,3 +544,13 @@ Rik saw "Connect this iPad | Koppel deze iPad" with a code field on production (
 - Proxy: with no codes and the whitelist empty or unreadable (a cold start without a cached list), 503 now carries `reason: "list_unavailable"`, the visitor's `ip` and `adminRoute: false`. The screen shows "Geen toegang vanaf hier", the address, "the list cannot be read right now, try again in a minute" and a Try again button. The cached catalogue is kept on that 503; only a 401 wipes the device data.
 - The log line for missing codes no longer says "every API route answers 503"; it now says the code route is off and access is by whitelist only.
 - Tests: tests/gate-refusal.test.ts; tests/ip-allowlist.test.ts (503 on config/catalogue/guests carries ip and no code route; catalogue refusal equals config refusal). Browser check: both screens, 0 code fields.
+
+## Pickup as shop cards with the open order amount (Rik, 2026-12-11), step 1 of 2
+
+Rik: "Het is niet nodig om het wiel opnieuw uit te vinden. Volgens mij kunnen we de Cards op een zelfde manier laten zien. Maar dan in plaats van een prijs staat er 'Betaald' (of Paid) of een bedrag. Dat bedrag kun je dan afrekenen, net als een extra speler."
+
+- One block per order (date + guest), with a shop card per line: photo, name on two lines, size and quantity, small code.
+- The price slot shows "Betaald | Paid" (host language), or the amount still open on the WHOLE Quinbook order (`total - totalPayed`, `openCentsOf` in lib/pickup.ts, in cents, no float drift). With more than one line on the order it adds "· hele bestelling | whole order", because Quinbook cannot split the amount per item. Unknown totals show "Nog betalen". This lifts the earlier "no prices in Pickup" rule only for that open amount.
+- The detail screen shows the same amount next to the date.
+- Demo: 900001/900002 paid; 900003 has 25.00 open (desk booking, hat added later); 900004 has two items with 37.50 open on the order.
+- Step 2 (pay the open amount on the Solo, record it in Quinbook, hand over) is being built; the sale-log format is waiting on the OS orchestrator.

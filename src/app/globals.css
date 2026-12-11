@@ -311,3 +311,6 @@ input.codedisplay::placeholder{color:var(--line)}
 /* Menu settings rows: language and theme (Rik, 2026-12-10) */
 .menuset{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:8px 10px 8px 16px;border-radius:14px;background:var(--tile);border:1px solid var(--line);font-size:17px;font-weight:700;text-align:left}
 .menuset .lang button{min-width:72px}
+/* Pickup as shop cards (Rik, 2026-12-11): one block per order, "Betaald" or the open order amount in the price slot */
+.pickuporder{margin:0 0 22px}.pickuphead{margin:0 0 10px;font-size:17px}.pickuphead b{margin-right:8px}
+.price .paid{color:var(--gold2);font-weight:800}

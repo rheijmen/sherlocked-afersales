@@ -11,8 +11,16 @@ const opts = (o: Partial<Parameters<typeof toPickupOrders>[1]> = {}) => ({ since
 describe("Pickup: which lines are open", () => {
   it("paid online merch shows, with first name + initial and masked email, no price", () => {
     const r = toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11, 2), booking] }], opts());
-    expect(r).toEqual([{ iOrder: 1, date: "2026-12-10T18:00", shortName: "Julia S.", maskedEmail: expect.not.stringContaining("julia@"), unpaid: false, lines: [{ iOrderItem: 11, sku: 950048, name: "Hat", size: "Blue", ordered: 2, collected: 0, open: 2 }] }]);
+    expect(r).toEqual([{ iOrder: 1, date: "2026-12-10T18:00", shortName: "Julia S.", maskedEmail: expect.not.stringContaining("julia@"), unpaid: false, openCents: 0, lines: [{ iOrderItem: 11, sku: 950048, name: "Hat", size: "Blue", ordered: 2, collected: 0, open: 2 }] }]);
     expect(JSON.stringify(r)).not.toMatch(/price|25/);
+  });
+  it("open amount is the whole order's total minus totalPayed, in cents (Rik 2026-12-11)", () => {
+    const one = (patch: Partial<QbPickupOrder>) => toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11), booking], ...patch }], opts())[0];
+    expect(one({ total: 125, totalPayed: 100 })).toMatchObject({ unpaid: true, openCents: 2500 });
+    expect(one({ total: 160, totalPayed: 122.5 })).toMatchObject({ unpaid: true, openCents: 3750 });
+    expect(one({ total: 0.3, totalPayed: 0.1 })).toMatchObject({ openCents: 20 }); // no float drift
+    expect(one({ total: 50, totalPayed: 60 })).toMatchObject({ unpaid: false, openCents: 0 });
+    expect(one({ total: undefined, totalPayed: undefined })).toMatchObject({ unpaid: true, openCents: null });
   });
   it.each<[string, Partial<QbPickupOrder>, ReturnType<typeof opts>?]>([
     ["cancelled", { cancelled: true }],
@@ -35,7 +43,7 @@ describe("Pickup: which lines are open", () => {
     expect(toPickupOrders([{ iOrder: 1, ...base, orderItems: [line(11, 2), booking] }], opts({ collected: new Map([[11, 2]]) }))).toEqual([]);
   });
   it("sort: today, then overdue newest first, then upcoming", () => {
-    const o = (iOrder: number, date: string) => ({ iOrder, date, shortName: "", maskedEmail: "", unpaid: false, lines: [] });
+    const o = (iOrder: number, date: string) => ({ iOrder, date, shortName: "", maskedEmail: "", unpaid: false, openCents: 0, lines: [] });
     expect(sortPickups([o(1, "2026-12-12T10:00"), o(2, "2026-12-01T10:00"), o(3, "2026-12-10T19:00"), o(4, "2026-12-05T10:00")], "2026-12-10").map((x) => x.iOrder)).toEqual([3, 4, 2, 1]);
   });
   it("note: decode Quinbook's HTML, append one line, keep the staff note", () => {
@@ -67,7 +75,7 @@ describe("Pickup routes", () => {
     vi.stubEnv("PICKUP_ENABLED", "1");
     vi.stubEnv("DATA_MODE", "demo");
     const list = await (await get()).json();
-    expect(list.orders.length).toBe(3);
+    expect(list.orders.length).toBe(4);
     const first = list.orders[0];
     const { POST } = await import("@/app/api/pickup/collect/route");
     const body = (collectId: string) => JSON.stringify({ collectId, iOrder: first.iOrder, hostId: "test", lines: first.lines.map((l: { iOrderItem: number; open: number }) => ({ iOrderItem: l.iOrderItem, qty: l.open })) });

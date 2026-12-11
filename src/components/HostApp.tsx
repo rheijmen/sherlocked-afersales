@@ -803,7 +803,7 @@ export default function HostApp() {
         }}
       />
     );
-  else if (view === "pickup") body = <PickupView hostId={host?.id ?? ""} flash={flash} />;
+  else if (view === "pickup") body = <PickupView hostId={host?.id ?? ""} flash={flash} catalogue={catalogue} />;
   else if (view === "cart")
     body = (
       <CartView
@@ -2766,11 +2766,12 @@ function FreeAmountModal({
   );
 }
 
-// Pickup (Rik, 2026-12-10): paid online orders to hand over at the desk. No prices. "Meegegeven"
-// records the handover in Sherlocked OS; stock is never touched.
+// Pickup (Rik, 2026-12-10): online orders to hand over at the desk. "Meegegeven" records the handover in
+// Sherlocked OS; stock is never touched. Cards as in the shop (Rik, 2026-12-11): where the shop shows a
+// price, the card shows "Betaald" or the amount still open on the WHOLE order (Quinbook cannot split it).
 type PickupLineView = { iOrderItem: number; sku: number; name: string; size: string | null; open: number };
-type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; lines: PickupLineView[] };
-function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => void }) {
+type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; openCents?: number | null; lines: PickupLineView[] };
+function PickupView({ hostId, flash, catalogue }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null }) {
   const L = useL();
   const ul = useUiLang();
   const [orders, setOrders] = useState<PickupOrderView[] | null>(null);
@@ -2818,7 +2819,8 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
         <h1>{sel.shortName}</h1>
         <p className="note">
           {label(sel.date)}
-          {sel.unpaid && <span className="tag warn"> {L("Nog betalen", "Still to pay")}</span>}
+          {" · "}
+          <PickupPrice o={sel} />
         </p>
         <div className="pickuplines">
           {sel.lines.map((l) => {
@@ -2861,23 +2863,59 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
       {error && <p className="note">{error}</p>}
       {orders && !orders.length && !error && <p className="note">{L("Niets op te halen.", "Nothing to collect.")}</p>}
       {orders?.map((o) => (
-        <button
-          key={o.iOrder}
-          className="guest"
-          onClick={() => {
-            setSel(o);
-            setQty(Object.fromEntries(o.lines.map((l) => [l.iOrderItem, l.open])));
-          }}
-        >
-          <span className="t">{label(o.date)}</span>
-          <span>
-            <b>{o.shortName}</b>
-            <br />
-            <span className="e">{o.lines.map((l) => `${l.open}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", ")}</span>
-          </span>
-          <span className={`tag ${o.unpaid ? "warn" : ""}`}>{o.unpaid ? L("Nog betalen", "Still to pay") : "Open"}</span>
-        </button>
+        <section key={o.iOrder} className="pickuporder">
+          <p className="pickuphead">
+            <b>{label(o.date)}</b> {o.shortName}
+          </p>
+          <div className="grid">
+            {o.lines.map((l) => {
+              const found = catalogue ? findVariantBySku(catalogue, l.sku) : null;
+              const sub = [l.size, l.open > 1 ? `${l.open}×` : null].filter(Boolean).join(" · ");
+              return (
+                <button
+                  key={l.iOrderItem}
+                  className="tile"
+                  onClick={() => {
+                    setSel(o);
+                    setQty(Object.fromEntries(o.lines.map((x) => [x.iOrderItem, x.open])));
+                  }}
+                >
+                  {found ? <Swatch p={found.product} src={found.variant.imageUrl ?? undefined} /> : <div className="sw"><img src="/logo-mark.png" alt="" /></div>}
+                  <span>
+                    <b>
+                      <Title name={found?.product.name ?? l.name} />
+                    </b>
+                    {sub && (
+                      <>
+                        <br />
+                        <span className="sub">{sub}</span>
+                      </>
+                    )}
+                  </span>
+                  <span className="price">
+                    <PickupPrice o={o} />
+                  </span>
+                  <span className="isku">Code {l.sku}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       ))}
+    </>
+  );
+}
+
+/** The price slot of a Pickup card: "Betaald", or the open amount of the whole order. */
+function PickupPrice({ o }: { o: { unpaid?: boolean; openCents?: number | null; lines: unknown[] } }) {
+  const L = useL();
+  const ul = useUiLang();
+  if (!o.unpaid) return <span className="paid">{L("Betaald", "Paid")}</span>;
+  if (o.openCents == null) return <span className="tag warn">{L("Nog betalen", "Still to pay")}</span>;
+  return (
+    <>
+      {eur(o.openCents, ul)}
+      {o.lines.length > 1 && <span className="sub"> · {L("hele bestelling", "whole order")}</span>}
     </>
   );
 }
