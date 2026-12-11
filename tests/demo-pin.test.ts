@@ -33,7 +33,7 @@ describe("demo pin", () => {
     for (const k of ["DATABASE_URL", "QUINBOOK_CLIENT_ID", "QUINBOOK_CLIENT_SECRET", "SUMUP_API_KEY", "SUMUP_MERCHANT_CODE", "L1NDA_API_KEY"]) expect([k, process.env[k]]).toEqual([k, undefined]);
 
     const cfg = await (await (await import("@/app/api/config/route")).GET(new Request("https://x/api/config"))).json();
-    expect(cfg).toMatchObject({ dataMode: "demo", ordersEnabled: false, pickup: true, testPayment: false });
+    expect(cfg).toMatchObject({ dataMode: "demo", ordersEnabled: false, pickup: true, pickupPay: true, testPayment: false });
 
     const health = await (await (await import("@/app/api/os-health/route")).GET()).json();
     expect(health.error).toBe("DATABASE_URL is not set");
