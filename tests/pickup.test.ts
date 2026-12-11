@@ -96,4 +96,14 @@ describe("Pickup routes", () => {
     const { collect } = await import("@/lib/pickup-server");
     expect(await collect({ collectId: "c", iOrder: 1, lines: [{ iOrderItem: 1, qty: 1 }], hostId: "test", hostName: "T", device: null })).toEqual({ ok: false, error: "pickup_store_missing", status: 503 });
   });
+  it("demo: a simulated cart payment marks the order paid (card turns to Betaald); refused outside demo", async () => {
+    vi.stubEnv("PICKUP_ENABLED", "1");
+    vi.stubEnv("DATA_MODE", "demo");
+    const { POST } = await import("@/app/api/pickup/demo-paid/route");
+    expect((await POST(new Request("https://x", { method: "POST", body: JSON.stringify({ iOrders: [900004] }) }))).status).toBe(200);
+    const list = await (await get()).json();
+    expect(list.orders.find((o: { iOrder: number }) => o.iOrder === 900004)).toMatchObject({ unpaid: false, openCents: 0 });
+    vi.stubEnv("DATA_MODE", "live");
+    expect((await POST(new Request("https://x", { method: "POST", headers: { "x-aftersales-access": "ip" }, body: JSON.stringify({ iOrders: [1] }) }))).status).not.toBe(200);
+  });
 });

@@ -5,7 +5,7 @@ import { bookingByRef, guestDirectory } from "@/lib/guests";
 import { sumupProvider } from "@/lib/payment/sumup";
 import { findHost } from "@/lib/hosts";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
-import { invalidatePickupCache, pickupPayInfos } from "@/lib/pickup-server";
+import { invalidatePickupCache, pickupPayEnabled, pickupPayInfos } from "@/lib/pickup-server";
 import { playersQuotesFor } from "./pricing";
 import { isPairedReader } from "@/lib/readers";
 import { serverEnv } from "@/lib/env";
@@ -72,6 +72,8 @@ export const saleService = createSaleService({
     },
   },
   pickupOrders: pickupPayInfos,
+  // Off until the OS release that accepts pickup rows (migration 0020, nullable VAT) is live.
+  pickupPay: () => pickupPayEnabled(),
   log: lazyLog,
   guests: guestDirectory,
   bookings: bookingByRef,

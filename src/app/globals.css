@@ -314,3 +314,5 @@ input.codedisplay::placeholder{color:var(--line)}
 /* Pickup as shop cards (Rik, 2026-12-11): one block per order, "Betaald" or the open order amount in the price slot */
 .pickuporder{margin:0 0 22px}.pickuphead{margin:0 0 10px;font-size:17px}.pickuphead b{margin-right:8px}
 .price .paid{color:var(--gold2);font-weight:800}
+.pickuphead .linkbtn.small{font-size:13px;margin-left:12px;color:var(--mut)}
+.tile.incart{border-color:var(--gold)}

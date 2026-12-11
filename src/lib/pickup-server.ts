@@ -11,6 +11,8 @@ import { quinbookGet, quinbookWrite } from "@/lib/quinbook/client";
 
 const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim());
 export const pickupEnabled = (env: Record<string, string | undefined> = process.env) => on(env.PICKUP_ENABLED);
+/** PICKUP_PAY_ENABLED: open amounts may go in the cart. Off on production until OS migration 0020 is live. */
+export const pickupPayEnabled = (env: Record<string, string | undefined> = process.env) => on(env.PICKUP_PAY_ENABLED);
 const noteEnabled = (env: Record<string, string | undefined> = process.env) => on(env.PICKUP_NOTE_ENABLED);
 /** YYYY-MM-DD. Default 2027-01-10 (Rik, 2026-12-10: "nu even 10 jan 2027 aanhouden"); PICKUP_SINCE overrides. */
 export const PICKUP_SINCE_DEFAULT = "2027-01-10";
@@ -31,7 +33,17 @@ export function pickupRefusal(req: Request, env: Record<string, string | undefin
 
 // ---- demo ----
 const demoCollected = new Map<number, number>();
+/** Demo only: orders whose open amount was "paid" through the simulated cart (per instance, like demoCollected). */
+const demoPaid = new Set<number>();
+export function markDemoPaid(ids: number[]) {
+  if (serverEnv().dataMode !== "demo") return false;
+  for (const id of ids) demoPaid.add(id);
+  return true;
+}
 function demoOrders(today: string): QbPickupOrder[] {
+  return demoOrdersRaw(today).map((o) => (demoPaid.has(o.iOrder) ? { ...o, totalPayed: o.total } : o));
+}
+function demoOrdersRaw(today: string): QbPickupOrder[] {
   const paid = { vendorType: "online", total: 50, totalPayed: 50 };
   return [
     { iOrder: 900001, ...paid, serviceAt: `${today}T18:00:00`, customer: { firstName: "Julia", lastName: "Schneider", emailAddress: "julia.schneider@example.com" }, orderItems: [{ iOrderItem: 1, type: "stockitems", iSku: 950048, quantity: 1 }, { iOrderItem: 2, type: "ticketpools", iEvent: 14287, quantity: 4 }] },
@@ -173,7 +185,7 @@ export async function collect(input: CollectInput): Promise<CollectResult> {
  */
 export const APP_SALE_ORDERS_SQL = `select s.quinbook_order_id from aftersales_sales s
   where s.quinbook_order_id = any($1::text[])
-    and not exists (select 1 from aftersales_sale_lines l where l.sale_id = s.sale_id and l.product_id like 'pickup-payment:%')`;
+    and not exists (select 1 from aftersales_sale_lines l where l.sale_id = s.sale_id and l.product_id = 'pickup-payment:' || s.quinbook_order_id)`;
 
 /** After a pickup payment this instance shows the new state at once (others within 2 minutes). */
 export function invalidatePickupCache() {

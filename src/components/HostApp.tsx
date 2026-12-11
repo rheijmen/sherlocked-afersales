@@ -95,6 +95,8 @@ type Config = {
   /** Why the gate refused (401): this address is not on the IP whitelist, or no whitelist and no code yet. */
   gateInfo?: GateInfo | null;
   ordersEnabled: boolean;
+  /** Open Pickup amounts can go in the cart (ordering on + PICKUP_PAY_ENABLED). */
+  pickupPay?: boolean;
   testPayment?: boolean;
   pickup?: boolean;
   scanEnabled?: boolean;
@@ -395,7 +397,7 @@ export default function HostApp() {
     setCart((c) => {
       const f = c.find((l) => l.key === key);
       // Players: one line per booking; a new choice replaces the old one.
-      if (f && line.kind === "players") return c.map((l) => (l === f ? { ...f, ...line, key, qty: 1 } : l));
+      if (f && (line.kind === "players" || line.kind === "pickup")) return c.map((l) => (l === f ? { ...f, ...line, key, qty: 1 } : l));
       return f ? c.map((l) => (l === f ? { ...l, qty: l.qty + 1 } : l)) : [...c, { ...line, key, qty: 1 }];
     });
     setQuoteProblems(null);
@@ -611,6 +613,10 @@ export default function HostApp() {
       .filter((l) => l.kind === "voucher")
       .flatMap((l) => Array.from({ length: l.qty }, () => ({ code: demoCode(), creditCents: l.creditCents ?? 0, validUntil: null })));
     const to = recipient ? (recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)) : null;
+    // Demo: the simulated payment also marks the Pickup order paid, so its card turns to "Betaald".
+    const pickupIds = cart.flatMap((l) => (l.pickup ? [l.pickup.iOrder] : []));
+    if (pickupIds.length && config?.dataMode === "demo")
+      void fetch("/api/pickup/demo-paid", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ iOrders: pickupIds }) }).catch(() => {});
     finishPaid(vouchers, to);
   }
 
@@ -827,27 +833,21 @@ export default function HostApp() {
         hostId={host?.id ?? ""}
         flash={flash}
         catalogue={catalogue}
-        // Paying the open amount goes through the normal cart and Solo (Rik 2026-12-11); off while ordering is off.
-        onPay={
-          config?.ordersEnabled
-            ? (o) => {
-                if (cart.some((l) => l.kind !== "pickup")) return flash(L("Reken eerst de winkelwagen af", "Check out the cart first"));
-                setCart([
-                  {
-                    key: `pickup:${o.iOrder}`,
-                    itemId: 0,
-                    pickup: { iOrder: o.iOrder },
-                    qty: 1,
-                    priceCents: o.openCents ?? 0,
-                    creditCents: null,
-                    kind: "pickup",
-                    label: `Pickup · ${o.shortName}`,
-                    detail: o.lines.map((l) => `${l.open}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", "),
-                  },
-                ]);
-                setQuoteProblems(null);
-                setView("cart");
-              }
+        inCart={cart.flatMap((l) => (l.pickup ? [l.pickup.iOrder] : []))}
+        // An open amount is one line in the normal cart, exactly as an extra player (Rik, 2026-12-11).
+        onAdd={
+          config?.pickupPay
+            ? (o) =>
+                add({
+                  key: `pickup:${o.iOrder}`,
+                  itemId: 0,
+                  pickup: { iOrder: o.iOrder },
+                  priceCents: o.openCents ?? 0,
+                  creditCents: null,
+                  kind: "pickup",
+                  label: `Pickup · ${o.shortName}`,
+                  detail: o.lines.map((l) => `${l.open}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", "),
+                })
             : null
         }
       />
@@ -1521,8 +1521,8 @@ function problemText(p: QuoteProblem, L: Pick2 = pick("nl")): string {
       return L("is al betaald", "is already paid");
     case "pickup_below_card_minimum":
       return L(`${eur(p.priceCents)} is te laag voor de pin: reken bij de balie af`, `${eur(p.priceCents, "en")} is too low for the card reader: pay at the desk`);
-    case "pickup_alone":
-      return L("reken Pickup apart af: eerst de rest van de winkelwagen", "pay Pickup on its own: check out the rest of the cart first");
+    case "pickup_pay_off":
+      return L("Pickup afrekenen staat nog uit", "Pickup payments are not switched on yet");
     case "players_no_price":
       return L("geen prijs voor dit aantal spelers in Quinbook", "no price for this number of players in Quinbook");
   }
@@ -2832,7 +2832,7 @@ function FreeAmountModal({
 // price, the card shows "Betaald" or the amount still open on the WHOLE order (Quinbook cannot split it).
 type PickupLineView = { iOrderItem: number; sku: number; name: string; size: string | null; open: number };
 type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; openCents?: number | null; lines: PickupLineView[] };
-function PickupView({ hostId, flash, catalogue, onPay }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null; onPay: ((o: PickupOrderView) => void) | null }) {
+function PickupView({ hostId, flash, catalogue, onAdd, inCart }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null; onAdd: ((o: PickupOrderView) => void) | null; inCart: number[] }) {
   const L = useL();
   const ul = useUiLang();
   const [orders, setOrders] = useState<PickupOrderView[] | null>(null);
@@ -2852,6 +2852,10 @@ function PickupView({ hostId, flash, catalogue, onPay }: { hostId: string; flash
   }, [ul]);
   useEffect(load, [load]);
   const today = new Date().toISOString().slice(0, 10);
+  const openOrder = (o: PickupOrderView) => {
+    setSel(o);
+    setQty(Object.fromEntries(o.lines.map((x) => [x.iOrderItem, x.open])));
+  };
   const label = (d: string) => (d.slice(0, 10) === today ? `${L("Vandaag", "Today")} ${d.slice(11, 16)}` : new Date(d).toLocaleDateString(ul === "en" ? "en-GB" : "nl-NL", { day: "numeric", month: "short" }));
 
   if (sel) {
@@ -2910,13 +2914,7 @@ function PickupView({ hostId, flash, catalogue, onPay }: { hostId: string; flash
           })}
         </div>
         <p className="actions">
-          {/* Open amount: pay first (Rik: hand over only after payment); the confirm in give() stays the way out. */}
-          {onPay && sel.unpaid && !!sel.openCents && (
-            <button className="go" onClick={() => onPay(sel)}>
-              {L("Afrekenen", "Checkout")} {eur(sel.openCents, ul)}
-            </button>
-          )}
-          <button className={onPay && sel.unpaid && sel.openCents ? "ghost" : "go"} disabled={!chosen.length || busy} onClick={give}>
+          <button className="go" disabled={!chosen.length || busy} onClick={give}>
             {L("Meegegeven", "Handed over")}
           </button>
         </p>
@@ -2933,6 +2931,12 @@ function PickupView({ hostId, flash, catalogue, onPay }: { hostId: string; flash
         <section key={o.iOrder} className="pickuporder">
           <p className="pickuphead">
             <b>{label(o.date)}</b> {o.shortName}
+            {/* The one way out Rik approved, small: hand over without payment (asks "Toch meegeven?"). */}
+            {o.unpaid && (
+              <button className="linkbtn small" onClick={() => openOrder(o)}>
+                {L("Toch meegeven", "Hand over anyway")}
+              </button>
+            )}
           </p>
           <div className="grid">
             {o.lines.map((l) => {
@@ -2941,11 +2945,9 @@ function PickupView({ hostId, flash, catalogue, onPay }: { hostId: string; flash
               return (
                 <button
                   key={l.iOrderItem}
-                  className="tile"
-                  onClick={() => {
-                    setSel(o);
-                    setQty(Object.fromEntries(o.lines.map((x) => [x.iOrderItem, x.open])));
-                  }}
+                  className={`tile ${inCart.includes(o.iOrder) ? "incart" : ""}`}
+                  // Paid: hand over. Open: the amount goes in the cart, as an extra player does.
+                  onClick={() => (!o.unpaid ? openOrder(o) : onAdd && o.openCents ? onAdd(o) : flash(L("Nog niet betaald", "Not paid yet")))}
                 >
                   {found ? <Swatch p={found.product} src={found.variant.imageUrl ?? undefined} /> : <div className="sw"><img src="/logo-mark.png" alt="" /></div>}
                   <span>
@@ -2959,9 +2961,7 @@ function PickupView({ hostId, flash, catalogue, onPay }: { hostId: string; flash
                       </>
                     )}
                   </span>
-                  <span className="price">
-                    <PickupPrice o={o} />
-                  </span>
+                  <span className="price">{inCart.includes(o.iOrder) ? <span className="paid">{L("In winkelwagen", "In cart")}</span> : <PickupPrice o={o} />}</span>
                   <span className="isku">Code {l.sku}</span>
                 </button>
               );

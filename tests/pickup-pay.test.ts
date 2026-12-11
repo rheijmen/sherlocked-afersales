@@ -10,6 +10,7 @@ import type { PaymentResult } from "@/lib/payment/types";
 import { QuinbookError } from "@/lib/quinbook/client";
 import { recordPickupPayment, successorFrom } from "@/lib/quinbook/orders";
 import { APP_SALE_ORDERS_SQL } from "@/lib/pickup-server";
+import { sanitizeLines } from "@/lib/order/lines";
 
 // Pickup step 2 (Rik, 2026-12-11): pay the open amount of an online order on the Solo, then record it in Quinbook.
 const catalogue = buildCatalogue(demoStock(), { source: "demo" });
@@ -24,7 +25,7 @@ describe("pickup payment: server check before paying", () => {
     expect(q.ok).toBe(true);
     expect(q.totalCents).toBe(2500);
     expect(q.lines[0]).toMatchObject({ kind: "pickup", category: "pickup", priceCents: 2500, pickupOrder: 900003, taxRate: null, qty: 1 });
-    expect(q.lines[0].name).toBe("Pickup payment order 900003");
+    expect(q.lines[0].name).toBe("Pickup payment");
   });
   it("refuses when the amount changed, the order is paid, gone or replaced, or below the card minimum", () => {
     expect(quoteCart(catalogue, [pickupLine(2000)], host, {}, {}, info()).problems).toEqual([{ key: "pickup:900003", reason: "price_changed", priceCents: 2500 }]);
@@ -33,10 +34,20 @@ describe("pickup payment: server check before paying", () => {
     expect(quoteCart(catalogue, [pickupLine()], host, {}, {}, info({ changed: true })).problems[0].reason).toBe("pickup_not_found");
     expect(quoteCart(catalogue, [pickupLine(50)], host, {}, {}, info({ openCents: 50 })).problems[0]).toMatchObject({ reason: "pickup_below_card_minimum", priceCents: 50 });
   });
-  it("is always alone in the cart: it is a payment on an existing order, not a new order", () => {
+  it("shares the normal cart with other lines, as an extra player does (Rik 2026-12-11)", () => {
     const q = quoteCart(catalogue, [pickupLine(), { itemId: tote.itemId, qty: 1, priceCents: tote.priceCents }], host, {}, {}, info());
-    expect(q.ok).toBe(false);
-    expect(q.problems).toEqual([{ key: "pickup:900003", reason: "pickup_alone" }]);
+    expect(q.ok).toBe(true);
+    expect(q.totalCents).toBe(2500 + tote.priceCents);
+    expect(q.lines.map((l) => l.kind)).toEqual(["pickup", "merch"]);
+  });
+  it("is refused while PICKUP_PAY_ENABLED is off (OS release with pickup rows not live yet)", () => {
+    expect(quoteCart(catalogue, [pickupLine()], host, {}, {}, info(), false).problems).toEqual([{ key: "pickup:900003", reason: "pickup_pay_off" }]);
+  });
+});
+
+describe("pickup payment: request parsing (pre-payment check and /api/sales)", () => {
+  it("keeps the pickup line from the tablet's request (bug found in the demo: it became item:NaN)", () => {
+    expect(sanitizeLines([{ type: "pickup", iOrder: "900003", priceCents: 2500 }])).toEqual([{ type: "pickup", iOrder: 900003, priceCents: 2500 }]);
   });
 });
 
@@ -101,6 +112,7 @@ describe("pickup payment: Quinbook write", () => {
     expect(successorFrom(new QuinbookError("409", 409, "r", { code: "OTHER" }))).toBeNull();
   });
   it("a pickup payment logged with the order id does not hide that order from Pickup", () => {
-    expect(APP_SALE_ORDERS_SQL).toMatch(/not exists[\s\S]*product_id like 'pickup-payment:%'/);
+    // Only the order the payment is FOR is kept visible; the new order of a mixed cart stays a host-app order.
+    expect(APP_SALE_ORDERS_SQL).toMatch(/not exists[\s\S]*product_id = 'pickup-payment:' \|\| s\.quinbook_order_id/);
   });
 });

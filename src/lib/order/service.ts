@@ -29,6 +29,8 @@ export type SaleServiceDeps = {
   playersQuotes?: (lines: SaleRequest["lines"]) => Promise<Record<string, PlayersQuote>>;
   /** Pickup payments: fresh order state from Quinbook (open amount), keyed by iOrder. */
   pickupOrders?: (ids: number[]) => Promise<Record<number, PickupPayInfo | null>>;
+  /** PICKUP_PAY_ENABLED (default on in tests; the runtime reads the env). */
+  pickupPay?: () => boolean;
   newId: () => string;
   now?: () => Date;
   /** Is this a paired reader? Defaults to "any non-empty id" (tests, demo). */
@@ -109,7 +111,7 @@ export function createSaleService(deps: SaleServiceDeps) {
       const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};
       const pickupIds = pickupOrderIds(req.lines);
       const pickupOrders = pickupIds.length && deps.pickupOrders ? await deps.pickupOrders(pickupIds) : {};
-      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes, pickupOrders);
+      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes, pickupOrders, deps.pickupPay ? deps.pickupPay() : true);
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
 
       // Something to pay: it goes to this tablet's own reader, which must be a paired one.

@@ -18,9 +18,9 @@ export type PlayersLineInput = { type: "players"; bookingRef: string; add: numbe
  */
 export type FreeLineInput = { type: "free"; id: string; amountCents: number; vat: 9 | 21; note: string };
 /**
- * Pickup payment (Rik, 2026-12-11): pay the amount still open on an existing online Quinbook order
- * (total - totalPayed), "net als een extra speler". Always alone in the cart: it is a payment on that
- * order, not a new order, so it cannot share one card payment with new items.
+ * Pickup payment (Rik, 2026-12-11): the amount still open on an existing online Quinbook order
+ * (total - totalPayed) as one cart line, "net als een extra speler". It can share the cart with any
+ * other line; after the card payment that part is booked as a payment on that order.
  */
 export type PickupLineInput = { type: "pickup"; iOrder: number; priceCents: number };
 export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput | PickupLineInput;
@@ -62,8 +62,8 @@ export type QuoteProblem = { key: string } & (
   /** Pickup payment: nothing open any more (paid meanwhile). */
   | { reason: "pickup_paid" }
   | { reason: "pickup_below_card_minimum"; priceCents: number }
-  /** Pickup payment must be alone in the cart. */
-  | { reason: "pickup_alone" }
+  /** Pickup payments are switched off on the server (PICKUP_PAY_ENABLED). */
+  | { reason: "pickup_pay_off" }
 );
 
 export type QuotedLine = {
@@ -109,6 +109,8 @@ export function quoteCart(
   playersQuotes: Record<string, PlayersQuote> = {},
   /** Pickup payments: fresh order state from Quinbook, keyed by iOrder. */
   pickupOrders: Record<number, PickupPayInfo | null> = {},
+  /** PICKUP_PAY_ENABLED: until the OS release that accepts pickup rows is live, pickup lines are refused. */
+  pickupPay = true,
 ): Quote {
   const problems: QuoteProblem[] = [];
   const lines: QuotedLine[] = [];
@@ -133,11 +135,10 @@ export function quoteCart(
   // One free line per cart until Quinbook is proven to keep two manualAdjustment lines on the same
   // iSku apart (orchestrator, 2026-12-09). Extra free lines are refused.
   let freeSeen = 0;
-  const hasPickup = [...merged.values()].some((l) => l.type === "pickup");
   for (const [key, l] of merged) {
     if (l.type === "pickup") {
-      if (merged.size > 1) {
-        problems.push({ key, reason: "pickup_alone" });
+      if (!pickupPay) {
+        problems.push({ key, reason: "pickup_pay_off" });
         continue;
       }
       const o = pickupOrders[l.iOrder];
@@ -163,8 +164,8 @@ export function quoteCart(
         creditCents: null,
         kind: "pickup",
         category: "pickup",
-        // No guest name: this text goes to SumUp (description) and into the OS report.
-        name: `Pickup payment order ${o.iOrder}`,
+        // No guest name: this text goes to SumUp (description) and into the OS report (agreed with OS).
+        name: "Pickup payment",
         size: null,
         // The VAT sits on the Quinbook order's own lines; this is a payment on that order.
         taxRate: null,
@@ -172,10 +173,7 @@ export function quoteCart(
       });
       continue;
     }
-    if (hasPickup) {
-      // Another line next to a pickup payment: refused on the pickup line above; skip quoting it.
-      continue;
-    }
+
     if (l.type === "free" && ++freeSeen > 1) {
       problems.push({ key, reason: "free_invalid", field: "count" });
       continue;
