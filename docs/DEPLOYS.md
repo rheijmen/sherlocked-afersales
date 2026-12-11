@@ -8,7 +8,7 @@ One deploy owner (Rik, 2026-12-11): the orchestrator session. Nobody else deploy
 - Production is built from the branch `release/test-payment` only. Fixes for production are single commits that cherry-pick cleanly onto its head. `stream/app` carries work that is not on production yet (Pickup). Only the orchestrator pushes to the release branch.
 - One deploy at a time: a new one starts only when the previous one is READY and checked. Requests that arrive meanwhile wait in order.
 - Before each deploy: fetch the release head, check the diff holds only what Rik approved, run typecheck and tests. After: confirm READY and the hostname alias, then tell Rik and the streams the new head.
-- Sherlocked OS (other repo) has its own deploy owner: the OS orchestrator. An OS migration or deploy the shop depends on is announced to the orchestrator first; the shop is deployed after it, never at the same time.
+- Sherlocked OS (SherlockedTeam/sherlocked-crm-portal) has its own single deploy owner (Rik, 2026-12-11): the OS orchestrator session. Nobody else merges to its main or runs its migration or deploy workflows. Work for OS goes on a branch with a draft PR, handed to the OS orchestrator with: PR number, head sha, migration file or none, Rik's OK quoted if given, and before/after steps. Any schema change to the shared database goes through an OS migration via the OS orchestrator. An OS migration or deploy the shop depends on is announced to the orchestrator first; the shop is deployed after it, never at the same time.
 - Each deploy gets a line in the log below.
 
 ## Log (production, newest first)
