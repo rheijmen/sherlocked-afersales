@@ -69,10 +69,15 @@ export function toPickupOrders(
     }
     if (!lines.length) continue;
     const c = o.customer ?? {};
-    const full = [c.firstName, c.lastName].map((x) => (x ?? "").trim()).filter(Boolean).join(" ");
-    out.push({ iOrder: o.iOrder, date: (o.serviceAt || o.createdAt || "").slice(0, 16), shortName: full ? shortName(full) : "Gast", maskedEmail: c.emailAddress ? maskEmail(c.emailAddress) : "", unpaid, openCents, lines });
+    out.push({ iOrder: o.iOrder, date: (o.serviceAt || o.createdAt || "").slice(0, 16), shortName: shortGuest(c), maskedEmail: c.emailAddress ? maskEmail(c.emailAddress) : "", unpaid, openCents, lines });
   }
   return out;
+}
+
+/** "Julia S." from a Quinbook customer; "Gast" without a name. */
+export function shortGuest(c: QbPickupOrder["customer"]): string {
+  const full = [c?.firstName, c?.lastName].map((x) => (x ?? "").trim()).filter(Boolean).join(" ");
+  return full ? shortName(full) : "Gast";
 }
 
 /** Sort: today first, then overdue (newest first), then upcoming (soonest first). */

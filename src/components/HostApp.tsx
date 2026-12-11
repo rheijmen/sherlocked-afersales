@@ -45,10 +45,12 @@ type CartLine = {
   players?: { bookingRef: string; add: number };
   /** Free-amount lines only. */
   free?: { vat: 9 | 21; note: string };
+  /** Pickup payment lines only: the open amount of this Quinbook order (always alone in the cart). */
+  pickup?: { iOrder: number };
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch" | "players" | "free" | "giveaway";
+  kind: "voucher" | "merch" | "players" | "free" | "giveaway" | "pickup";
   /** The tab the item was added from (Tote bag is in Clothing and Shop; OS counts it there). */
   category?: AppCategoryId;
   label: string;
@@ -66,7 +68,9 @@ type Terms = { itemId: number; creditCents: number; priceCents: number; label: s
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const toInput = (l: CartLine) =>
-  l.players
+  l.pickup
+    ? { type: "pickup", iOrder: l.pickup.iOrder, priceCents: l.priceCents }
+    : l.players
     ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
     : l.free
       ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
@@ -251,7 +255,7 @@ export default function HostApp() {
 
   // payment
   const [attempt, setAttempt] = useState(1);
-  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null>(null);
+  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; pickup?: boolean } | null>(null);
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
@@ -598,7 +602,7 @@ export default function HostApp() {
   }
 
   function finishPaid(vouchers: PaidVoucher[], to: string | null) {
-    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0 });
+    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0, pickup: cart.some((l) => l.kind === "pickup") });
     setStep("done");
   }
 
@@ -785,7 +789,21 @@ export default function HostApp() {
         }}
       />
     );
-  else if (step === "done") body = <DoneStep paid={paid} host={host} onDone={reset} />;
+  else if (step === "done")
+    body = (
+      <DoneStep
+        paid={paid}
+        host={host}
+        onDone={reset}
+        // Pickup paid: back to Pickup to hand the items over (Rik: "Dan Meegegeven").
+        onPickup={() => {
+          setCart([]);
+          setStep(null);
+          setPaid(null);
+          setView("pickup");
+        }}
+      />
+    );
   else if (terms)
     body = (
       <TermsStep
@@ -803,7 +821,37 @@ export default function HostApp() {
         }}
       />
     );
-  else if (view === "pickup") body = <PickupView hostId={host?.id ?? ""} flash={flash} catalogue={catalogue} />;
+  else if (view === "pickup")
+    body = (
+      <PickupView
+        hostId={host?.id ?? ""}
+        flash={flash}
+        catalogue={catalogue}
+        // Paying the open amount goes through the normal cart and Solo (Rik 2026-12-11); off while ordering is off.
+        onPay={
+          config?.ordersEnabled
+            ? (o) => {
+                if (cart.some((l) => l.kind !== "pickup")) return flash(L("Reken eerst de winkelwagen af", "Check out the cart first"));
+                setCart([
+                  {
+                    key: `pickup:${o.iOrder}`,
+                    itemId: 0,
+                    pickup: { iOrder: o.iOrder },
+                    qty: 1,
+                    priceCents: o.openCents ?? 0,
+                    creditCents: null,
+                    kind: "pickup",
+                    label: `Pickup · ${o.shortName}`,
+                    detail: o.lines.map((l) => `${l.open}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", "),
+                  },
+                ]);
+                setQuoteProblems(null);
+                setView("cart");
+              }
+            : null
+        }
+      />
+    );
   else if (view === "cart")
     body = (
       <CartView
@@ -1467,6 +1515,14 @@ function problemText(p: QuoteProblem, L: Pick2 = pick("nl")): string {
           : p.field === "vat"
             ? L("ongeldig btw-tarief", "invalid VAT rate")
             : L("ongeldig bedrag", "invalid amount");
+    case "pickup_not_found":
+      return L("bestelling gewijzigd of geannuleerd: open Pickup opnieuw", "order changed or cancelled: open Pickup again");
+    case "pickup_paid":
+      return L("is al betaald", "is already paid");
+    case "pickup_below_card_minimum":
+      return L(`${eur(p.priceCents)} is te laag voor de pin: reken bij de balie af`, `${eur(p.priceCents, "en")} is too low for the card reader: pay at the desk`);
+    case "pickup_alone":
+      return L("reken Pickup apart af: eerst de rest van de winkelwagen", "pay Pickup on its own: check out the rest of the cart first");
     case "players_no_price":
       return L("geen prijs voor dit aantal spelers in Quinbook", "no price for this number of players in Quinbook");
   }
@@ -1542,7 +1598,7 @@ function CartView(props: {
               <br />
               <span className="note">{l.detail}</span>
             </div>
-            {l.kind === "players" || l.kind === "free" ? (
+            {l.kind === "players" || l.kind === "free" || l.kind === "pickup" ? (
               <span />
             ) : (
             <div className="qty">
@@ -2111,7 +2167,7 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
   );
 }
 
-function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null; host: Host; onDone: () => void }) {
+function DoneStep({ paid, host, onDone, onPickup }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; pickup?: boolean } | null; host: Host; onDone: () => void; onPickup: () => void }) {
   const vouchers = paid?.vouchers ?? [];
   const L = useL();
   const ul = useUiLang();
@@ -2145,7 +2201,12 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
           </>
         ) : null}
         <p className="actions">
-          <button className="go" onClick={onDone}>
+          {paid?.pickup && (
+            <button className="go" onClick={onPickup}>
+              {L("Nu meegeven", "Hand over now")}
+            </button>
+          )}
+          <button className={paid?.pickup ? "ghost" : "go"} onClick={onDone}>
             {L("Klaar, uitloggen", "Done, log out")}
           </button>
         </p>
@@ -2771,7 +2832,7 @@ function FreeAmountModal({
 // price, the card shows "Betaald" or the amount still open on the WHOLE order (Quinbook cannot split it).
 type PickupLineView = { iOrderItem: number; sku: number; name: string; size: string | null; open: number };
 type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; openCents?: number | null; lines: PickupLineView[] };
-function PickupView({ hostId, flash, catalogue }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null }) {
+function PickupView({ hostId, flash, catalogue, onPay }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null; onPay: ((o: PickupOrderView) => void) | null }) {
   const L = useL();
   const ul = useUiLang();
   const [orders, setOrders] = useState<PickupOrderView[] | null>(null);
@@ -2849,7 +2910,13 @@ function PickupView({ hostId, flash, catalogue }: { hostId: string; flash: (t: s
           })}
         </div>
         <p className="actions">
-          <button className="go" disabled={!chosen.length || busy} onClick={give}>
+          {/* Open amount: pay first (Rik: hand over only after payment); the confirm in give() stays the way out. */}
+          {onPay && sel.unpaid && !!sel.openCents && (
+            <button className="go" onClick={() => onPay(sel)}>
+              {L("Afrekenen", "Checkout")} {eur(sel.openCents, ul)}
+            </button>
+          )}
+          <button className={onPay && sel.unpaid && sel.openCents ? "ghost" : "go"} disabled={!chosen.length || busy} onClick={give}>
             {L("Meegegeven", "Handed over")}
           </button>
         </p>

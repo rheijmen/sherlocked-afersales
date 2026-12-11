@@ -554,3 +554,20 @@ Rik: "Het is niet nodig om het wiel opnieuw uit te vinden. Volgens mij kunnen we
 - The detail screen shows the same amount next to the date.
 - Demo: 900001/900002 paid; 900003 has 25.00 open (desk booking, hat added later); 900004 has two items with 37.50 open on the order.
 - Step 2 (pay the open amount on the Solo, record it in Quinbook, hand over) is being built; the sale-log format is waiting on the OS orchestrator.
+
+## Pickup step 2: pay the open amount (Rik, 2026-12-11)
+
+- The detail screen shows "Afrekenen € X" when the order has an open amount and ordering is on. It puts ONE line in the cart (`type: "pickup"`, iOrder, amount) and opens the cart. With other items in the cart: "Reken eerst de winkelwagen af". While ORDERS_ENABLED is off the button is hidden (display only).
+- Server, right before the Solo: `pickupPayInfos` reads the order fresh from Quinbook (open = total - totalPayed). `quoteCart` refuses in these cases:
+  - `price_changed`: the amount differs
+  - `pickup_paid`: nothing open any more
+  - `pickup_not_found`: cancelled, or replaced (status 8 or 102)
+  - `pickup_below_card_minimum`
+  - `pickup_alone`: other lines in the cart
+- The line name sent to SumUp and written to the OS log is "Pickup payment order <id>", with no guest name. taxRate is null: the VAT sits on the order's own lines.
+- After SumUp success: `POST /v2/order/{iOrder}/payments {amount, paymentHandler:"sumup", reference:<SumUp code>}`, with idempotency key `pickup-payment-<saleId>`. On 409 V2_ORDER_CHANGED (the order was replaced after a refund or adopt while paying) the payment goes once to `details.successorOrder`, because the money is already taken. Any other error makes the sale `needs_repair`, as for every sale.
+- Done screen: "Nu meegeven" goes back to Pickup, where the card now shows "Betaald". "Meegegeven" stays possible before payment through the existing "Nog niet betaald. Toch meegeven?" confirm (the way out when the Solo does not work).
+- OS log (proposal, waiting on the OS orchestrator): one aftersales_sales row with quinbook_order_id = the order, and one line with product_id `pickup-payment:<id>`, category_id `pickup`, qty 1, vat_rate_bps NULL. The Pickup list ignores sales with a `pickup-payment:` line when it hides host-app orders (`APP_SALE_ORDERS_SQL`), otherwise a paid order would vanish before hand-over.
+- Known limit: a refund or adopt gives the order a successor id with new order-item ids. Hand-overs already recorded on the old item ids do not carry over, so already-collected items could show again on the successor. That is rare (a refund on a pickup order); left for later.
+- Not tested against live Quinbook: the payment on a real pickup order and the 409 successor path. First real test: one EUR 1 payment on a TEST order with Rik present. Not now.
+- Tests: tests/pickup-pay.test.ts (quote, sale flow incl. OS rows without guest data, Quinbook write incl. successor, list exclusion). Browser: button visible with ordering on (cart line "Pickup · Emma L.", € 25,00), hidden with ordering off.

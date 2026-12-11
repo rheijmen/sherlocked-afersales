@@ -5,7 +5,8 @@ import { ACCESS_HEADER, gateConfig } from "@/lib/device-gate";
 import { serverEnv } from "@/lib/env";
 import { amsterdamDate } from "@/lib/l1nda";
 import { osDb, osDbEnabled } from "@/lib/os-db";
-import { appendNote, decodeNote, HOST_APP_NOTE, pickupNoteLine, sortPickups, toPickupOrders, type PickupOrder, type QbPickupOrder } from "@/lib/pickup";
+import { appendNote, decodeNote, HOST_APP_NOTE, openCentsOf, pickupNoteLine, sortPickups, toPickupOrders, type PickupOrder, type QbPickupOrder } from "@/lib/pickup";
+import type { PickupPayInfo } from "@/lib/order/quote";
 import { quinbookGet, quinbookWrite } from "@/lib/quinbook/client";
 
 const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim());
@@ -91,7 +92,7 @@ export async function openPickups(): Promise<{ orders: PickupOrder[]; store: boo
   const collected = new Map<number, number>();
   if (osDbEnabled() && ids.length) {
     const db = await osDb();
-    for (const r of await db.query("select quinbook_order_id from aftersales_sales where quinbook_order_id = any($1::text[])", [ids.map(String)])) appOrderIds.add(Number(r.quinbook_order_id));
+    for (const r of await db.query(APP_SALE_ORDERS_SQL, [ids.map(String)])) appOrderIds.add(Number(r.quinbook_order_id));
     if (sql)
       for (const r of await sql.query("select quinbook_order_item_id, sum(qty)::int as q from aftersales_pickups where quinbook_order_id = any($1::text[]) group by quinbook_order_item_id", [ids.map(String)]))
         collected.set(Number(r.quinbook_order_item_id), Number(r.q));
@@ -124,7 +125,7 @@ export async function collect(input: CollectInput): Promise<CollectResult> {
   const order: QbPickupOrder = { ...detail, orderItems: detail.items ?? detail.orderItems, iOrder: input.iOrder };
   const collectedRows = await sql.query("select quinbook_order_item_id, sum(qty)::int as q from aftersales_pickups where quinbook_order_id = $1 group by quinbook_order_item_id", [String(input.iOrder)]);
   const collected = new Map(collectedRows.map((r) => [Number(r.quinbook_order_item_id), Number(r.q)]));
-  const appIds = new Set<number>((await sql.query("select quinbook_order_id from aftersales_sales where quinbook_order_id = $1", [String(input.iOrder)])).map((r) => Number(r.quinbook_order_id)));
+  const appIds = new Set<number>((await sql.query(APP_SALE_ORDERS_SQL, [[String(input.iOrder)]])).map((r) => Number(r.quinbook_order_id)));
   const open = toPickupOrders([order], { since, merch: await merchMap(), appOrderIds: appIds, collected })[0];
   if (!open || HOST_APP_NOTE.test(detail.internalInfo ?? "")) return { ok: false, error: "not_open", status: 409 };
   for (const l of input.lines) {
@@ -164,4 +165,47 @@ export async function collect(input: CollectInput): Promise<CollectResult> {
     console.error("pickup note failed", { iOrder: input.iOrder, status: (e as { status?: number }).status ?? 0 });
     return { ok: true, note: "failed" };
   }
+}
+
+/**
+ * Orders the host app created itself (never pickups). A pickup PAYMENT is logged with that order's id
+ * too (product_id "pickup-payment:<id>"), so it must not hide the order from Pickup.
+ */
+export const APP_SALE_ORDERS_SQL = `select s.quinbook_order_id from aftersales_sales s
+  where s.quinbook_order_id = any($1::text[])
+    and not exists (select 1 from aftersales_sale_lines l where l.sale_id = s.sale_id and l.product_id like 'pickup-payment:%')`;
+
+/** After a pickup payment this instance shows the new state at once (others within 2 minutes). */
+export function invalidatePickupCache() {
+  cache = null;
+}
+
+// Quinbook statuses that mean "not this order any more": 8 cancelled, 102 changed (replaced by a
+// successor order after a refund or an adopt, docs/streams/quinbook.md).
+const GONE_STATUSES = new Set([8, 102]);
+
+/**
+ * Fresh state of orders for a pickup payment, read from Quinbook right before the card payment.
+ * A cancelled or replaced order is reported as changed: the host reopens Pickup, where the successor
+ * order (if it has pickup items) shows up with its own id and amount.
+ */
+export async function pickupPayInfos(ids: number[]): Promise<Record<number, PickupPayInfo | null>> {
+  const out: Record<number, PickupPayInfo | null> = {};
+  for (const id of ids) {
+    try {
+      const o =
+        serverEnv().dataMode === "demo"
+          ? (demoOrders(amsterdamDate(new Date())).find((d) => d.iOrder === id) ?? null)
+          : await quinbookGet<QbPickupOrder>(`/v2/order/${id}`);
+      if (!o) {
+        out[id] = null;
+        continue;
+      }
+      const changed = !!o.cancelled || (o.status != null && GONE_STATUSES.has(o.status));
+      out[id] = { iOrder: id, openCents: openCentsOf(o) ?? 0, changed };
+    } catch {
+      out[id] = null;
+    }
+  }
+  return out;
 }

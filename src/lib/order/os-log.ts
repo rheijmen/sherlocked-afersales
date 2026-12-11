@@ -78,7 +78,7 @@ export function toOsRows(sale: Sale): { sale: OsSaleRow; lines: OsLineRow[] } {
       sale_id: sale.id,
       line_id: l.key,
       // (c) players: no item of ours, the booking ref instead.
-      product_id: l.kind === "players" ? `booking:${l.booking?.ref ?? ""}` : String(l.itemId),
+      product_id: l.kind === "players" ? `booking:${l.booking?.ref ?? ""}` : l.kind === "pickup" ? `pickup-payment:${l.pickupOrder ?? ""}` : String(l.itemId),
       // (e) the free-amount note never goes to OS; it stays on the Quinbook order.
       product_name: l.kind === "free" ? "Vrij bedrag" : `${l.name}${l.size ? ` · ${l.size}` : ""}`,
       // (d) every line of a Test Account sale is category "test".

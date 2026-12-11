@@ -1,6 +1,6 @@
 import "server-only";
 import { HOSTS } from "@/config/app";
-import { quinbookGet, quinbookWrite } from "./client";
+import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
 import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher } from "@/lib/order/types";
 
 // Quinbook order route: cart -> checkout -> payment with paymentHandler "sumup".
@@ -43,8 +43,47 @@ async function resolveCustomer(_email: string, hostId: string): Promise<number> 
   throw new CustomerResolutionNotImplemented();
 }
 
+/** Successor order id from a 409 V2_ORDER_CHANGED body (proven: details.successorOrder). */
+export function successorFrom(e: unknown): number | null {
+  if (!(e instanceof QuinbookError) || e.status !== 409) return null;
+  const b = (e.body ?? {}) as { code?: string; error?: string; details?: { successorOrder?: unknown }; successorOrder?: unknown };
+  const id = Number(b.details?.successorOrder ?? b.successorOrder);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * Pickup payment (Rik, 2026-12-11): record the Solo payment on the existing online order.
+ *   POST /v2/order/{iOrder}/payments { amount, paymentHandler: "sumup", reference: <SumUp transaction code> }
+ * Proven by the quinbook stream on a PAYPENDING order (partial amounts accepted). The money is already
+ * taken here, so when the order was replaced in the meantime (409 V2_ORDER_CHANGED after a refund or an
+ * adopt) the payment goes to the successor order once; anything else is a repair case.
+ */
+export async function recordPickupPayment(
+  input: { saleId: string; iOrder: number; amountCents: number; transactionCode: string },
+  write: typeof quinbookWrite = quinbookWrite,
+): Promise<number> {
+  const body = { amount: input.amountCents / 100, paymentHandler: "sumup", reference: input.transactionCode };
+  try {
+    await write("POST", `/v2/order/${input.iOrder}/payments`, body, `pickup-payment-${input.saleId}`);
+    return input.iOrder;
+  } catch (e) {
+    const next = successorFrom(e);
+    if (!next) throw e;
+    await write("POST", `/v2/order/${next}/payments`, body, `pickup-payment-${input.saleId}-${next}`);
+    return next;
+  }
+}
+
 export const quinbookOrderBooker: OrderBooker = {
   async book(input: BookOrderInput): Promise<BookedOrder> {
+    // Pickup payment: a payment on an existing order, never a new cart (always alone in the sale).
+    const pickup = input.lines.find((l) => l.kind === "pickup");
+    if (pickup) {
+      if (input.lines.length !== 1 || !pickup.pickupOrder || !input.transactionCode) throw new Error("pickup payment must be alone, with an order and a SumUp code");
+      const orderId = await recordPickupPayment({ saleId: input.saleId, iOrder: pickup.pickupOrder, amountCents: input.amountCents, transactionCode: input.transactionCode });
+      const orderNumber = (await quinbookGet<OrderResponse>(`/v2/order/${orderId}`).catch(() => null))?.orderNumber ?? null;
+      return { orderId, orderNumber };
+    }
     // Players lines change an existing booking (player count + payment), not a new order.
     // How to do that by API is open (quinbook stream). Refuse rather than guess.
     if (input.lines.some((l) => l.kind === "players")) throw new Error("Adding players to a booking is not implemented yet (quinbook stream)");
