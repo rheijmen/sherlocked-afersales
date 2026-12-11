@@ -14,7 +14,7 @@ One deploy owner (Rik, 2026-12-11): the orchestrator session. Nobody else deploy
 ## Log (production, newest first)
 | Date (UTC) | Commit | What | Deployment |
 |---|---|---|---|
-| 2026-12-11 15:50 | 20db987 | Players: "Speelt nu" until the next booked group in the room, cap 90 min after the game | see Vercel |
+| 2026-12-11 16:49 | 20db987 | Players: "Speelt nu" until the next booked group in the room, cap 90 min after the game | READY, dpl_Cgqp4kASWoM6fovGaGx6PabbKqby |
 | 2026-12-11 14:03 | df7bfa1 | Refresh link on the blocked screen | dpl_6piBgFF7QgpqQKhLTFYZfZ8rVEsV |
 | 2026-12-11 13:19 | 9a150db | Logout after every sale, idle reset after 9 minutes | dpl_8vqsLp65C6gnk8jFU3hWRV2JxhQE |
 | 2026-12-11 00:15 | d9e02fa | Same code, route 1 switched on (QUINBOOK_CUSTOMER_FROM_BOOKING) | dpl_F3pfxXtHttwLWSD9BJfVo8BuxjxC |
