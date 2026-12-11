@@ -85,6 +85,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         device: sale.deviceName ?? null,
         lines: sale.lines,
         recipientEmail: sale.recipientEmail,
+        recipientCustomerId: sale.recipientCustomerId ?? null,
         amountCents: sale.totalCents,
         transactionCode: sale.payment?.transactionCode ?? null,
       });
@@ -115,10 +116,6 @@ export function createSaleService(deps: SaleServiceDeps) {
       const pickupOrders = pickupIds.length && deps.pickupOrders ? await deps.pickupOrders(pickupIds) : {};
       const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes, pickupOrders, deps.pickupPay ? deps.pickupPay() : true);
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
-      // A booking that is known to fail (customer lookup / players not built yet) is refused BEFORE the
-      // Solo: otherwise the guest pays and the sale ends as needs_repair without a Quinbook order.
-      const notBookable = deps.orders.refusal?.({ hostIsTest: !!host.test, lines: quote.lines }) ?? null;
-      if (notBookable) return { ok: false, error: "not_bookable", reason: notBookable };
       // Above the cap the reader would refuse it: say so now, before any OS row or Quinbook write.
       if (!quote.noPayment && deps.maxAmountCents != null && quote.totalCents > deps.maxAmountCents) return { ok: false, error: "above_cap", capCents: deps.maxAmountCents };
 
@@ -132,6 +129,7 @@ export function createSaleService(deps: SaleServiceDeps) {
       }
 
       let recipientEmail: string | null = null;
+      let recipientCustomerId: number | null = null;
       if (quote.hasVoucher) {
         if (!req.recipient) return { ok: false, error: "recipient_required" };
         if (req.recipient.type === "email") {
@@ -140,8 +138,14 @@ export function createSaleService(deps: SaleServiceDeps) {
         } else {
           recipientEmail = await deps.guests.emailFor(req.recipient.guestRef);
           if (!recipientEmail) return { ok: false, error: "unknown_guest" };
+          recipientCustomerId = (await deps.guests.customerFor?.(req.recipient.guestRef)) ?? null;
         }
       }
+
+      // A booking that is known to fail (no customer route, players not built yet) is refused BEFORE
+      // anything is logged or charged: otherwise the guest pays and the sale ends as needs_repair.
+      const notBookable = deps.orders.refusal?.({ hostIsTest: !!host.test, lines: quote.lines, guestCustomerId: recipientCustomerId }) ?? null;
+      if (notBookable) return { ok: false, error: "not_bookable", reason: notBookable };
 
       const sale: Sale = {
         // The tablet's per-checkout UUID doubles as the sale id, so two near-simultaneous taps
@@ -156,6 +160,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         lines: quote.lines,
         totalCents: quote.totalCents,
         recipientEmail,
+        recipientCustomerId,
         status: "paying",
         attempt: 0,
         readerId,
