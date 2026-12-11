@@ -79,4 +79,6 @@ export const saleService = createSaleService({
   bookings: bookingByRef,
   playersQuotes: playersQuotesFor,
   newId: () => randomUUID(),
+  // Same cap and default as the SumUp provider (src/lib/payment/sumup.ts).
+  maxAmountCents: Number(process.env.SUMUP_MAX_AMOUNT_CENTS ?? 100),
 });
