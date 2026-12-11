@@ -427,5 +427,8 @@ Status: PLAN ONLY (Rik, 2026-12-10: "Hou het bij een plan"). Nothing is built. E
 - Start manual: a manager picks three reviews per week in OS. Automated Google reading to be verified first.
 
 ### Open
+- Close-month right (Rik, 2026-12-11): Marcello, Victor, Gunnar, probably Ella. Gunnar is not on AFTERSALES_EMAILS: add him or make a separate close-month right. Rik himself not named.
+- L1nda e-mail reliability: unknown (Rik). Proposed: read-only count of active employees with missing, duplicate or non-personal e-mail (counts only) before building login; fallback is an admin-confirmed login e-mail per host.
+- Execution: handed over to the new session "Sherlocked OS Orchestrator" (session_01TywKbXKTeVfFFM6sQtRb4F) on 2026-12-10.
 - Hosted games per host: derive from L1nda shifts (one shift = one or more games per room?) or from Quinbook slots per shift. To verify in phase 2.
 - Nmbrs deep links for annual statements: to verify.
