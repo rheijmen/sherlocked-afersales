@@ -74,7 +74,17 @@ export async function recordPickupPayment(
   }
 }
 
+// Lines that create a NEW Quinbook order (cart + checkout), which needs a Quinbook customer.
+const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
+
 export const quinbookOrderBooker: OrderBooker = {
+  // Mirrors the throws in book() below, so the sale is refused before the card is charged.
+  refusal({ hostIsTest, lines }) {
+    if (lines.some((l) => l.kind === "players")) return "players_not_bookable";
+    if (!hostIsTest && lines.some((l) => NEW_ORDER_KINDS.has(l.kind))) return "customer_lookup_missing";
+    return null;
+  },
+
   async book(input: BookOrderInput): Promise<BookedOrder> {
     // Pickup lines are payments on existing orders; the rest of the cart becomes a new order.
     const pickups = input.lines.filter((l) => l.kind === "pickup");

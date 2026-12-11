@@ -567,6 +567,12 @@ export default function HostApp() {
         }
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
         if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."));
+        if (data?.error === "not_bookable")
+          return flash(
+            data.reason === "players_not_bookable"
+              ? L("Spelers bijboeken via de app kan nog niet. Doe het bij de balie.", "Adding players in the app is not available yet. Do it at the desk.")
+              : L("Afrekenen kan nog niet voor deze host: alleen het testaccount. Meld het de manager.", "Checkout is not available for this host yet: test account only. Tell the manager."),
+          );
         if (data?.error === "above_cap") return flash(L(`Bedrag boven de testlimiet (${eur(data.capCents, uiLang)})`, `Amount above the test limit (${eur(data.capCents, uiLang)})`));
         flash(L("Afrekenen lukt niet. Probeer opnieuw.", "Checkout failed. Please try again."));
         return;

@@ -115,6 +115,10 @@ export function createSaleService(deps: SaleServiceDeps) {
       const pickupOrders = pickupIds.length && deps.pickupOrders ? await deps.pickupOrders(pickupIds) : {};
       const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes, pickupOrders, deps.pickupPay ? deps.pickupPay() : true);
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
+      // A booking that is known to fail (customer lookup / players not built yet) is refused BEFORE the
+      // Solo: otherwise the guest pays and the sale ends as needs_repair without a Quinbook order.
+      const notBookable = deps.orders.refusal?.({ hostIsTest: !!host.test, lines: quote.lines }) ?? null;
+      if (notBookable) return { ok: false, error: "not_bookable", reason: notBookable };
       // Above the cap the reader would refuse it: say so now, before any OS row or Quinbook write.
       if (!quote.noPayment && deps.maxAmountCents != null && quote.totalCents > deps.maxAmountCents) return { ok: false, error: "above_cap", capCents: deps.maxAmountCents };
 
