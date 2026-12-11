@@ -32,4 +32,9 @@ describe("gate refusal -> blocked screen", () => {
     expect(mergeGateInfo(null, { reason: "list_unavailable", ip: "1.2.3.4" })?.reason).toBe("list_unavailable");
     expect(mergeGateInfo(undefined, undefined)).toBeNull();
   });
+  it("both blocked variants offer retry and the Refresh link (Rik 2026-12-11); the real code route does not", () => {
+    expect(enrolView({ reason: "ip_not_allowed", ip: "1.2.3.4", adminRoute: false }).retry).toBe(true);
+    expect(enrolView({ reason: "list_unavailable", ip: "1.2.3.4", adminRoute: false }).retry).toBe(true);
+    expect(enrolView({ reason: "no_code", adminRoute: true }).retry).toBe(false);
+  });
 });

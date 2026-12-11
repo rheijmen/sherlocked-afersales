@@ -28,7 +28,7 @@ import { useCatalogue } from "./useCatalogue";
 import { LiveLoader } from "./LiveLoader";
 import { AppFooter, AppMenu } from "./AppFooter";
 import { applyTheme, loadHostPrefs, saveHostPrefs, type Theme } from "@/lib/host-prefs";
-import { setAppBusy } from "./ServiceWorker";
+import { hardRefresh, setAppBusy } from "./ServiceWorker";
 import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, PickupIcon, ScanIcon } from "./icons";
 
 // Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
@@ -2198,6 +2198,14 @@ function EnrolScreen({ info }: { info?: GateInfo | null }) {
         <button className="ghost" onClick={() => window.location.reload()}>
           Opnieuw proberen | Try again
         </button>
+      )}
+      {/* Same hard refresh as the menu (Rik, 2026-12-11): works here without a host and without any API call. */}
+      {v.retry && (
+        <p className="note">
+          <button className="linkbtn" aria-label="Vernieuwen en cache legen | Refresh and clear cache" onClick={() => void hardRefresh()}>
+            Refresh
+          </button>
+        </p>
       )}
       {msg && <p className="bad">{msg}</p>}
     </div>
