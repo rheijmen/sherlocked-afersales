@@ -441,3 +441,10 @@ Reported by session "Sherlocked OS Orchestrator" (session_01TywKbXKTeVfFFM6sQtRb
 | Host login (L1nda) | Merged and migrated, deploy running. Nightly sync; Beurs Settings > Integrations shows counts of active hosts, missing and duplicate e-mails. Hosts with a missing/duplicate e-mail cannot log in. | OS PR #42, ba2c781, migration 0021 |
 | Hosted games | Rik (2026-12-11, via OS orchestrator): one L1nda shift = one hosted game. Replaces the slot-based reading proposed above. | stream B2 building |
 - Update 2026-12-11 (OS orchestrator): Rik: "Per gespeeld slot, dat is een 'game'": hosted game = played booking slot during the host's L1nda shift on that room (supersedes "one shift = one game"); OS PR #43 reworks the count. Gunnar not added to After Sales for now; closers stay Rik, Victor, Marcello, Ella.
+- Update 2026-12-11 (OS orchestrator): all live on production.
+  | Phase | PR / commit | Migration | Deploy run |
+  |---|---|---|---|
+  | A month close | OS #41, 7b7ec09 | 0020 | 48680689886 |
+  | B1 host login + L1nda sync | OS #42, ba2c781 | 0021 | 48681843470 |
+  | B2 My Sherlocked (counts, years badge, milestones with hosted games per played slot, contacts, Nmbrs/L1nda links, NL/EN) | OS #43, 056c1e2 | 0022 | 48683761965 |
+  Host login works after the first nightly sync (03:17 UTC). Not verified in a browser. Next: stream C (roster, handbook, notices) waits for Rik's go in the OS orchestrator session.
