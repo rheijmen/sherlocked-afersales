@@ -1,7 +1,7 @@
 import "server-only";
 import { HOSTS } from "@/config/app";
-import { quinbookGet, quinbookWrite } from "./client";
-import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher } from "@/lib/order/types";
+import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
+import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher, NotBookableReason } from "@/lib/order/types";
 
 // Quinbook order route: cart -> checkout -> payment with paymentHandler "sumup".
 // Every write goes through quinbookWrite, which refuses while ORDERS_ENABLED is off.
@@ -36,20 +36,116 @@ export class CustomerResolutionNotImplemented extends Error {
 // Rik's test contact "Newground TEST" in Quinbook (used by every phase 0/1 test order).
 const TEST_CUSTOMER_ID = Number(process.env.QUINBOOK_TEST_CUSTOMER_ID ?? 6736797);
 
-async function resolveCustomer(_email: string, hostId: string): Promise<number> {
-  // Sales by the test host always go to the test contact, so a test never mails a real guest.
-  if (HOSTS.some((h) => h.test && h.id === hostId)) return TEST_CUSTOMER_ID;
-  // To do (quinbook stream): find the customer by email, or create one, without mailing them.
-  throw new CustomerResolutionNotImplemented();
+const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim());
+
+/**
+ * Which Quinbook customer a new order goes to, and whether Quinbook mails it (2026-12-11). Each route
+ * has its own switch, default off, until Rik approves it:
+ *   test host -> Rik's test contact (silent: false, as all proven test orders)
+ *   R1 QUINBOOK_CUSTOMER_FROM_BOOKING: a voucher for a guest picked from today's bookings goes to that
+ *      booking's own iCustomer; silent: false, so Quinbook mails the booker the confirmation + voucher PDF.
+ *   R2 WALKIN_SALES_ENABLED + QUINBOOK_WALKIN_CUSTOMER_ID: sales without a voucher (merch, Vrij bedrag,
+ *      giveaway) go to one fixed "Beurs walk-in" contact; silent: true, nobody gets mail.
+ * Anything else (voucher to "another email" = R3, find-or-create by email) is not built: refused before
+ * the Solo by refusal() below, and book() throws as a last guard.
+ */
+export type CustomerRoute = { iCustomer: number; silent: boolean; route: "test" | "booking" | "walkin" } | { refused: NotBookableReason };
+
+export function customerRoute(
+  input: { hostIsTest: boolean; lines: { kind: string }[]; guestCustomerId?: number | null },
+  env: Record<string, string | undefined> = process.env,
+): CustomerRoute {
+  if (input.hostIsTest) return { iCustomer: TEST_CUSTOMER_ID, silent: false, route: "test" };
+  const hasVoucher = input.lines.some((l) => l.kind === "voucher");
+  if (hasVoucher) {
+    if (!on(env.QUINBOOK_CUSTOMER_FROM_BOOKING)) return { refused: "customer_lookup_missing" };
+    if (!input.guestCustomerId) return { refused: "voucher_needs_booked_guest" };
+    return { iCustomer: input.guestCustomerId, silent: false, route: "booking" };
+  }
+  if (!on(env.WALKIN_SALES_ENABLED)) return { refused: "customer_lookup_missing" };
+  const walkin = Number((env.QUINBOOK_WALKIN_CUSTOMER_ID ?? "").trim());
+  if (!Number.isInteger(walkin) || walkin <= 0) return { refused: "walkin_not_configured" };
+  return { iCustomer: walkin, silent: true, route: "walkin" };
 }
 
+/** Successor order id from a 409 V2_ORDER_CHANGED body (proven: details.successorOrder). */
+export function successorFrom(e: unknown): number | null {
+  if (!(e instanceof QuinbookError) || e.status !== 409) return null;
+  const b = (e.body ?? {}) as { code?: string; error?: string; details?: { successorOrder?: unknown }; successorOrder?: unknown };
+  const id = Number(b.details?.successorOrder ?? b.successorOrder);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * Pickup payment (Rik, 2026-12-11): record the Solo payment on the existing online order.
+ *   POST /v2/order/{iOrder}/payments { amount, paymentHandler: "sumup", reference: <SumUp transaction code> }
+ * Proven by the quinbook stream on a PAYPENDING order (partial amounts accepted). The money is already
+ * taken here, so when the order was replaced in the meantime (409 V2_ORDER_CHANGED after a refund or an
+ * adopt) the payment goes to the successor order once; anything else is a repair case.
+ */
+export async function recordPickupPayment(
+  input: { saleId: string; iOrder: number; amountCents: number; transactionCode: string },
+  write: typeof quinbookWrite = quinbookWrite,
+): Promise<number> {
+  const body = { amount: input.amountCents / 100, paymentHandler: "sumup", reference: input.transactionCode };
+  try {
+    await write("POST", `/v2/order/${input.iOrder}/payments`, body, `pickup-payment-${input.saleId}`);
+    return input.iOrder;
+  } catch (e) {
+    const next = successorFrom(e);
+    if (!next) throw e;
+    await write("POST", `/v2/order/${next}/payments`, body, `pickup-payment-${input.saleId}-${next}`);
+    return next;
+  }
+}
+
+// Lines that create a NEW Quinbook order (cart + checkout), which needs a Quinbook customer.
+const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
+
 export const quinbookOrderBooker: OrderBooker = {
+  // Mirrors the throws in book() below, so the sale is refused before the card is charged.
+  refusal({ hostIsTest, lines, guestCustomerId }) {
+    if (lines.some((l) => l.kind === "players")) return "players_not_bookable";
+    const newOrder = lines.filter((l) => NEW_ORDER_KINDS.has(l.kind));
+    if (!newOrder.length) return null;
+    const r = customerRoute({ hostIsTest, lines: newOrder, guestCustomerId });
+    if ("refused" in r) {
+      if (r.refused === "walkin_not_configured") console.error("sale refused: WALKIN_SALES_ENABLED is on but QUINBOOK_WALKIN_CUSTOMER_ID is not set");
+      return r.refused;
+    }
+    return null;
+  },
+
   async book(input: BookOrderInput): Promise<BookedOrder> {
+    // Pickup lines are payments on existing orders; the rest of the cart becomes a new order.
+    const pickups = input.lines.filter((l) => l.kind === "pickup");
+    if (pickups.length) {
+      if (!input.transactionCode) throw new Error("pickup payment without a SumUp transaction code");
+      const rest = input.lines.filter((l) => l.kind !== "pickup");
+      const pickupCents = pickups.reduce((a, l) => a + l.qty * l.priceCents, 0);
+      // Order of writes: the new order first (it issues vouchers), then each pickup payment. A failure
+      // after the card payment is a repair case, as for every sale; the message says what was done.
+      const booked = rest.length ? await quinbookOrderBooker.book({ ...input, lines: rest, amountCents: input.amountCents - pickupCents }) : null;
+      for (const l of pickups) {
+        try {
+          await recordPickupPayment({ saleId: input.saleId, iOrder: l.pickupOrder!, amountCents: l.qty * l.priceCents, transactionCode: input.transactionCode });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          throw new Error(`pickup payment on order ${l.pickupOrder} failed${booked ? ` (new order ${booked.orderId} was booked)` : ""}: ${msg}`);
+        }
+      }
+      if (booked) return booked;
+      const orderId = pickups[0].pickupOrder!;
+      const orderNumber = (await quinbookGet<OrderResponse>(`/v2/order/${orderId}`).catch(() => null))?.orderNumber ?? null;
+      return { orderId, orderNumber };
+    }
     // Players lines change an existing booking (player count + payment), not a new order.
     // How to do that by API is open (quinbook stream). Refuse rather than guess.
     if (input.lines.some((l) => l.kind === "players")) throw new Error("Adding players to a booking is not implemented yet (quinbook stream)");
     if (input.lines.some((l) => l.kind === "free" && !l.sku)) throw new Error('Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%" is missing');
-    const iCustomer = await resolveCustomer(input.recipientEmail ?? "", input.hostId);
+    const route = customerRoute({ hostIsTest: HOSTS.some((h) => h.test && h.id === input.hostId), lines: input.lines, guestCustomerId: input.recipientCustomerId });
+    if ("refused" in route) throw new CustomerResolutionNotImplemented();
+    const iCustomer = route.iCustomer;
     let iCart: number | null = null;
     for (const line of input.lines) {
       // Free amount: the line price is set with manualAdjustment (absolute line price, proven
@@ -72,7 +168,8 @@ export const quinbookOrderBooker: OrderBooker = {
       {
         customer: { iCustomer },
         paymentHandler: "onsite",
-        silent: false, // Quinbook mails the confirmation with the voucher PDF
+        // Test contact and R1 (booker): Quinbook mails the confirmation with the voucher PDF. R2 walk-in: no mail.
+        silent: route.silent,
         internalInfo: [
           `host-app sale=${input.saleId} host=${input.hostId} location=${input.location}${input.device ? ` device="${input.device}"` : ""} sumup=${input.transactionCode ?? "none (EUR 0.00)"}`,
           ...input.lines.filter((l) => l.kind === "giveaway").map((l) => `Giveaway ${l.qty}x ${l.name} (host ${input.hostId})`),

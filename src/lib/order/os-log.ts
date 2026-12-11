@@ -58,7 +58,7 @@ export type OsLineRow = {
   category_id: ReportCategory;
   quantity: number;
   unit_price_paid_cents: number;
-  vat_rate_bps: number;
+  vat_rate_bps: number | null;
 };
 
 /** Pure mapping of a sale to the OS rows (agreed answers a-e with the os stream). */
@@ -78,14 +78,16 @@ export function toOsRows(sale: Sale): { sale: OsSaleRow; lines: OsLineRow[] } {
       sale_id: sale.id,
       line_id: l.key,
       // (c) players: no item of ours, the booking ref instead.
-      product_id: l.kind === "players" ? `booking:${l.booking?.ref ?? ""}` : String(l.itemId),
+      product_id: l.kind === "players" ? `booking:${l.booking?.ref ?? ""}` : l.kind === "pickup" ? `pickup-payment:${l.pickupOrder ?? ""}` : String(l.itemId),
       // (e) the free-amount note never goes to OS; it stays on the Quinbook order.
       product_name: l.kind === "free" ? "Vrij bedrag" : `${l.name}${l.size ? ` · ${l.size}` : ""}`,
       // (d) every line of a Test Account sale is category "test".
       category_id: sale.testHost ? "test" : l.category,
       quantity: l.qty,
       unit_price_paid_cents: l.priceCents,
-      vat_rate_bps: Math.round(l.taxRate * 100),
+      // OS column is INTEGER NOT NULL (migration 0015). A EUR 0.00 giveaway has no VAT: 0. Unknown
+      // groups never get here (refused at sale start, quote "tax_unknown"); null would fail the insert.
+      vat_rate_bps: l.kind === "giveaway" ? 0 : l.taxRate == null ? null : Math.round(l.taxRate * 100),
     })),
   };
 }

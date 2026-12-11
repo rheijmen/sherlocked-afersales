@@ -89,7 +89,7 @@ export function logGateProblems(problems: string[]) {
   const text = problems.join("; ");
   if (!text || text === logged) return;
   logged = text;
-  console.error(`[device-gate] misconfigured, every API route answers 503: ${text}`);
+  console.error(`[device-gate] code route off (${text}); access only via the IP whitelist, 503 while that list is empty or unreadable`);
 }
 
 const enc = new TextEncoder();
@@ -168,6 +168,8 @@ export function cookieOptions(secure: boolean) {
 // Headers the proxy sets for route handlers after a successful check (incoming copies are stripped).
 export const DEVICE_HEADER = "x-aftersales-device";
 export const DEVICE_READER_HEADER = "x-aftersales-device-reader";
+/** How this request got in: "device" (enrolled, signed cookie) or "ip" (whitelisted address, no device identity). Set by the proxy only. */
+export const ACCESS_HEADER = "x-aftersales-access";
 
 /** Device names may contain spaces, " | " or non-ASCII; the proxy URI-encodes them in the header. */
 export function encodeDeviceHeader(name: string): string {

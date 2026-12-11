@@ -82,10 +82,12 @@ export async function rosterPeople(opts: { layerNames: string[]; todayLayers: st
   if (!layers.length) throw new L1ndaError(`none of the L1nda layers ${opts.layerNames.join(", ")} exist`, "unreachable");
 
   const people = new Map<number, L1ndaPerson>();
-  for (const layer of layers) {
-    const r = await get<{ data?: { employees?: MetricsEmployee[] } }>(
-      `/api/metrics/layers/${layer.pk}/employees/?from=${from}&to=${to}&include_shifts=true`,
-    );
+  // One metrics call per layer, in parallel (sequential took ~0.9 s per layer; measured 2026-12-10).
+  const results = await Promise.all(
+    layers.map((layer) => get<{ data?: { employees?: MetricsEmployee[] } }>(`/api/metrics/layers/${layer.pk}/employees/?from=${from}&to=${to}&include_shifts=true`)),
+  );
+  for (const [i, layer] of layers.entries()) {
+    const r = results[i];
     for (const row of r.data?.employees ?? []) {
       const id = row.employee?.id;
       const name = row.employee ? fullName(row.employee) : "";

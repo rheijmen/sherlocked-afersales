@@ -3,7 +3,7 @@ import { DuplicateSaleError } from "./types";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
-import { bookingRefs, quoteCart } from "./quote";
+import { bookingRefs, pickupOrderIds, quoteCart, type PickupPayInfo } from "./quote";
 import type { GuestDirectory, OrderBooker, Sale, SaleLog, SaleRequest, StartSaleResult } from "./types";
 
 // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
@@ -27,15 +27,32 @@ export type SaleServiceDeps = {
   bookings: (ref: string) => Promise<BookingInfo | null>;
   /** Live players prices (Quinbook cart calculate); empty in demo, where the price table is used. */
   playersQuotes?: (lines: SaleRequest["lines"]) => Promise<Record<string, PlayersQuote>>;
+  /** Pickup payments: fresh order state from Quinbook (open amount), keyed by iOrder. */
+  pickupOrders?: (ids: number[]) => Promise<Record<number, PickupPayInfo | null>>;
+  /** PICKUP_PAY_ENABLED (default on in tests; the runtime reads the env). */
+  pickupPay?: () => boolean;
   newId: () => string;
   now?: () => Date;
   /** Is this a paired reader? Defaults to "any non-empty id" (tests, demo). */
   isReader?: (id: string) => Promise<boolean>;
+  /** SumUp safety cap per payment in cents (SUMUP_MAX_AMOUNT_CENTS); checked before the sale is logged. */
+  maxAmountCents?: number;
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
   findHost?: (id: string) => Promise<Host | null>;
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A paid sale that needs a person: one log line for the Vercel logs. Ids, host, device, the SumUp
+ * transaction code and the amount only; no guest data (emails are masked out of the error text).
+ */
+export function reportRepair(sale: Sale, log: (msg: string) => void = console.error) {
+  const error = (sale.lastError ?? "").replace(/[^\s@<>"']+@[^\s@<>"']+/g, "<email>").slice(0, 300);
+  log(
+    `NEEDS_REPAIR ${JSON.stringify({ saleId: sale.id, hostId: sale.hostId, device: sale.deviceName ?? null, location: sale.location, totalCents: sale.totalCents, sumup: sale.payment?.transactionCode ?? null, error })}`,
+  );
+}
 
 export function createSaleService(deps: SaleServiceDeps) {
   const now = () => (deps.now ? deps.now() : new Date());
@@ -68,6 +85,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         device: sale.deviceName ?? null,
         lines: sale.lines,
         recipientEmail: sale.recipientEmail,
+        recipientCustomerId: sale.recipientCustomerId ?? null,
         amountCents: sale.totalCents,
         transactionCode: sale.payment?.transactionCode ?? null,
       });
@@ -77,6 +95,7 @@ export function createSaleService(deps: SaleServiceDeps) {
     } catch (e) {
       sale.status = "needs_repair";
       sale.lastError = e instanceof Error ? e.message : String(e);
+      reportRepair(sale);
     }
     await deps.log.update(sale);
     return sale;
@@ -93,8 +112,12 @@ export function createSaleService(deps: SaleServiceDeps) {
       const refs = bookingRefs(req.lines);
       const bookings = Object.fromEntries(await Promise.all(refs.map(async (r) => [r, await deps.bookings(r)] as const)));
       const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};
-      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes);
+      const pickupIds = pickupOrderIds(req.lines);
+      const pickupOrders = pickupIds.length && deps.pickupOrders ? await deps.pickupOrders(pickupIds) : {};
+      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes, pickupOrders, deps.pickupPay ? deps.pickupPay() : true);
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
+      // Above the cap the reader would refuse it: say so now, before any OS row or Quinbook write.
+      if (!quote.noPayment && deps.maxAmountCents != null && quote.totalCents > deps.maxAmountCents) return { ok: false, error: "above_cap", capCents: deps.maxAmountCents };
 
       // Something to pay: it goes to this tablet's own reader, which must be a paired one.
       let readerId: string | null = null;
@@ -106,6 +129,7 @@ export function createSaleService(deps: SaleServiceDeps) {
       }
 
       let recipientEmail: string | null = null;
+      let recipientCustomerId: number | null = null;
       if (quote.hasVoucher) {
         if (!req.recipient) return { ok: false, error: "recipient_required" };
         if (req.recipient.type === "email") {
@@ -114,8 +138,14 @@ export function createSaleService(deps: SaleServiceDeps) {
         } else {
           recipientEmail = await deps.guests.emailFor(req.recipient.guestRef);
           if (!recipientEmail) return { ok: false, error: "unknown_guest" };
+          recipientCustomerId = (await deps.guests.customerFor?.(req.recipient.guestRef)) ?? null;
         }
       }
+
+      // A booking that is known to fail (no customer route, players not built yet) is refused BEFORE
+      // anything is logged or charged: otherwise the guest pays and the sale ends as needs_repair.
+      const notBookable = deps.orders.refusal?.({ hostIsTest: !!host.test, lines: quote.lines, guestCustomerId: recipientCustomerId }) ?? null;
+      if (notBookable) return { ok: false, error: "not_bookable", reason: notBookable };
 
       const sale: Sale = {
         // The tablet's per-checkout UUID doubles as the sale id, so two near-simultaneous taps
@@ -130,6 +160,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         lines: quote.lines,
         totalCents: quote.totalCents,
         recipientEmail,
+        recipientCustomerId,
         status: "paying",
         attempt: 0,
         readerId,
@@ -176,6 +207,7 @@ export function createSaleService(deps: SaleServiceDeps) {
           // Never book on an amount we did not ask for: a person checks SumUp.
           sale.status = "needs_repair";
           sale.lastError = `amount_mismatch: paid ${result.amountCents} (tip ${result.tipCents}), expected ${sale.totalCents}`;
+          reportRepair(sale);
           await deps.log.update(sale);
           return sale;
         }

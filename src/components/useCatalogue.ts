@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CATALOGUE_MAX_AGE_MS } from "@/config/app";
 import type { Catalogue } from "@/lib/catalogue/types";
+import { gateInfoFrom, type GateInfo } from "@/lib/gate-refusal";
 
 // The tablet keeps the catalogue in localStorage: shown at start, refreshed on every start, at login
 // and when the copy is older than a day.
@@ -45,11 +46,12 @@ function dropStored() {
  * dropped, so a live tablet never shows a stored demo catalogue (Rik, 2026-12-09).
  */
 export function useCatalogue(serverMode: "demo" | "live" | null = null) {
-  const [state, setState] = useState<{ catalogue: Catalogue | null; fetchedAt: number | null; error: string | null; errorKind: CatalogueErrorKind | null; loading: boolean }>({
+  const [state, setState] = useState<{ catalogue: Catalogue | null; fetchedAt: number | null; error: string | null; errorKind: CatalogueErrorKind | null; gateInfo: GateInfo | null; loading: boolean }>({
     catalogue: null,
     fetchedAt: null,
     error: null,
     errorKind: null,
+    gateInfo: null,
     loading: true,
   });
 
@@ -59,6 +61,7 @@ export function useCatalogue(serverMode: "demo" | "live" | null = null) {
       const res = await fetch("/api/catalogue", { cache: "no-store" });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string; stage?: string };
+        const gate = gateInfoFrom(res.status, body);
         if (res.status === 401) {
           try {
             localStorage.removeItem(KEY); // iPad not (or no longer) enrolled: drop the cached catalogue
@@ -67,14 +70,14 @@ export function useCatalogue(serverMode: "demo" | "live" | null = null) {
           }
           setState((s) => ({ ...s, catalogue: null }));
         }
-        const kind: CatalogueErrorKind = res.status === 401 ? "device" : body.error === "live_misconfigured" ? "misconfigured" : body.stage === "auth" ? "auth" : "stock";
-        setState((s) => ({ ...s, loading: false, error: `HTTP ${res.status}`, errorKind: kind }));
+        const kind: CatalogueErrorKind = gate ? "device" : body.error === "live_misconfigured" ? "misconfigured" : body.stage === "auth" ? "auth" : "stock";
+        setState((s) => ({ ...s, loading: false, error: `HTTP ${res.status}`, errorKind: kind, gateInfo: gate }));
         return;
       }
       const catalogue = (await res.json()) as Catalogue;
       const stored = { fetchedAt: Date.now(), catalogue };
       writeStored(stored);
-      setState({ catalogue, fetchedAt: stored.fetchedAt, error: null, errorKind: null, loading: false });
+      setState({ catalogue, fetchedAt: stored.fetchedAt, error: null, errorKind: null, gateInfo: null, loading: false });
     } catch (e) {
       setState((s) => ({ ...s, loading: false, error: e instanceof Error ? e.message : String(e), errorKind: "network" }));
     }

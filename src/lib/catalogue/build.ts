@@ -1,4 +1,4 @@
-import { allowsGiveaway, CATEGORIES, ROOMS, type AppCategory } from "@/config/app";
+import { allowsGiveaway, CATEGORIES, ROOMS, TAX_GROUP_RATES, TEST_SKUS, type AppCategory } from "@/config/app";
 import type { QuinbookStockItem, QuinbookStockResponse } from "@/lib/quinbook/types";
 import type { Catalogue, Product, RoomPriceRow, Variant } from "./types";
 
@@ -83,8 +83,15 @@ function toVariant(item: QuinbookStockItem, size: string | null, voucher: boolea
     priceCents: toCents(item.price),
     creditCents: voucher ? toCents(item.digitalValue) : null,
     stock: voucher || !item.hasStock ? null : (item.totalStock ?? 0),
-    taxRate: item.taxrate,
+    taxRate: taxRateOf(item),
   };
+}
+
+/** VAT % from the tax group; Quinbook's own taxrate only when it is a real (non-zero) value; else null. */
+export function taxRateOf(item: Pick<QuinbookStockItem, "iTaxgroup" | "taxrate">): number | null {
+  const mapped = item.iTaxgroup == null ? undefined : TAX_GROUP_RATES[item.iTaxgroup];
+  if (mapped !== undefined) return mapped;
+  return item.taxrate > 0 ? item.taxrate : null;
 }
 
 const isVoucher = (i: QuinbookStockItem) => i.type === "DIGITAL" && i.digitalType === "COUPON";
@@ -135,9 +142,11 @@ export function buildCatalogue(
   for (const cat of categories) {
     if (cat.flow) continue; // flows (Players) have no items of their own
     const qbCats = [...new Set(cat.quinbook.map((n) => byName.get(n.toLowerCase())).filter((c) => !!c))];
+    // Test items by iSku, whatever their Quinbook category (TEST_SKUS; Test is shown to test hosts only).
+    const pinned = new Set(cat.id === "test" ? TEST_SKUS : []);
     if (!qbCats.length) {
       warnings.push(`App category "${cat.name}": none of the Quinbook categories ${cat.quinbook.map((n) => `"${n}"`).join(", ")} exist`);
-      continue;
+      if (!pinned.size) continue;
     }
     const qbIds = new Set(qbCats.map((c) => c.iStockCategory));
     const items = stock.items.filter(
@@ -148,14 +157,14 @@ export function buildCatalogue(
         i.digitalType !== "VARIABLE" &&
         // An item is listed under every app category it belongs to (Tote bag in Clothing and Shop;
         // Rik, 2026-12-09). Same item, same stock, same iSku: the cart keys lines by item id.
-        categoryIdsOf(i).some((id) => qbIds.has(id)),
+        (categoryIdsOf(i).some((id) => qbIds.has(id)) || pinned.has(i.iSku)),
     );
     const groups = new Map<string, Product>();
     for (const item of items) {
       const voucher = isVoucher(item);
       const { name, subtitle } = cleanName(item.name);
       const { base, variant: size } = cat.sized && !voucher ? splitVariant(name) : { base: name, variant: null };
-      const sort = Math.min(...categoryIdsOf(item).filter((id) => qbIds.has(id)).map((id) => sortIn(item, id)));
+      const sort = Math.min(Number.MAX_SAFE_INTEGER, ...categoryIdsOf(item).filter((id) => qbIds.has(id)).map((id) => sortIn(item, id)));
       const key = size ? `group:${cat.id}:${base.toLowerCase()}` : `item:${cat.id}:${item.iStockItem}`;
       const existing = groups.get(key);
       if (existing) {

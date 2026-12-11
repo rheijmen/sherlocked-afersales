@@ -365,7 +365,7 @@ Rik decided the in-flight state goes in `aftersales_app_sessions` (OS migration 
 
 | Item | Status | Where / evidence |
 |---|---|---|
-| Report category on every quoted line | Done: vouchers, players, clothing, shop, specials, free_amount, test. Tote bag fixed to "shop" via `FIXED_REPORT_CATEGORY` (proposal, Rik has not confirmed) | `src/config/app.ts`, `src/lib/order/quote.ts` |
+| Report category on every quoted line | Done: vouchers, players, clothing, shop, specials, free_amount, test. Tote bag: the tab it was sold from (Rik, 2026-12-10; the earlier fixed "shop" proposal is removed) | `src/config/app.ts`, `src/lib/order/quote.ts` |
 | Host name snapshot, test-host flag, payment time | Done: `Sale.hostName`, `Sale.testHost`, `Sale.paidAt` | `src/lib/order/types.ts`, `service.ts` |
 | OS writer | Done: pending insert (`sold_at` = creation time, channel sumup/none), lines (free amount as "Vrij bedrag", players as `booking:<ref>`, test host as `test-account` + category test), paid (payment time + SumUp code), booked (Quinbook order; giveaway-only straight from pending), failed. ON CONFLICT DO NOTHING; updates guarded by previous status, booked never touched | `src/lib/order/os-log.ts` |
 | Durable state store | Done against the agreed shape (`sale_id` pk, `state` jsonb, `updated_at`); purge of finished sales after 7 days | `createSessionStore` in os-log.ts |
@@ -449,3 +449,163 @@ This is an experiment, unsupported by Next.js 16. Revert that commit if the real
 | Build, tsc, tests | OK, 119/119 | OK, 119/119 |
 
 Not covered by a syntax scan: runtime APIs newer than Safari 15.0 in client code. Our own client code uses none of `.at()`, `structuredClone`, `Object.hasOwn`, `findLast`, `toSorted` (`structuredClone` is used on the server only). Whether React/Next use them in the browser only shows on the device.
+
+## OS database: read-only check before switching on the sale log (2026-12-10)
+
+`GET /api/os-health` (behind the device gate) opens a short-lived connection with `DATABASE_URL` and runs, in one `BEGIN READ ONLY` transaction: `select 1`; per table (`aftersales_sales`, `aftersales_sale_lines`, `aftersales_app_sessions`, `app_settings`) whether it exists, which columns the writer needs are missing, and which privileges the connecting role lacks (`has_table_privilege`: sales SELECT/INSERT/UPDATE, lines SELECT/INSERT, sessions SELECT/INSERT/UPDATE/DELETE, app_settings SELECT); and the `app_settings` `aftersales` `hostListMode` value. The answer is booleans and names only, never rows. It works with `DATABASE_URL` alone, so it can run before `OS_SALES_LOG_ENABLED` is set. 200 when everything is there, 503 otherwise.
+
+Order for the preview: (1) Rik sets `DATABASE_URL` (Preview only); (2) call `/api/os-health` from an enrolled iPad or browser; (3) only when it says `ok: true`, Rik sets `OS_SALES_LOG_ENABLED=1`. Writes still only happen on a sale, and sales need `ORDERS_ENABLED` (off).
+
+Still untested against the real table: the INSERT/UPDATE statements and the jsonb session store (only against a fake client with the OS constraints), the conflict handling on the real unique keys, the purge of old sessions, the pooler with `prepare: false`, and connection limits on Vercel (pool max 3 per instance).
+
+## Sale guards, TEST-VOUCHER, VAT mapping (2026-12-10)
+
+| Change | What |
+|---|---|
+| G-A | `POST /api/sales` answers 503 `durable_log_required` when `ORDERS_ENABLED` is on but the OS sale log is off (`OS_SALES_LOG_ENABLED` + `DATABASE_URL`). Checked before the quote and before the Solo. The tablet shows "Afrekenen staat uit. Meld het de manager." Orders off: unchanged (`orders_disabled`, simulation). |
+| G-B | Every `needs_repair` and `amount_mismatch` logs one `NEEDS_REPAIR {json}` line: saleId, hostId, device, location, totalCents, SumUp transaction code, error (emails masked, max 300 chars). No guest data, no secrets. |
+| G-C | Two 404s while polling a sale: the tablet shows "Status onbekend / Kijk in SumUp of er betaald is. Niet opnieuw laten betalen." instead of polling forever. |
+| TEST_SKUS | `TEST_SKUS = [238525]` (TEST-VOUCHER) in src/config/app.ts: listed in the Test category whatever its Quinbook category. Test is visible to test hosts only, and the server quote refuses test items for other hosts. The server uses the same `buildCatalogue`, so price check and order see the same item. |
+| VAT | `TAX_GROUP_RATES = { 13136: 9, 14214: 21 }`: the rate as Quinbook charges it (quinbook stream, order evidence 2026-12-10): 13136 "In Person Players" 9% = vouchers and TEST-VOUCHER; 14214 "Products" 21% = all clothing and shop items. The project note said 9% for everything; the accountant has not confirmed, Rik decides separately. The live API gives taxrate 0, so the rate comes from iTaxgroup. An item with any other group is refused at sale start (quote problem `tax_unknown`, host sees "btw onbekend, nu niet te verkopen. Meld het de manager", server logs the item and sku), so a line never reaches the OS log with an unknown rate (OS `vat_rate_bps` is INTEGER NOT NULL, migration 0015). Per line: 900 (13136), 2100 (14214), the host-chosen 900/2100 for Vrij bedrag, 0 for a EUR 0.00 giveaway. `/api/os-health` also reports `vatRateNullable`. |
+
+The cart-before-payment idea is parked for the quinbook stream.
+
+## Voucher balance text (Rik, 2026-12-10)
+
+A voucher keeps its remaining balance after partial use (Quinbook voucher 926D7IS1: 159.00, 149.00 redeemed, 10.00 left). All "single use / remainder expires" wording in src/lib/i18n.ts (info line, terms, FAQ "What if my booking costs less?", NL and EN) now says the voucher-template sentence: "Any remaining balance stays on the voucher until it expires. Not refundable or exchangeable for cash." (NL: "Een restbedrag blijft op de voucher staan tot de einddatum. Niet restitueerbaar en niet inwisselbaar voor contant geld."). "One voucher per booking" stays. Test: tests/voucher-text.test.ts. Not changed (not mine): docs/prototype/host-app.html still has the old wording.
+
+## Tote bag report category (Rik via the os stream, 2026-12-10)
+
+The Tote bag stays in Clothing and Shop. `FIXED_REPORT_CATEGORY` is removed. The cart line carries the tab it was added from (`category`), the server quote picks the product in that tab, and the OS line's `category_id` is that tab. A request without a tab (older tablet) falls back to the first match. Lines are keyed by item, so if the same tote is added from both tabs into one cart, the tab of the first add wins. Tests in tests/quote.test.ts.
+
+## Faster start (2026-12-10)
+
+Measured (sandbox, read-only): L1nda layers 0.89 s, each layer's metrics call 0.85-0.96 s, sequential 4 layers 3.6 s vs parallel 1.7 s; SumUp /me 0.33 s, readers 0.17 s, status 0.25 s. Quinbook not measured (token freeze). Functions run in iad1 (Vercel logs).
+
+- Client stale-while-revalidate for `/api/config`: the stored config (host names only) is shown at once, the fresh one replaces it. When L1nda is unreachable the stored list stays; auth/config errors stay visible. Playwright: with `/api/config` delayed 4 s, the login letters were usable after 131 ms.
+- L1nda metrics calls per layer now run in parallel (test: all three in flight at once).
+- The device/reader check runs once per gate state, not on every config refresh.
+- Held (orchestrator): function region fra1 (`vercel.json` `"regions": ["fra1"]`) until the OS database location is known; persistent server cache (Data Cache) for hosts and catalogue. Quote and sale keep using fresh data.
+
+## Guests live, pay screen, Testbetaling (2026-12-10)
+
+- Guests: today's bookings from Quinbook (`src/lib/quinbook/bookings.ts`, GET /v2/order for today as the host cockpit), per room, played / playing / upcoming, group size; only behind the access check (`src/lib/guest-access.ts`: gate off 503, not marked by the proxy 401; demo open). No guest data in logs. Not tested against live Quinbook (token freeze in the sandbox).
+- Pay screen: drawn white Solo with gold rings growing around it, amount and buttons beside it, less text.
+- Testbetaling EUR 1.00 (`src/lib/test-payment.ts`, `POST /api/test-payment`, `GET /api/test-payment/{id}`): fixed amount, no tip, no Quinbook order/voucher/stock. OS audit row (sale + one line, category `test`, vat 0) written before the Solo is touched; after success the payment is refunded once (SumUp `POST /v1.0/merchants/{merchant_code}/payments/{transaction_id}/refunds`, no body = full refund, 201; checked in the SumUp API docs via Context7), and `payment_reference` = `<transaction code>|refund:ok` or `|refund:failed:<status>`. Refund failure: state `refund_failed`, a `TEST_PAYMENT_REFUND_FAILED` log line, and an alert on the tablet to refund by hand in SumUp. One per tablet per minute. Switches: `TEST_PAYMENT_ENABLED=1` AND `ORDERS_ENABLED` AND gate on and passed AND OS log (`OS_SALES_LOG_ENABLED` + `DATABASE_URL`). Not run for real: the first run is with Rik present.
+
+## Pickup (built behind PICKUP_ENABLED, 2026-12-10)
+
+Rail item "Pickup" (only when `PICKUP_ENABLED`), behind the access check like the guest list. Open line = order with a booking line (`ticketpools`; upsells are always tied to a booking), not cancelled, `vendorType` not "onsite", paid (`totalPayed >= total`), not a host-app sale (OS `quinbook_order_id` or the "host-app sale=" note), `stockitems` line with an iSku of our Clothing/Shop/Specials catalogue, order date >= `PICKUP_SINCE` (unset = nothing), minus OS `aftersales_pickups`. Source: `GET /v2/order?dateField=serviceAt&dateFrom=PICKUP_SINCE&dateTo=today+14`, paged, 2 min cache. Sort: today, overdue (newest first), upcoming. No prices.
+
+"Meegegeven": `POST /api/pickup/collect` (idempotent per collectId) re-reads the order detail, validates quantities, inserts into `aftersales_pickups` (schema of OS migration 0019, crm-portal PR 39: collect_id, quinbook_order_id, quinbook_order_item_id, sku, product_name, qty, host_id, host_name, device, collected_at, note_written; unique (quinbook_order_item_id, collect_id)); never touches stock. Without the OS table: 503 `pickup_store_missing` (the table exists in production since 2026-12-10: OS PR 39 merged, migration 0019 run; Pickup itself stays off until PICKUP_ENABLED is set). Note mirror (`PICKUP_NOTE_ENABLED`, off): re-read the note, HTML-decode, append "[Pickup <time>] 2x Sweater · M collected by <host>", PATCH `/v2/order/{id}/flags` (replaces the whole note; returned HTML-encoded; `changeLog.old` is compared with what was read and on a concurrent edit the app re-reads and writes once more; quinbook stream test 2026-12-10); failure keeps the OS record and returns note "failed". Demo data (three orders) for the screen. Not tested: live Quinbook, the online `vendorType` value, OS writes, the note PATCH.
+
+## Live loader and faster guest list (2026-12-10)
+
+- `src/components/LiveLoader.tsx`: full-screen lock (blocks rail and cart), a simple gold ring spinner on a darkened background (Rik: KISS; the earlier gold dial looked like a logo), one bilingual line; the darkening fades in after 300 ms; after 15 s it turns into "Duurt te lang | Taking too long" with Retry and Close. Inline SVG/CSS, stops under prefers-reduced-motion. Used for: hosts (first load without stored list), products (no stored catalogue), guests (voucher picker), bookings (Players, room/pick step), Pickup.
+- Guests: server cache with stale-while-revalidate (fresh 45 s; up to 5 min served at once with a refresh via `after()`; parallel requests share one Quinbook read). Prefetch when a host logs in; the picker uses the in-memory copy when younger than 60 s and refreshes behind the scenes. Guest data only in server memory and React state, never in localStorage or the service worker.
+- Measurement: `/api/guests` sends `Server-Timing` (total, source fresh/stale/load, Quinbook list time, pages, rows) and logs `guests timing {...}` (no guest data), so the Vercel logs show where the 4-5 s go after the next deploy.
+
+### Pickup rules after Rik's answers (2026-12-10)
+Online upsells and items staff added to a booking both show (order must have a booking line; desk sales without a booking never show, host-app sales never show). Unpaid orders show with "Nog betalen" and "Meegegeven" asks for a confirmation. `PICKUP_SINCE` defaults to 2027-01-10 (env overrides).
+
+## New deploys always reach the tablet; footer with version, hard refresh, login (2026-12-10)
+
+- Service worker: the page registers `/sw.js?v=<7-char commit sha>` (`VERCEL_GIT_COMMIT_SHA`, "dev" locally, via `NEXT_PUBLIC_BUILD_SHA` in next.config); the worker names its caches after that version, so every deploy installs a new worker (skipWaiting, clients.claim) and deletes the old caches. Before, the cache names used a hand-bumped `VERSION` ("v6"), which was not bumped in 308f6fc/b1be207. Navigations are network-first with `cache: "no-store"`; the cached shell is only used offline. When a new worker takes over the page reloads once, but not while a cart or payment is open (then it waits until idle). A resumed Home Screen app checks for a new worker every 2 minutes when it becomes visible.
+- Cause of the old logo: not established with certainty. Navigations were already network-first, so a stale shell needs a failed/slow network fetch, or an old worker still controlling the page (unchanged sw.js bytes mean no update). The fix above removes both paths.
+- Footer (`AppFooter`, small, bottom right) on the login and app screens: `v <sha> · <build time>`, "Refresh" (unregister workers, empty Cache Storage, drop the stored catalogue and host list, reload `/?refresh=<time>`; the reader choice stays) and "Login" (back to the host picker). Never during a payment; with a cart it asks first. It replaces the old catalogue "Refresh | Vernieuwen" link.
+
+## Host menu (2026-12-10)
+
+The host name in the rail is now one button ("<name>" with "Solo: <reader> · Menu ▾") that opens a menu: Solo (opens the existing reader picker; "Solo koppelen | Connect Solo" when none), Help (opens the existing questions chat), Refresh (hard refresh, same cart/payment guard), Uitloggen | Log out (same guard as before: confirm with a cart, refused during a payment), and the version line. Previously in that place: the host name, "Uitloggen" and the Solo button (with the tablet name); all three are in the menu (the tablet name shows under the Solo item). The floating "Vragen?" button stays on the Vouchers screen: it is guest-facing. The footer line is gone inside the shop (login screens only), and the 40 px bottom padding in `.main` is removed. Pickup has its own bag icon. Rail fits the iPad mini 4 height (768 px) with Pickup on (checked at 1024x768).
+
+## Light/dark mode (was backlog; built 2026-12-10, see "Menu: language and theme per host")
+
+Not built. Estimate 6-10 h (+~2 h for a separate gold for light). Work: a light palette for the `:root` variables (`--bg`, `--panel`, `--tile`, `--line`, `--ink`, `--mut`) with a darker gold for text on white; convert ~63 hard-coded colours in globals.css (tags, Solo art, overlays, warnings) and a few inline colours to variables; outline/shadow for the white Solo illustration; check voucher tiles and gold amounts, product photos (dark/white backgrounds), spinner, overlays and modals; a toggle in the host menu, remembered per tablet (localStorage) or following the iPad setting (`prefers-color-scheme`); contrast pass on the iPad mini 4 in both modes.
+
+## Rail: add-to-cart flight, full-width gold cart, outlined selection (Rik, 2026-12-10)
+
+Adding an item shows the white bar for ~0.65 s, then it flies into the cart block and shrinks (0.5 s, transform/opacity only, pointer-events none); on arrival the cart bumps and its counter updates. prefers-reduced-motion: no flight, the bar plus the counter. The cart block is full rail width and always gold filled with dark text; the selected menu item is dark with a gold outline and gold text (one filled gold block in the rail). Rail fits 768 px with Pickup on.
+
+## Menu: language and theme per host (Rik, 2026-12-10)
+
+Rik: "Ik wil graag in het menu de taal switch ook hebben. En wellicht toch ook de Licht/donker switch. Deze instellingen worden onthouden voor deze hosts. Ze staan op zich ook vermeld in OS/Mijn Sherlocked."
+
+- Menu behind the host name: rows "Taal | Language" (NL / EN) and "Weergave / Theme" (Donker / Licht).
+- Remembered per host id in `src/lib/host-prefs.ts` (localStorage key `aftersales.hostPrefs.v1`, per tablet). Applied on login; logout returns to NL + dark (login screens always use the house default). The NL/EN switch on the voucher and terms screens stays a per-guest switch and is not saved.
+- Light theme (Rik: "pak inspiratie bij OS"): colours from Sherlocked OS light mode (paper #f6f1e8, panels #fffdf9, brass hairlines, dark gold #8f6a0c with paper text on gold, active nav = panel + gold). `:root[data-theme=light]` overrides the colour variables; hard-coded colours in globals.css became variables (`--ongold`, `--rail`, `--field`, `--chip`, `--warnbg`, `--warnink`, `--badink`, `--goldfaint`, `--glow`). Gold is darker in light mode so gold amounts stay readable on white. Status-bar colour follows the theme. Print sheet, scanner, Solo art and DEMO tag unchanged.
+- Not across tablets yet: a host's choice lives on the tablet where it was made. "My Sherlocked" in OS is plan only; when OS gets a host table, the same two values move there and `host-prefs.ts` is the only seam to swap.
+- Full EN host UI (Rik: "JA. Maar bij 'Vouchers' kan de host alsnog kiezen voor Nederlands (instructies > Duidelijk)"): two languages in HostApp. `uiLang` = host choice from the menu; every host-facing string goes through `L(nl, en)` (`src/lib/ui-lang.ts`, ~200 strings), amounts and dates follow it. `lang` = guest language for the voucher flow (Vouchers, terms, "Duidelijk", FAQ chat, room prices); it starts in the host's language and the in-screen NL/EN switch changes only the guest flow. Before login (Login, Enrol, Solo picker, footer) stays bilingual: no host language yet. Rail category names stay English (from config).
+
+## Fix: code field on the blocked screen while no codes exist (2026-12-11)
+
+Rik saw "Connect this iPad | Koppel deze iPad" with a code field on production (23:47 UTC) while DEVICE_CODES is removed. Cause: when the catalogue request was refused first (catErrorKind "device"), or on the 503 `device_gate_misconfigured`, the screen got no refusal details and `adminRoute !== false` showed the code field.
+
+- `src/lib/gate-refusal.ts`: one reading of any gate refusal (`gateInfoFrom`) for every route, and one screen model (`enrolView`). The code field only appears when the server says `adminRoute: true`.
+- Proxy: with no codes and the whitelist empty or unreadable (a cold start without a cached list), 503 now carries `reason: "list_unavailable"`, the visitor's `ip` and `adminRoute: false`. The screen shows "Geen toegang vanaf hier", the address, "the list cannot be read right now, try again in a minute" and a Try again button. The cached catalogue is kept on that 503; only a 401 wipes the device data.
+- The log line for missing codes no longer says "every API route answers 503"; it now says the code route is off and access is by whitelist only.
+- Tests: tests/gate-refusal.test.ts; tests/ip-allowlist.test.ts (503 on config/catalogue/guests carries ip and no code route; catalogue refusal equals config refusal). Browser check: both screens, 0 code fields.
+
+## Pickup as shop cards with the open order amount (Rik, 2026-12-11), step 1 of 2
+
+Rik: "Het is niet nodig om het wiel opnieuw uit te vinden. Volgens mij kunnen we de Cards op een zelfde manier laten zien. Maar dan in plaats van een prijs staat er 'Betaald' (of Paid) of een bedrag. Dat bedrag kun je dan afrekenen, net als een extra speler."
+
+- One block per order (date + guest), with a shop card per line: photo, name on two lines, size and quantity, small code.
+- The price slot shows "Betaald | Paid" (host language), or the amount still open on the WHOLE Quinbook order (`total - totalPayed`, `openCentsOf` in lib/pickup.ts, in cents, no float drift). With more than one line on the order it adds "· hele bestelling | whole order", because Quinbook cannot split the amount per item. Unknown totals show "Nog betalen". This lifts the earlier "no prices in Pickup" rule only for that open amount.
+- The detail screen shows the same amount next to the date.
+- Demo: 900001/900002 paid; 900003 has 25.00 open (desk booking, hat added later); 900004 has two items with 37.50 open on the order.
+- Step 2 (pay the open amount on the Solo, record it in Quinbook, hand over) is being built; the sale-log format is waiting on the OS orchestrator.
+
+## Pickup step 2: the open amount through the normal cart (Rik, 2026-12-11)
+
+Rik, after the demo: "het ziet eruit alsof er een hele andere manier van afrekenen is bedacht. Dat is niet handig." The rule is NO separate pay flow for Pickup ("net als een extra speler").
+
+- Tapping a Pickup card with an open amount adds ONE line to the normal cart, the same way an extra player is added: "Pickup · <guest>", the open amount of the whole order, no quantity stepper. The card then shows "In winkelwagen". The line is paid with the rest of the cart through the normal Payment block and pay screen. There is no own pay button, pay screen or confirm in Pickup.
+- A paid card behaves as before: tap, then "Meegegeven". The one way out Rik approved stays small and secondary: a "Toch meegeven" text link next to the guest name, which opens the hand-over with the existing "Nog niet betaald. Toch meegeven?" question.
+- Done screen after a cart with a Pickup line: "Nu meegeven" goes to Pickup, where the card shows "Betaald".
+- One cart can hold shop items, vouchers, players and Pickup lines together. Booking after the single SumUp payment:
+  - first the new order for the non-Pickup lines (paid with their share, as before)
+  - then, per Pickup line, `POST /v2/order/{iOrder}/payments {amount: line amount, paymentHandler:"sumup", reference:<same SumUp code>}`, idempotency key `pickup-payment-<saleId>`. On 409 V2_ORDER_CHANGED it goes once to `details.successorOrder` (the money is already taken).
+- Partial failure (SumUp OK, the Pickup payment post fails): the sale becomes `needs_repair` with a NEEDS_REPAIR log line, as every paid sale whose booking fails (the Players line is handled the same way). The error says what was already done, e.g. "pickup payment on order 900003 failed (new order 555 was booked)", so a person can finish it in Quinbook.
+- Server checks (pre-payment `/api/checkout/quote` and `/api/sales`): the order is read fresh from Quinbook. Refused cases: `price_changed`, `pickup_paid`, `pickup_not_found` (cancelled or replaced, status 8/102), `pickup_below_card_minimum`, `pickup_pay_off`. `sanitizeLines` accepts `{type:"pickup", iOrder, priceCents}`; the demo exposed that it turned the line into item:NaN, now fixed and tested.
+- Switch: PICKUP_PAY_ENABLED, default off. Production stays off until the OS orchestrator confirms the OS release with pickup rows is live (migration 0020 makes vat_rate_bps nullable; until then a pickup row would fail the insert). /api/config `pickupPay` = (ordersEnabled or demo) and PICKUP_PAY_ENABLED. With it off, an unpaid card only shows the amount.
+- OS log (agreed with the OS orchestrator, Rik OK 2026-12-11): the sale row as usual, plus a line with product_id `pickup-payment:<orderId>`, product_name "Pickup payment", category_id `pickup`, qty 1, vat_rate_bps NULL. No commission (no rule), shown in OS as a separate "Pickup payments (EUR)" column, not in "Sales incl. VAT". No guest name goes to SumUp or OS. The Pickup list keeps an order visible when the sale's only link to it is its own pickup payment (`APP_SALE_ORDERS_SQL`).
+- Demo: the simulated payment marks the demo order paid (`POST /api/pickup/demo-paid`, demo only, refused live), so the card turns to "Betaald".
+- Known limit: a refund or adopt gives new order-item ids, so earlier hand-overs do not carry over to the successor. Rare; left for later.
+- Not tested against live Quinbook: the payment post on a real pickup order, the mixed cart split, and the 409 successor path. First real test: one EUR 1 payment on a TEST order with Rik present. Not now.
+- Tests: tests/pickup-pay.test.ts, tests/pickup-book.test.ts (Pickup only, mixed split, partial-failure message), tests/pickup.test.ts (demo paid). Browser (demo, switch on): card into the cart ("In winkelwagen"), mixed cart Pickup € 25,00 + Dream Journal € 12,50 = € 37,50, simulated pay, "Nu meegeven", card shows "Betaald".
+
+## Production branch (2026-12-11)
+
+Production follows `release/test-payment` (head d9e02fa = ffdff64 + c440ab7 + a12f180 + d9e02fa, deployed by the orchestrator, dpl_2KATRfUUzk9oE6drY5oVdvwnmK4s), not stream/app. Rik OK'd the push in this session ("Ja, push release"). Production fixes are built on that branch base and merged into stream/app, so they cherry-pick cleanly. Live on production:
+- the test payment of €1 in the host menu
+- the €1-cap refusal before logging
+- the not-bookable guard
+- customer routes R1/R2, both OFF (QUINBOOK_CUSTOMER_FROM_BOOKING, WALKIN_SALES_ENABLED and QUINBOOK_WALKIN_CUSTOMER_ID not set)
+Pickup (cards, cart route, PICKUP_PAY_ENABLED) is on stream/app only.
+
+## Log out after every sale and after 9 idle minutes (Rik, 2026-12-11)
+
+Rik: "Ja uitloggen na elke verkoop, en 9 minuten". Commission is tied to the logged-in host.
+- Before this there was no idle handling. After a sale the Done screen had a "Klaar, uitloggen" button, but the rail stayed usable, so a host could carry on selling as the same host.
+- Now:
+  - On the Done screen (paid, EUR 0, Pickup paid) the rail is locked; the only way on is "Klaar, uitloggen".
+  - A Players change without payment and a Pickup hand-over log out at once.
+  - The last confirmation stays visible as a toast on the login screen.
+- Idle (`src/lib/idle.ts`, wired in HostApp):
+  - Every touch (pointerdown, touchstart, keydown) stores a wall-clock timestamp. A 1 s interval, plus `visibilitychange`, `pageshow` and `focus`, compares it with now.
+  - 30 s before the limit: one dialog "Uitloggen over N s" with "Ik ben er nog | I'm still here". At the limit: reset() logs out and empties the cart, back to "Wie verkoopt".
+  - Never while a payment is on the Solo (step "pay") or a test payment runs; the time restarts after it.
+  - Back from the background / iPad sleep: iOS freezes timers, so the first check after waking sees the real elapsed time and logs out at once, with no warning first, when the limit has passed.
+- Setting: IDLE_LOGOUT_MINUTES (whole minutes 1..120, default 9) via /api/config `idleMinutes`. An OS After Sales setting is a possible later move.
+- Tested: tests/idle.test.ts. Browser with Playwright's fake clock:
+  - warning at 8:31 with countdown; "Ik ben er nog" dismisses it
+  - logged out at 9:00
+  - a 20-minute jump without timers plus visibilitychange: logged out at once, no warning
+  - Done screen: rail locked
+  - Pickup hand-over: logged out, toast visible
+- Not tested on a real iPad: touch detection in the home-screen PWA, and the return after the iPad slept.
+
+## Deploy rule (Rik, 2026-12-11, via the orchestrator)
+
+One deploy owner: the orchestrator. The app stream never deploys and never changes Vercel settings or env variables. Production is built from `release/test-payment` only, and only the orchestrator pushes to it. The app stream sends single commits that cherry-pick cleanly onto its head, plus what was tested. A deploy, push-to-release or settings OK that Rik gives in this session is passed to the orchestrator verbatim, not acted on.
+Sherlocked OS (SherlockedTeam/sherlocked-crm-portal) has one deploy owner too: the OS orchestrator (session_01TywKbXKTeVfFFM6sQtRb4F). Nobody else merges to its main or runs its migration or deploy workflows. A schema change the app needs in the shared database goes through an OS migration via that session, handed over by the orchestrator. Normal reads and writes from the app are unaffected.

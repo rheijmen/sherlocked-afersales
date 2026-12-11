@@ -181,3 +181,36 @@ describe("giveaway quote", () => {
     expect(q.problems.some((p) => p.reason === "insufficient_stock")).toBe(true);
   });
 });
+
+describe("VAT per tax group at sale start (2026-12-10)", () => {
+  it("demo vouchers 9%, clothing 21%", () => {
+    expect(v150.taxRate).toBe(9);
+    expect(sweaterM.taxRate).toBe(21);
+  });
+  it("refuses an item with an unknown tax group before payment", () => {
+    const odd = structuredClone(cat);
+    const v = odd.products.find((p) => p.name === "Premium Sweater")!.variants.find((x) => x.size === "M")!;
+    v.taxRate = null;
+    const err = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => void logged.push(m);
+    const q = quoteCart(odd, [{ itemId: v.itemId, qty: 1, priceCents: v.priceCents }], host);
+    console.error = err;
+    expect(q.ok).toBe(false);
+    expect(q.problems.map((p) => p.reason)).toContain("tax_unknown");
+    expect(logged.join(" ")).toMatch(/unknown Quinbook tax group for item \d+/);
+  });
+});
+
+describe("Tote bag reports under the tab it was sold from (Rik, 2026-12-10)", () => {
+  const tote = cat.products.find((p) => p.name.toLowerCase().startsWith("tote bag") && p.category === "clothing")!.variants[0];
+  it.each([
+    ["clothing", "clothing"],
+    ["shop", "shop"],
+    [undefined, "clothing"], // no tab sent (old tablet): first match
+  ])("tab %s -> %s", (tab, expected) => {
+    const q = quoteCart(cat, [{ itemId: tote.itemId, qty: 1, priceCents: tote.priceCents, ...(tab ? { category: tab } : {}) }], host);
+    expect(q.ok).toBe(true);
+    expect(q.lines[0].category).toBe(expected);
+  });
+});
