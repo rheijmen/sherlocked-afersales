@@ -1,0 +1,21 @@
+# Deploys
+
+One deploy owner (Rik, 2026-12-11): the orchestrator session. Nobody else deploys the host app or changes its Vercel settings.
+
+## Rules
+- Only the orchestrator deploys `sherlocked-aftersales` on Vercel (production and previews) and changes its environment variables. Streams never deploy and never touch Vercel settings; they send a commit sha and what they tested.
+- Every production deploy needs Rik's OK in the orchestrator session. An OK given in another session is passed on as a request; the orchestrator confirms it with Rik before acting.
+- Production is built from the branch `release/test-payment` only. Fixes for production are single commits that cherry-pick cleanly onto its head. `stream/app` carries work that is not on production yet (Pickup). Only the orchestrator pushes to the release branch.
+- One deploy at a time: a new one starts only when the previous one is READY and checked. Requests that arrive meanwhile wait in order.
+- Before each deploy: fetch the release head, check the diff holds only what Rik approved, run typecheck and tests. After: confirm READY and the hostname alias, then tell Rik and the streams the new head.
+- Sherlocked OS (other repo) has its own deploy owner: the OS orchestrator. An OS migration or deploy the shop depends on is announced to the orchestrator first; the shop is deployed after it, never at the same time.
+- Each deploy gets a line in the log below.
+
+## Log (production, newest first)
+| Date (UTC) | Commit | What | Deployment |
+|---|---|---|---|
+| 2026-12-11 14:03 | df7bfa1 | Refresh link on the blocked screen | dpl_6piBgFF7QgpqQKhLTFYZfZ8rVEsV |
+| 2026-12-11 13:19 | 9a150db | Logout after every sale, idle reset after 9 minutes | dpl_8vqsLp65C6gnk8jFU3hWRV2JxhQE |
+| 2026-12-11 00:15 | d9e02fa | Same code, route 1 switched on (QUINBOOK_CUSTOMER_FROM_BOOKING) | dpl_F3pfxXtHttwLWSD9BJfVo8BuxjxC |
+| 2026-12-11 00:02 | d9e02fa | Test payment in the menu, refusal before the Solo, routes 1 and 2 built (off) | dpl_2KATRfUUzk9oE6drY5oVdvwnmK4s |
+| 2026-12-10 23:46 | ffdff64 | Same code, ordering and test payment switched on | dpl_EHY8kLwkmi7ZthJLU3yKN2xzL3Lj |

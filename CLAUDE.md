@@ -19,6 +19,7 @@ Option C is chosen (see docs/DECISIONS.md): a touch-first host PWA (Next.js on V
 - Anything irreversible, anything that costs money, anything that touches real guests or hosts: stop and ask Rik first.
 - Report in a table: question, what was tried, result, evidence (request/response, error code), conclusion. Evidence beats opinions.
 - Keep docs/DECISIONS.md current: only decisions Rik took, with date.
+- Deploys have one owner (Rik, 2026-12-11): the orchestrator. Streams never deploy and never change Vercel settings; production is built from `release/test-payment` only, one deploy at a time, each with Rik's OK in the orchestrator session. Rules and log: docs/DEPLOYS.md.
 
 ## Facts you need
 - Vouchers: value voucher, credit deducted from the booking, a remaining balance stays on the voucher until it expires (Rik, 2026-12-10: fine; never paid out in cash), no day restrictions, never stackable, valid only for the Beurs rooms and Sherlock's Brain Fog (not games or merch).
