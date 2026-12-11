@@ -80,8 +80,13 @@ export type BookOrderInput = {
 
 export type BookedOrder = { orderId: number; orderNumber: string | null };
 
+/** Why a sale cannot be booked in Quinbook yet; checked before the Solo so nobody pays for a failing booking. */
+export type NotBookableReason = "customer_lookup_missing" | "players_not_bookable";
+
 export interface OrderBooker {
   book(input: BookOrderInput): Promise<BookedOrder>;
+  /** Known booking gaps for these lines and host (null = bookable). Optional: fakes in tests can leave it out. */
+  refusal?(input: { hostIsTest: boolean; lines: QuotedLine[] }): NotBookableReason | null;
   issuedVouchers(orderId: number): Promise<IssuedVoucher[]>;
 }
 
@@ -101,5 +106,7 @@ export interface GuestDirectory {
 export type StartSaleResult =
   | { ok: true; sale: Sale }
   | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "unknown_guest" | "quote_failed" | "reader_required" | "unknown_reader" | "duplicate_request"; problems?: QuoteProblem[] }
+  /** Booking would fail after payment (known gap): refused before anything is logged, charged or written. */
+  | { ok: false; error: "not_bookable"; reason: NotBookableReason }
   /** Total above the SumUp safety cap (SUMUP_MAX_AMOUNT_CENTS): refused before anything is logged or written. */
   | { ok: false; error: "above_cap"; capCents: number };

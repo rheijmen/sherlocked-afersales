@@ -43,7 +43,17 @@ async function resolveCustomer(_email: string, hostId: string): Promise<number> 
   throw new CustomerResolutionNotImplemented();
 }
 
+// Lines that create a NEW Quinbook order (cart + checkout), which needs a Quinbook customer.
+const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
+
 export const quinbookOrderBooker: OrderBooker = {
+  // Mirrors the throws in book() below, so the sale is refused before the card is charged.
+  refusal({ hostIsTest, lines }) {
+    if (lines.some((l) => l.kind === "players")) return "players_not_bookable";
+    if (!hostIsTest && lines.some((l) => NEW_ORDER_KINDS.has(l.kind))) return "customer_lookup_missing";
+    return null;
+  },
+
   async book(input: BookOrderInput): Promise<BookedOrder> {
     // Players lines change an existing booking (player count + payment), not a new order.
     // How to do that by API is open (quinbook stream). Refuse rather than guess.
