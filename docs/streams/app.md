@@ -604,3 +604,7 @@ Rik: "Ja uitloggen na elke verkoop, en 9 minuten". Commission is tied to the log
   - Done screen: rail locked
   - Pickup hand-over: logged out, toast visible
 - Not tested on a real iPad: touch detection in the home-screen PWA, and the return after the iPad slept.
+
+## Deploy rule (Rik, 2026-12-11, via the orchestrator)
+
+One deploy owner: the orchestrator. The app stream never deploys and never changes Vercel settings or env variables. Production is built from `release/test-payment` only, and only the orchestrator pushes to it. The app stream sends single commits that cherry-pick cleanly onto its head, plus what was tested. A deploy, push-to-release or settings OK that Rik gives in this session is passed to the orchestrator verbatim, not acted on.
