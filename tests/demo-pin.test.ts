@@ -39,7 +39,7 @@ describe("demo pin", () => {
     expect(health.error).toBe("DATABASE_URL is not set");
 
     const pickup = await (await (await import("@/app/api/pickup/route")).GET(new Request("https://x/api/pickup"))).json();
-    expect(pickup.orders).toHaveLength(3);
+    expect(pickup.orders).toHaveLength(4);
 
     const guests = await (await (await import("@/app/api/guests/route")).GET(new Request("https://x/api/guests"))).json();
     expect(guests.guests.every((g: { ref: string }) => g.ref.startsWith("demo-"))).toBe(true);

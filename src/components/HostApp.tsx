@@ -19,11 +19,14 @@ import dynamic from "next/dynamic";
 import { isSize } from "@/lib/catalogue/build";
 import { bookingsFor, eur, eurShort, maskEmail, shortDeviceName, titleLines } from "@/lib/format";
 import { TEXT, type Lang } from "@/lib/i18n";
+import { pick, UiLangContext, useL, useUiLang, type Pick2 } from "@/lib/ui-lang";
+import { enrolView, gateInfoFrom, mergeGateInfo, type GateInfo } from "@/lib/gate-refusal";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
 import { LiveLoader } from "./LiveLoader";
 import { AppFooter, AppMenu } from "./AppFooter";
+import { applyTheme, loadHostPrefs, saveHostPrefs, type Theme } from "@/lib/host-prefs";
 import { setAppBusy } from "./ServiceWorker";
 import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, PickupIcon, ScanIcon } from "./icons";
 
@@ -69,10 +72,10 @@ const toInput = (l: CartLine) =>
       ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
       : { type: "item", itemId: l.itemId, qty: l.qty, priceCents: l.priceCents, ...(l.category ? { category: l.category } : {}), ...(l.kind === "giveaway" ? { giveaway: true } : {}) };
 const hm = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
-const validUntilLabel = () => {
+const validUntilLabel = (lang: Lang = "nl") => {
   const d = new Date();
   d.setMonth(d.getMonth() + VOUCHER_VALIDITY_MONTHS);
-  return d.toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" });
+  return d.toLocaleDateString(lang === "en" ? "en-GB" : "nl-NL", { day: "numeric", month: "long", year: "numeric" });
 };
 const demoCode = () => "DEMO-" + Array.from({ length: 6 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[(Math.random() * 32) | 0]).join("");
 
@@ -84,9 +87,9 @@ type Config = {
   dataMode: "demo" | "live";
   misconfigured?: boolean;
   /** Device gate: this iPad is not enrolled (401) or the gate is misconfigured (503). */
-  gate?: "enrol" | "misconfigured";
+  gate?: "enrol";
   /** Why the gate refused (401): this address is not on the IP whitelist, or no whitelist and no code yet. */
-  gateInfo?: { reason?: "ip_not_allowed" | "no_code"; ip?: string | null; adminRoute?: boolean };
+  gateInfo?: GateInfo | null;
   ordersEnabled: boolean;
   testPayment?: boolean;
   pickup?: boolean;
@@ -134,7 +137,7 @@ function useLocation(defaultLocation: LocationId | undefined): LocationId {
 
 export default function HostApp() {
   const [config, setConfig] = useState<Config | null>(null);
-  const { catalogue, fetchedAt, error: catError, errorKind: catErrorKind, loading, refresh } = useCatalogue(config?.dataMode ?? null);
+  const { catalogue, fetchedAt, error: catError, errorKind: catErrorKind, gateInfo: catGateInfo, loading, refresh } = useCatalogue(config?.dataMode ?? null);
   const location = useLocation(config?.defaultLocation);
 
   const [host, setHost] = useState<Host | null>(null);
@@ -145,7 +148,11 @@ export default function HostApp() {
   const [terms, setTerms] = useState<Terms | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [step, setStep] = useState<Step>(null);
-  const [lang, setLang] = useState<Lang>("nl");
+  const [lang, setLang] = useState<Lang>("nl"); // guest language in the voucher flow (own switch)
+  const [uiLang, setUiLang] = useState<Lang>("nl"); // host UI language (menu, remembered per host)
+  const L = pick(uiLang);
+  const [theme, setTheme] = useState<Theme>("dark");
+  useEffect(() => applyTheme(theme), [theme]);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatLog, setChatLog] = useState<number[]>([]);
   const [showPrices, setShowPrices] = useState(false);
@@ -236,8 +243,9 @@ export default function HostApp() {
     const list = await fetchGuests();
     setGuestLoading(false);
     setGuests(list ?? []);
-    if (list && !list.length && guestMem.current === null) flash("Gastenlijst uit of leeg. Kies ander e-mailadres.");
-  }, [fetchGuests]);
+    if (list && !list.length && guestMem.current === null) flash(L("Gastenlijst uit of leeg. Kies ander e-mailadres.", "Guest list off or empty. Choose another email address."));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchGuests, uiLang]);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
   const [custom, setCustom] = useState("");
 
@@ -259,13 +267,12 @@ export default function HostApp() {
     if (stored && Array.isArray(stored.hosts) && stored.hosts.length) setConfig(stored);
     fetch("/api/config", { cache: "no-store" })
       .then(async (r) => {
-        if (r.status === 401) {
-          clearDeviceData(); // revoked or never enrolled: no host list or catalogue left on the device
-          const gateInfo = (await r.clone().json().catch(() => ({}))) as Config["gateInfo"];
+        // Any gate refusal (401, or 503 while the whitelist is empty/unreadable): the blocked screen.
+        const gateInfo = r.status === 401 || r.status === 503 ? gateInfoFrom(r.status, await r.clone().json().catch(() => ({}))) : null;
+        if (gateInfo) {
+          if (r.status === 401) clearDeviceData(); // revoked or never enrolled: no host list or catalogue left on the device
           return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "enrol", gateInfo } as Config;
         }
-        if (r.status === 503 && (await r.clone().json().catch(() => ({}))).error === "device_gate_misconfigured")
-          return { hosts: [], defaultLocation: "beurs", dataMode: "live", ordersEnabled: false, gate: "misconfigured" } as Config;
         return r.json();
       })
       .then((c: Config) => {
@@ -303,8 +310,8 @@ export default function HostApp() {
       body: JSON.stringify({ hostId: host?.id, location, readerId: reader?.id }),
     }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
-    if (!res?.ok) return flash(data?.error === "rate_limited" ? "Even wachten: één testbetaling per minuut" : "Testbetaling lukt niet");
-    flash("Testbetaling € 1 staat op de Solo");
+    if (!res?.ok) return flash(data?.error === "rate_limited" ? L("Even wachten: één testbetaling per minuut", "Please wait: one test payment per minute") : L("Testbetaling lukt niet", "Test payment failed"));
+    flash(L("Testbetaling € 1 staat op de Solo", "Test payment €1 is on the Solo"));
     const id = data.payment.id as string;
     for (let i = 0; i < 90; i++) {
       await new Promise((r) => setTimeout(r, 2000));
@@ -312,11 +319,11 @@ export default function HostApp() {
         .then((r) => r.json())
         .catch(() => null);
       const st = p?.payment?.status;
-      if (st === "refunded") return flash("Testbetaling gelukt en teruggestort");
-      if (st === "refund_failed") return alert("Testbetaling gelukt, maar terugstorten mislukt. Stort € 1 handmatig terug in SumUp.");
-      if (st === "failed") return flash("Testbetaling geweigerd of geannuleerd");
+      if (st === "refunded") return flash(L("Testbetaling gelukt en teruggestort", "Test payment succeeded and refunded"));
+      if (st === "refund_failed") return alert(L("Testbetaling gelukt, maar terugstorten mislukt. Stort € 1 handmatig terug in SumUp.", "Test payment succeeded, but the refund failed. Refund €1 manually in SumUp."));
+      if (st === "failed") return flash(L("Testbetaling geweigerd of geannuleerd", "Test payment declined or cancelled"));
     }
-    flash("Testbetaling: geen uitslag. Kijk in SumUp.");
+    flash(L("Testbetaling: geen uitslag. Kijk in SumUp.", "Test payment: no result. Check SumUp."));
   }
 
   function reset() {
@@ -329,6 +336,8 @@ export default function HostApp() {
     setAgreed(false);
     setStep(null);
     setLang("nl");
+    setUiLang("nl");
+    setTheme("dark"); // login screens are always the house default
     setChatOpen(false);
     setChatLog([]);
     setShowPrices(false);
@@ -387,16 +396,16 @@ export default function HostApp() {
     });
     setQuoteProblems(null);
     if (reducedMotion()) {
-      flash(`${line.label} toegevoegd`);
+      flash(L(`${line.label} toegevoegd`, `${line.label} added`));
       setBump((n) => n + 1);
-    } else setFly({ id: Date.now(), text: `${line.label} toegevoegd` });
+    } else setFly({ id: Date.now(), text: L(`${line.label} toegevoegd`, `${line.label} added`) });
   }
 
   function chooseVoucher(p: Product) {
     const v = p.variants[0];
     const credit = v.creditCents ?? 0;
     const label = p.category === "test" ? `${p.name} ${eurShort(credit)}` : `Voucher ${eurShort(credit)}`;
-    const line = { itemId: v.itemId, priceCents: v.priceCents, creditCents: credit, kind: "voucher" as const, label, detail: `Tegoed ${eurShort(credit)}, voorwaarden akkoord` };
+    const line = { itemId: v.itemId, priceCents: v.priceCents, creditCents: credit, kind: "voucher" as const, label, detail: L(`Tegoed ${eurShort(credit)}, voorwaarden akkoord`, `Credit ${eurShort(credit)}, terms agreed`) };
     // Terms once per cart: after the guest agreed, further vouchers go straight in.
     if (agreed && hasVoucher) return add(line);
     setTerms({ itemId: v.itemId, creditCents: credit, priceCents: v.priceCents, label, step: 0 });
@@ -422,7 +431,7 @@ export default function HostApp() {
       priceCents: giveaway ? 0 : v.priceCents,
       creditCents: null,
       kind: giveaway ? "giveaway" : "merch",
-      label: giveaway ? `${name} · weggeven` : name,
+      label: giveaway ? L(`${name} · weggeven`, `${name} · giveaway`) : name,
       detail: giveaway ? "" : (p.subtitle ?? ""),
     });
     setProd(null);
@@ -462,8 +471,8 @@ export default function HostApp() {
     (text: string) => {
       setScanning(false);
       const sku = parseScanCode(text);
-      if (sku === null) return setScanError("Dit is geen Sherlocked-kaartje. Typ de code of tik het artikel aan.");
-      if (!sellByCode(sku)) setScanError(`Onbekende code (${sku}). Controleer de kaart, of vernieuw de catalogus.`);
+      if (sku === null) return setScanError(L("Dit is geen Sherlocked-kaartje. Typ de code of tik het artikel aan.", "This is not a Sherlocked card. Type the code or tap the item."));
+      if (!sellByCode(sku)) setScanError(L(`Onbekende code (${sku}). Controleer de kaart, of vernieuw de catalogus.`, `Unknown code (${sku}). Check the card, or refresh the catalogue.`));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [catalogue, cats, cart, agreed],
@@ -498,7 +507,7 @@ export default function HostApp() {
         void loadGuests();
       } else startPayment();
     } catch {
-      flash("Geen verbinding. Probeer het opnieuw.");
+      flash(L("Geen verbinding. Probeer het opnieuw.", "No connection. Please try again."));
     } finally {
       setChecking(false);
     }
@@ -548,17 +557,17 @@ export default function HostApp() {
         setView("cart");
         if (data?.error === "reader_required" || data?.error === "unknown_reader") {
           setReaderModal("required");
-          return flash("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.");
+          return flash(L("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.", "Card reader not connected or not reachable. Choose the card reader again."));
         }
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
-        if (data?.error === "durable_log_required") return flash("Afrekenen staat uit. Meld het de manager.");
-        flash("Afrekenen lukt niet. Probeer opnieuw.");
+        if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."));
+        flash(L("Afrekenen lukt niet. Probeer opnieuw.", "Checkout failed. Please try again."));
         return;
       }
       saleRef.current = { id: data.sale.id, clientSaleId };
       pollSale(data.sale.id);
     } catch {
-      flash("Geen verbinding met de server.");
+      flash(L("Geen verbinding met de server.", "No connection to the server."));
       setStep(null);
       setView("cart");
     }
@@ -634,16 +643,8 @@ export default function HostApp() {
       </div>
     );
   // Not enrolled (first start, or the iPad's code was changed or removed): the code screen.
-  if (config?.gate === "enrol" || catErrorKind === "device") return <EnrolScreen info={config?.gateInfo} />;
-  if (config?.gate === "misconfigured")
-    return (
-      <div className="center">
-        <div>
-          <h1 className="bad">Not set up | Niet ingesteld</h1>
-          <p>Device codes are missing on the server. | De koppelcodes ontbreken op de server.</p>
-        </div>
-      </div>
-    );
+  // Whichever request the gate refused, the same screen, with the address from whichever refusal has it.
+  if (config?.gate === "enrol" || catErrorKind === "device") return <EnrolScreen info={mergeGateInfo(config?.gate === "enrol" ? config.gateInfo : null, catGateInfo)} />;
   // Live: no host list from L1nda. Show why; never fall back to demo names.
   if (config?.hostsError && !host)
     return (
@@ -702,7 +703,7 @@ export default function HostApp() {
         }
         setReader(r);
         setReaderModal(null);
-        if (host) flash(`Card reader | Pinapparaat: ${r.name}`);
+        if (host) flash(L(`Pinapparaat: ${r.name}`, `Card reader: ${r.name}`));
       }}
     />
   );
@@ -715,6 +716,10 @@ export default function HostApp() {
           setLetter={setLetter}
           onHost={(h) => {
             setHost(h);
+            const prefs = loadHostPrefs(h.id); // language and light/dark, remembered per host
+            setLang(prefs.lang);
+            setUiLang(prefs.lang);
+            setTheme(prefs.theme);
             void refresh(); // fresh prices, stock and items for every shift
             void fetchGuests(); // warm the server cache and keep today's guests in memory
           }}
@@ -729,7 +734,7 @@ export default function HostApp() {
   }
 
   let body: React.ReactNode;
-  if (!catalogue) body = <div className="center"><div><h1>Catalogus laden…</h1>{catError && <p className="note">Kon de catalogus niet laden ({catError}).</p>}<button className="ghost" onClick={refresh}>Opnieuw</button></div></div>;
+  if (!catalogue) body = <div className="center"><div><h1>{L("Catalogus laden…", "Loading catalogue…")}</h1>{catError && <p className="note">{L(`Kon de catalogus niet laden (${catError}).`, `Could not load the catalogue (${catError}).`)}</p>}<button className="ghost" onClick={refresh}>{L("Opnieuw", "Retry")}</button></div></div>;
   else if (step === "guest")
     body = (
       <GuestStep
@@ -764,7 +769,7 @@ export default function HostApp() {
         onCancel={cancelPayment}
         // EUR 1.00 test on this tablet's Solo, refunded automatically (server: /api/test-payment). In
         // simulation the button only confirms that nothing goes to the Solo.
-        onTestPayment={config?.testPayment ? startTestPayment : config?.ordersEnabled ? undefined : () => flash("Simulatie: er gaat geen € 1 naar de Solo")}
+        onTestPayment={config?.testPayment ? startTestPayment : config?.ordersEnabled ? undefined : () => flash(L("Simulatie: er gaat geen € 1 naar de Solo", "Simulation: no €1 is sent to the Solo"))}
       />
     );
   else if (step === "fail") body = <FailStep onRetry={startPayment} onBack={cancelPayment} />;
@@ -794,11 +799,11 @@ export default function HostApp() {
           setTerms(null);
           setAgreed(true);
           setChatOpen(false);
-          add({ itemId: terms.itemId, priceCents: terms.priceCents, creditCents: terms.creditCents, kind: "voucher", label: terms.label, detail: `Tegoed ${eurShort(terms.creditCents)}, voorwaarden akkoord` });
+          add({ itemId: terms.itemId, priceCents: terms.priceCents, creditCents: terms.creditCents, kind: "voucher", label: terms.label, detail: L(`Tegoed ${eurShort(terms.creditCents)}, voorwaarden akkoord`, `Credit ${eurShort(terms.creditCents)}, terms agreed`) });
         }}
       />
     );
-  else if (view === "pickup") body = <PickupView hostId={host?.id ?? ""} flash={flash} />;
+  else if (view === "pickup") body = <PickupView hostId={host?.id ?? ""} flash={flash} catalogue={catalogue} />;
   else if (view === "cart")
     body = (
       <CartView
@@ -847,9 +852,9 @@ export default function HostApp() {
   const showChat = !step && (terms || view === "vouchers");
 
   return (
-    <>
-      <LiveLoader active={guestLoading} label="Gasten ophalen | Fetching guests" onRetry={() => void loadGuests()} onClose={() => setGuestLoading(false)} />
-      <LiveLoader active={!catalogue && loading} label="Producten ophalen | Fetching products" onRetry={() => void refresh()} />
+    <UiLangContext.Provider value={uiLang}>
+      <LiveLoader active={guestLoading} label={L("Gasten ophalen", "Fetching guests")} onRetry={() => void loadGuests()} onClose={() => setGuestLoading(false)} />
+      <LiveLoader active={!catalogue && loading} label={L("Producten ophalen", "Fetching products")} onRetry={() => void refresh()} />
       <div className="app">
         <nav className="rail">
           {(catalogue?.source === "demo" || config?.dataMode === "demo") && <div className="demotag">DEMO</div>}
@@ -857,7 +862,7 @@ export default function HostApp() {
           <div className="who">
             <button className="whobtn" onClick={() => setMenuOpen(true)} aria-haspopup="dialog">
               <b>{host.name}</b>
-              <span className={`whosub ${reader ? "" : "none"}`}>{reader ? `Solo: ${reader.name}` : "Geen Solo | No Solo"} · Menu ▾</span>
+              <span className={`whosub ${reader ? "" : "none"}`}>{reader ? `Solo: ${reader.name}` : L("Geen Solo", "No Solo")} · Menu ▾</span>
             </button>
           </div>
           {cats.map((c) => (
@@ -907,9 +912,9 @@ export default function HostApp() {
             </span>
             <span className="cartbtn" ref={cartRef} key={bump} data-bump={bump > 0 ? "1" : undefined}>
               <small>
-                <CartIcon /> Winkelwagen
+                <CartIcon /> {L("Winkelwagen", "Cart")}
               </small>
-              <b>{shown.count ? `${shown.count} × · ${eur(shown.total)}` : "Leeg"}</b>
+              <b>{shown.count ? `${shown.count} × · ${eur(shown.total, uiLang)}` : L("Leeg", "Empty")}</b>
             </span>
           </button>
         </nav>
@@ -922,6 +927,17 @@ export default function HostApp() {
           deviceName={deviceName ? shortDeviceName(deviceName) : null}
           busy={step === "pay" ? "payment" : cart.length ? "cart" : "idle"}
           onClose={() => setMenuOpen(false)}
+          lang={uiLang}
+          onLang={(l) => {
+            setUiLang(l);
+            setLang(l);
+            if (host) saveHostPrefs(host.id, { lang: l });
+          }}
+          theme={theme}
+          onTheme={(t) => {
+            setTheme(t);
+            if (host) saveHostPrefs(host.id, { theme: t });
+          }}
           onSolo={() => {
             setMenuOpen(false);
             setReaderModal("show");
@@ -932,7 +948,7 @@ export default function HostApp() {
           }}
           onLogout={() => {
             setMenuOpen(false);
-            if (step === "pay") return window.alert("Niet tijdens het betalen | Not during a payment");
+            if (step === "pay") return window.alert(L("Niet tijdens het betalen", "Not during a payment"));
             if (cart.length) setConfirmOut(true);
             else reset();
           }}
@@ -949,14 +965,14 @@ export default function HostApp() {
             </h2>
             <div className="choice2">
               <button className="go" onClick={() => addMerch(giveawayAsk.product, giveawayAsk.variant, false)}>
-                Verkopen {eur(giveawayAsk.variant.priceCents)}
+                {L("Verkopen", "Sell")} {eur(giveawayAsk.variant.priceCents, uiLang)}
               </button>
               <button className="ghost" onClick={() => addMerch(giveawayAsk.product, giveawayAsk.variant, true)}>
-                Weggeven (gratis)
+                {L("Weggeven (gratis)", "Give away (free)")}
               </button>
             </div>
             <button className="linkbtn" onClick={() => setGiveawayAsk(null)}>
-              Annuleren
+              {L("Annuleren", "Cancel")}
             </button>
           </div>
         </div>
@@ -976,7 +992,7 @@ export default function HostApp() {
               priceCents: amountCents,
               creditCents: null,
               kind: "free",
-              label: `Vrij bedrag · ${vat}% btw`,
+              label: L(`Vrij bedrag · ${vat}% btw`, `Free amount · ${vat}% VAT`),
               detail: note,
             };
             if (freeLine) {
@@ -997,11 +1013,11 @@ export default function HostApp() {
       {scanError && (
         <div className="modal">
           <div className="panel">
-            <h2>Niet gevonden</h2>
+            <h2>{L("Niet gevonden", "Not found")}</h2>
             <p>{scanError}</p>
             <div className="row">
               <button className="ghost" onClick={() => setScanError(null)}>
-                Sluiten
+                {L("Sluiten", "Close")}
               </button>
               <button
                 className="go"
@@ -1010,7 +1026,7 @@ export default function HostApp() {
                   setScanning(true);
                 }}
               >
-                Opnieuw scannen
+                {L("Opnieuw scannen", "Scan again")}
               </button>
             </div>
           </div>
@@ -1025,7 +1041,7 @@ export default function HostApp() {
             const { product, variant } = soldOut;
             const v = product.sized ? variant.size : null;
             setSoldOut(null);
-            flash(`Gemeld: ${product.name}${v ? ` ${v}` : ""} is op`);
+            flash(L(`Gemeld: ${product.name}${v ? ` ${v}` : ""} is op`, `Reported: ${product.name}${v ? ` ${v}` : ""} is sold out`));
             fetch("/api/stock-reports", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -1039,16 +1055,16 @@ export default function HostApp() {
       {confirmOut && (
         <div className="modal">
           <div className="panel">
-            <h2>Weet je zeker dat je wilt uitloggen?</h2>
+            <h2>{L("Weet je zeker dat je wilt uitloggen?", "Are you sure you want to log out?")}</h2>
             <p>
-              De bestaande bestelling ({cartCount} × · {eur(cartTotal)}) gaat verlopen.
+              {L(`De bestaande bestelling (${cartCount} × · ${eur(cartTotal)}) gaat verlopen.`, `The current order (${cartCount} × · ${eur(cartTotal, "en")}) will be lost.`)}
             </p>
             <div className="row">
               <button className="ghost" onClick={() => setConfirmOut(false)}>
-                Nee, blijven
+                {L("Nee, blijven", "No, stay")}
               </button>
               <button className="go" onClick={reset}>
-                Ja, uitloggen
+                {L("Ja, uitloggen", "Yes, log out")}
               </button>
             </div>
           </div>
@@ -1062,7 +1078,7 @@ export default function HostApp() {
       <div className={`toast ${toast ? "show" : ""}`} role="status">
         {toast}
       </div>
-    </>
+    </UiLangContext.Provider>
   );
 }
 
@@ -1214,10 +1230,11 @@ function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang:
 }
 
 function Empty({ category, warnings }: { category: string; warnings: string[] }) {
+  const L = useL();
   const w = warnings.find((x) => x.toLowerCase().includes(`"${category}"`) || x.toLowerCase().includes(category));
   return (
     <div className="panel" style={{ maxWidth: 620, marginBottom: 16 }}>
-      <p style={{ margin: 0 }}>Nog geen items in deze categorie.</p>
+      <p style={{ margin: 0 }}>{L("Nog geen items in deze categorie.", "No items in this category yet.")}</p>
       {w && <p className="note" style={{ margin: "8px 0 0" }}>{w}</p>}
     </div>
   );
@@ -1314,6 +1331,8 @@ function ProductsView(props: {
   onScan?: () => void;
 }) {
   const { catalogue, category, prod } = props;
+  const L = useL();
+  const ul = useUiLang();
   const catName = { vouchers: "Vouchers", players: "Players", clothing: "Clothing", shop: "Shop", specials: "Specials", test: "Test" }[category];
   const product = prod ? catalogue.products.find((p) => p.id === prod) : null;
   if (product) {
@@ -1322,12 +1341,12 @@ function ProductsView(props: {
         <div className="top">
           <div>
             <button className="back" onClick={() => props.setProd(null)}>
-              ‹ Terug naar {catName}
+              {L(`‹ Terug naar ${catName}`, `‹ Back to ${catName}`)}
             </button>
             <h1 style={{ marginTop: 16 }}>
               <Title name={product.name} />
             </h1>
-            <p className="note">{eur(Math.min(...product.variants.map((v) => v.priceCents)))}</p>
+            <p className="note">{eur(Math.min(...product.variants.map((v) => v.priceCents)), ul)}</p>
           </div>
           <Swatch p={product} className="pimg big" />
         </div>
@@ -1337,7 +1356,7 @@ function ProductsView(props: {
             return (
               <button key={v.itemId} className={`size ${n <= 0 ? "off" : ""}`} onClick={() => (n <= 0 ? props.onSoldOut(product, v) : props.onChoose(product, v))}>
                 {v.size}
-                {(n <= 0 || Number.isFinite(n)) && <small>{n <= 0 ? "op" : n === 1 ? "1 stuk" : `${n} stuks`}</small>}
+                {(n <= 0 || Number.isFinite(n)) && <small>{n <= 0 ? L("op", "sold out") : n === 1 ? L("1 stuk", "1 left") : L(`${n} stuks`, `${n} left`)}</small>}
                 <small className="isku">Code {v.sku}</small>
               </button>
             );
@@ -1361,7 +1380,7 @@ function ProductsView(props: {
               </button>
             )}
             <button className="ghost codebtn" onClick={props.onCodeEntry}>
-              Code invoeren
+              {L("Code invoeren", "Enter code")}
             </button>
           </div>
         )}
@@ -1374,11 +1393,11 @@ function ProductsView(props: {
           const min = Math.min(...p.variants.map((v) => v.priceCents));
           const have = p.variants.filter((v) => availableStock(v) > 0).length;
           const stockLabel = !inStock
-            ? "· op"
+            ? L("· op", "· sold out")
             : p.sized
-              ? `· ${have} van ${p.variants.length} ${allSizes(p) ? "maten" : "kleuren"}`
+              ? L(`· ${have} van ${p.variants.length} ${allSizes(p) ? "maten" : "kleuren"}`, `· ${have} of ${p.variants.length} ${allSizes(p) ? "sizes" : "colours"}`)
               : Number.isFinite(total)
-                ? `· ${total} op voorraad`
+                ? L(`· ${total} op voorraad`, `· ${total} in stock`)
                 : "";
           return (
             <button
@@ -1400,7 +1419,7 @@ function ProductsView(props: {
                 )}
               </span>
               <span className="price">
-                {eur(min)} <span className="sub">{stockLabel}</span>
+                {eur(min, ul)} <span className="sub">{stockLabel}</span>
               </span>
               {!p.sized && <span className="isku">Code {p.variants[0].sku}</span>}
             </button>
@@ -1411,36 +1430,45 @@ function ProductsView(props: {
   );
 }
 
-function problemText(p: QuoteProblem): string {
+function problemText(p: QuoteProblem, L: Pick2 = pick("nl")): string {
   switch (p.reason) {
     case "price_changed":
-      return `prijs is nu ${eur(p.priceCents)}`;
+      return L(`prijs is nu ${eur(p.priceCents)}`, `price is now ${eur(p.priceCents, "en")}`);
     case "out_of_stock":
-      return "is op";
+      return L("is op", "is sold out");
     case "insufficient_stock":
-      return `nog maar ${p.available} op voorraad`;
+      return L(`nog maar ${p.available} op voorraad`, `only ${p.available} left in stock`);
     case "not_found":
-      return "bestaat niet meer in Quinbook";
+      return L("bestaat niet meer in Quinbook", "no longer exists in Quinbook");
     case "not_allowed":
-      return "alleen voor het testaccount";
+      return L("alleen voor het testaccount", "test account only");
     case "invalid_qty":
-      return "ongeldig aantal";
+      return L("ongeldig aantal", "invalid quantity");
     case "tax_unknown":
-      return "btw onbekend, nu niet te verkopen. Meld het de manager";
+      return L("btw onbekend, nu niet te verkopen. Meld het de manager", "VAT unknown, cannot be sold now. Tell the manager");
     case "booking_not_found":
-      return "boeking niet meer gevonden";
+      return L("boeking niet meer gevonden", "booking no longer found");
     case "players_over_max":
-      return `meer dan het maximum${p.max ? ` (${p.max})` : ""} spelers`;
+      return L(`meer dan het maximum${p.max ? ` (${p.max})` : ""} spelers`, `more than the maximum${p.max ? ` (${p.max})` : ""} players`);
     case "players_no_payment":
-      return "geen bijbetaling: bevestig de wijziging in Players, niet via de winkelwagen";
+      return L("geen bijbetaling: bevestig de wijziging in Players, niet via de winkelwagen", "nothing to pay: confirm the change in Players, not in the cart");
     case "players_below_card_minimum":
-      return `${eur(p.priceCents)} is te laag voor de pin: gebruik Vrij bedrag in de winkelwagen of reken bij de balie af`;
+      return L(
+        `${eur(p.priceCents)} is te laag voor de pin: gebruik Vrij bedrag in de winkelwagen of reken bij de balie af`,
+        `${eur(p.priceCents, "en")} is too low for the card reader: use Free amount in the cart or pay at the desk`,
+      );
     case "players_unavailable":
-      return p.message ? `prijs niet beschikbaar (${p.message})` : "prijs niet beschikbaar";
+      return p.message ? L(`prijs niet beschikbaar (${p.message})`, `price not available (${p.message})`) : L("prijs niet beschikbaar", "price not available");
     case "free_invalid":
-      return p.field === "count" ? "maximaal één vrij bedrag per verkoop" : p.field === "note" ? "notitie ontbreekt" : p.field === "vat" ? "ongeldig btw-tarief" : "ongeldig bedrag";
+      return p.field === "count"
+        ? L("maximaal één vrij bedrag per verkoop", "at most one free amount per sale")
+        : p.field === "note"
+          ? L("notitie ontbreekt", "note missing")
+          : p.field === "vat"
+            ? L("ongeldig btw-tarief", "invalid VAT rate")
+            : L("ongeldig bedrag", "invalid amount");
     case "players_no_price":
-      return "geen prijs voor dit aantal spelers in Quinbook";
+      return L("geen prijs voor dit aantal spelers in Quinbook", "no price for this number of players in Quinbook");
   }
 }
 
@@ -1457,19 +1485,21 @@ function CartView(props: {
   onFree: () => void;
 }) {
   const { cart, setCart, problems } = props;
+  const L = useL();
+  const ul = useUiLang();
   if (!cart.length)
     return (
       <>
         <div className="top">
-          <h1>Winkelwagen</h1>
+          <h1>{L("Winkelwagen", "Cart")}</h1>
           <button className="ghost" onClick={props.onFree}>
-            Vrij bedrag
+            {L("Vrij bedrag", "Free amount")}
           </button>
         </div>
         <div className="panel">
-          <p>Nog niets gekozen.</p>
+          <p>{L("Nog niets gekozen.", "Nothing chosen yet.")}</p>
           <button className="ghost" onClick={props.goVouchers}>
-            Naar vouchers
+            {L("Naar vouchers", "Go to vouchers")}
           </button>
         </div>
       </>
@@ -1478,29 +1508,29 @@ function CartView(props: {
   return (
     <>
       <div className="top">
-        <h1>Winkelwagen</h1>
+        <h1>{L("Winkelwagen", "Cart")}</h1>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <button className="ghost" onClick={props.onFree}>
-            Vrij bedrag
+            {L("Vrij bedrag", "Free amount")}
           </button>
           <button className="rm" onClick={() => setCart([])}>
-            Alles leegmaken
+            {L("Alles leegmaken", "Clear all")}
           </button>
         </div>
       </div>
       {problems && (
         <div className="panel warn" role="alert" style={{ marginBottom: 16 }}>
-          <b>Even checken: Quinbook zegt iets anders</b>
+          <b>{L("Even checken: Quinbook zegt iets anders", "Check: Quinbook says something else")}</b>
           <ul>
             {problems.problems.map((p, i) => (
               <li key={i}>
-                {label(p.key)}: {problemText(p)}
+                {label(p.key)}: {problemText(p, L)}
               </li>
             ))}
-            {problems.errors.includes("below_card_minimum") && <li>Totaal is onder € 1,00: SumUp weigert dat.</li>}
+            {problems.errors.includes("below_card_minimum") && <li>{L("Totaal is onder € 1,00: SumUp weigert dat.", "Total is below €1.00: SumUp declines that.")}</li>}
           </ul>
           <button className="go" onClick={() => props.onApply(problems)}>
-            Winkelwagen bijwerken
+            {L("Winkelwagen bijwerken", "Update cart")}
           </button>
         </div>
       )}
@@ -1516,28 +1546,28 @@ function CartView(props: {
               <span />
             ) : (
             <div className="qty">
-              <button className="qb" aria-label="Minder" onClick={() => setCart(l.qty <= 1 ? cart.filter((_, j) => j !== i) : cart.map((x, j) => (j === i ? { ...x, qty: x.qty - 1 } : x)))}>
+              <button className="qb" aria-label={L("Minder", "Less")} onClick={() => setCart(l.qty <= 1 ? cart.filter((_, j) => j !== i) : cart.map((x, j) => (j === i ? { ...x, qty: x.qty - 1 } : x)))}>
                 −
               </button>
               <b>{l.qty}</b>
-              <button className="qb" aria-label="Meer" onClick={() => setCart(cart.map((x, j) => (j === i ? { ...x, qty: x.qty + 1 } : x)))}>
+              <button className="qb" aria-label={L("Meer", "More")} onClick={() => setCart(cart.map((x, j) => (j === i ? { ...x, qty: x.qty + 1 } : x)))}>
                 +
               </button>
             </div>
             )}
-            <b className="lp">{l.kind === "giveaway" ? "Gratis" : eur(l.qty * l.priceCents)}</b>
+            <b className="lp">{l.kind === "giveaway" ? L("Gratis", "Free") : eur(l.qty * l.priceCents, ul)}</b>
             <button className="rm" onClick={() => setCart(cart.filter((_, j) => j !== i))}>
-              Verwijder
+              {L("Verwijder", "Remove")}
             </button>
           </div>
         ))}
         <div className="tot">
           <div>
-            <span className="note">Totaal</span>
-            <div className="amt">{eur(props.total)}</div>
+            <span className="note">{L("Totaal", "Total")}</span>
+            <div className="amt">{eur(props.total, ul)}</div>
           </div>
           <button className="go" onClick={props.onCheckout} disabled={props.checking}>
-            {props.checking ? "Controleren…" : props.hasVoucher ? "Gast kiezen" : "Afrekenen"}
+            {props.checking ? L("Controleren…", "Checking…") : props.hasVoucher ? L("Gast kiezen", "Choose guest") : L("Afrekenen", "Checkout")}
           </button>
         </div>
       </div>
@@ -1563,7 +1593,14 @@ function GuestStep(props: {
   onPay: () => void;
 }) {
   const { stage, mode, room, guests, recipient } = props;
-  const MODES = { done: ["Net klaar", "Speler die net uit een kamer komt"], now: ["Speelt nu", "Groep die nu in een kamer zit"], next: ["Begint straks", "Speler die zo gaat spelen"], other: ["Ander e-mailadres", "Nieuw adres invoeren"] } as const;
+  const L = useL();
+  const ul = useUiLang();
+  const MODES = {
+    done: [L("Net klaar", "Just finished"), L("Speler die net uit een kamer komt", "Player who just came out of a room")],
+    now: [L("Speelt nu", "Playing now"), L("Groep die nu in een kamer zit", "Group in a room right now")],
+    next: [L("Begint straks", "Starting soon"), L("Speler die zo gaat spelen", "Player about to play")],
+    other: [L("Ander e-mailadres", "Other email address"), L("Nieuw adres invoeren", "Enter a new address")],
+  } as const;
   const crumbs = [stage !== "mode" && mode ? MODES[mode][0] : "", room && (stage === "pick" || (stage === "confirm" && recipient?.type === "guest")) ? room : ""].filter(Boolean).join(" › ");
 
   const pickMode = (m: "done" | "now" | "next" | "other") => {
@@ -1593,8 +1630,8 @@ function GuestStep(props: {
   if (stage === "room")
     body = (
       <>
-        <p className="note">Uit welke kamer?</p>
-        {guests === null && <p className="note">Gasten laden…</p>}
+        <p className="note">{L("Uit welke kamer?", "Which room?")}</p>
+        {guests === null && <p className="note">{L("Gasten laden…", "Loading guests…")}</p>}
         <div className="choices four">
           {ROOMS.map((r) => {
             const x = bookingsFor(guests, r, mode)[0];
@@ -1609,16 +1646,16 @@ function GuestStep(props: {
                 }}
               >
                 <b>{r}</b>
-                <span className="sub">{x ? `${mode === "next" ? "Begint" : "Gestart"} ${hm(x.start)}` : "Geen boeking"}</span>
+                <span className="sub">{x ? `${mode === "next" ? L("Begint", "Starts") : L("Gestart", "Started")} ${hm(x.start)}` : L("Geen boeking", "No booking")}</span>
               </button>
             );
           })}
         </div>
         {guests !== null && !guests.length && (
           <p className="note">
-            Geen gastenlijst beschikbaar. Kies{" "}
+            {L("Geen gastenlijst beschikbaar. Kies", "No guest list available. Choose")}{" "}
             <button className="linkbtn" onClick={() => pickMode("other")}>
-              ander e-mailadres
+              {L("ander e-mailadres", "another email address")}
             </button>
             .
           </p>
@@ -1629,7 +1666,7 @@ function GuestStep(props: {
     const list = bookingsFor(guests, room, mode);
     body = (
       <>
-        <p className="note">Is dit de gast?</p>
+        <p className="note">{L("Is dit de gast?", "Is this the guest?")}</p>
         {list.map((g) => (
           <button
             key={g.ref}
@@ -1643,17 +1680,17 @@ function GuestStep(props: {
             <span className="t">{hm(g.start)}</span>
             <span>
               <b>{g.shortName}</b>
-              {g.players ? ` · ${g.players} sp.` : ""}
+              {g.players ? L(` · ${g.players} sp.`, ` · ${g.players} pl.`) : ""}
               <br />
               <span className="e">{g.maskedEmail}</span>
             </span>
-            <span className="tag">Kies</span>
+            <span className="tag">{L("Kies", "Choose")}</span>
           </button>
         ))}
         <p className="note">
-          Niet de goede persoon? Kies{" "}
+          {L("Niet de goede persoon? Kies", "Not the right person? Choose")}{" "}
           <button className="linkbtn" onClick={() => pickMode("other")}>
-            ander e-mailadres
+            {L("ander e-mailadres", "another email address")}
           </button>
           .
         </p>
@@ -1665,7 +1702,7 @@ function GuestStep(props: {
     body = (
       <div className="panel" style={{ maxWidth: 560 }}>
         <label htmlFor="custom" className="note">
-          E-mailadres van de gast
+          {L("E-mailadres van de gast", "Guest email address")}
         </label>
         <input
           type="email"
@@ -1673,7 +1710,7 @@ function GuestStep(props: {
           autoComplete="off"
           inputMode="email"
           value={props.custom}
-          placeholder="naam@voorbeeld.nl"
+          placeholder={L("naam@voorbeeld.nl", "name@example.com")}
           onChange={(e) => props.setCustom(e.target.value.trim())}
         />
         <div className="tot">
@@ -1686,7 +1723,7 @@ function GuestStep(props: {
               props.setStage("confirm");
             }}
           >
-            Verder
+            {L("Verder", "Next")}
           </button>
         </div>
       </div>
@@ -1695,8 +1732,8 @@ function GuestStep(props: {
   if (stage === "confirm" && recipient) {
     body = (
       <div className="panel" style={{ maxWidth: 620 }}>
-        <span className="note">Voucher gaat naar</span>
-        <h2 style={{ margin: "6px 0" }}>{recipient.type === "guest" ? recipient.guest.shortName : "Nieuw adres"}</h2>
+        <span className="note">{L("Voucher gaat naar", "Voucher goes to")}</span>
+        <h2 style={{ margin: "6px 0" }}>{recipient.type === "guest" ? recipient.guest.shortName : L("Nieuw adres", "New address")}</h2>
         <p className="e" style={{ margin: "0 0 14px" }}>
           {recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)}
         </p>
@@ -1705,16 +1742,16 @@ function GuestStep(props: {
             <span>
               {l.qty} × {l.label}
             </span>
-            <b>{eur(l.qty * l.priceCents)}</b>
+            <b>{eur(l.qty * l.priceCents, ul)}</b>
           </div>
         ))}
         <div className="tot">
           <div>
-            <span className="note">Te betalen</span>
-            <div className="amt">{eur(props.total)}</div>
+            <span className="note">{L("Te betalen", "To pay")}</span>
+            <div className="amt">{eur(props.total, ul)}</div>
           </div>
           <button className="go" onClick={props.onPay}>
-            Afrekenen
+            {L("Afrekenen", "Checkout")}
           </button>
         </div>
       </div>
@@ -1725,9 +1762,9 @@ function GuestStep(props: {
       <div className="top">
         <div>
           <button className="back" onClick={back}>
-            ‹ Terug
+            {L("‹ Terug", "‹ Back")}
           </button>
-          <h1 style={{ marginTop: 16 }}>{stage === "confirm" ? "Klopt dit?" : "Wie krijgt de voucher?"}</h1>
+          <h1 style={{ marginTop: 16 }}>{stage === "confirm" ? L("Klopt dit?", "Is this correct?") : L("Wie krijgt de voucher?", "Who gets the voucher?")}</h1>
           {crumbs && <p className="note">{crumbs}</p>}
         </div>
       </div>
@@ -1747,6 +1784,8 @@ function PayStep(props: {
   onTestPayment?: () => void;
 }) {
   const retry = props.attempt > 1;
+  const L = useL();
+  const ul = useUiLang();
   return (
     <div className="center">
       <div className="paystep">
@@ -1757,35 +1796,35 @@ function PayStep(props: {
           <SoloArt online={true} />
         </div>
         <div className="paytext">
-          <div className="payamount">{eur(props.total)}</div>
+          <div className="payamount">{eur(props.total, ul)}</div>
           {retry && (
             <div className="retry">
-              Geweigerd. Poging {props.attempt} van {MAX_PAYMENT_ATTEMPTS}
+              {L(`Geweigerd. Poging ${props.attempt} van ${MAX_PAYMENT_ATTEMPTS}`, `Declined. Attempt ${props.attempt} of ${MAX_PAYMENT_ATTEMPTS}`)}
             </div>
           )}
-          <h1>{retry ? "Probeer het nog een keer" : "Laat de gast pinnen"}</h1>
-          {retry && <p className="note">Pas in de chipsleuf en pincode, of een andere pas.</p>}
+          <h1>{retry ? L("Probeer het nog een keer", "Try once more") : L("Laat de gast pinnen", "Let the guest pay by card")}</h1>
+          {retry && <p className="note">{L("Pas in de chipsleuf en pincode, of een andere pas.", "Card in the chip slot with PIN, or another card.")}</p>}
           <p className="actions">
             {props.simulate && (
               <>
                 <button className="go" onClick={props.onPaid}>
-                  Simuleer: betaald
+                  {L("Simuleer: betaald", "Simulate: paid")}
                 </button>
                 <button className="ghost" onClick={props.onDeclined}>
-                  Simuleer: geweigerd
+                  {L("Simuleer: geweigerd", "Simulate: declined")}
                 </button>
               </>
             )}
             {props.onTestPayment && (
               <button className="ghost" onClick={props.onTestPayment}>
-                Testbetaling € 1
+                {L("Testbetaling € 1", "Test payment €1")}
               </button>
             )}
             <button className="ghost" onClick={props.onCancel}>
-              Annuleer
+              {L("Annuleer", "Cancel")}
             </button>
           </p>
-          {props.simulate && <p className="note">Simulatie: betalen staat uit.</p>}
+          {props.simulate && <p className="note">{L("Simulatie: betalen staat uit.", "Simulation: payments are off.")}</p>}
         </div>
       </div>
     </div>
@@ -1793,18 +1832,19 @@ function PayStep(props: {
 }
 
 function FailStep({ onRetry, onBack }: { onRetry: () => void; onBack: () => void }) {
+  const L = useL();
   return (
     <div className="center">
       <div>
-        <h1 className="bad">{MAX_PAYMENT_ATTEMPTS} keer geweigerd</h1>
-        <p className="note">Er is niets afgeschreven, niets geboekt en geen voucher gemaakt. De winkelwagen staat er nog.</p>
-        <p className="note">Vraag om een andere pas of telefoon, of laat de gast later terugkomen.</p>
+        <h1 className="bad">{L(`${MAX_PAYMENT_ATTEMPTS} keer geweigerd`, `Declined ${MAX_PAYMENT_ATTEMPTS} times`)}</h1>
+        <p className="note">{L("Er is niets afgeschreven, niets geboekt en geen voucher gemaakt. De winkelwagen staat er nog.", "Nothing was charged, nothing booked and no voucher made. The cart is still there.")}</p>
+        <p className="note">{L("Vraag om een andere pas of telefoon, of laat de gast later terugkomen.", "Ask for another card or phone, or let the guest come back later.")}</p>
         <p className="actions">
           <button className="go" onClick={onRetry}>
-            Nieuwe ronde starten
+            {L("Nieuwe ronde starten", "Start a new round")}
           </button>
           <button className="ghost" onClick={onBack}>
-            Terug naar winkelwagen
+            {L("Terug naar winkelwagen", "Back to cart")}
           </button>
         </p>
       </div>
@@ -1813,14 +1853,15 @@ function FailStep({ onRetry, onBack }: { onRetry: () => void; onBack: () => void
 }
 
 function UnknownStep({ onDone }: { onDone: () => void }) {
+  const L = useL();
   return (
     <div className="center">
       <div>
-        <h1 className="bad">Status onbekend</h1>
-        <p className="note">Kijk in SumUp of er betaald is. Niet opnieuw laten betalen. Meld het de manager.</p>
+        <h1 className="bad">{L("Status onbekend", "Status unknown")}</h1>
+        <p className="note">{L("Kijk in SumUp of er betaald is. Niet opnieuw laten betalen. Meld het de manager.", "Check in SumUp whether it was paid. Do not let the guest pay again. Tell the manager.")}</p>
         <p className="actions">
           <button className="go" onClick={onDone}>
-            Begrepen, uitloggen
+            {L("Begrepen, uitloggen", "Understood, log out")}
           </button>
         </p>
       </div>
@@ -1829,15 +1870,16 @@ function UnknownStep({ onDone }: { onDone: () => void }) {
 }
 
 function RepairStep({ onDone }: { onDone: () => void }) {
+  const L = useL();
   return (
     <div className="center">
       <div>
-        <h1 className="bad">Betaald, maar niet geboekt</h1>
-        <p className="note">De gast heeft betaald, maar Quinbook nam de bestelling niet aan. Niet opnieuw laten betalen.</p>
-        <p className="note">De verkoop staat gemarkeerd voor de manager, die hem handmatig afmaakt.</p>
+        <h1 className="bad">{L("Betaald, maar niet geboekt", "Paid, but not booked")}</h1>
+        <p className="note">{L("De gast heeft betaald, maar Quinbook nam de bestelling niet aan. Niet opnieuw laten betalen.", "The guest paid, but Quinbook did not accept the order. Do not let the guest pay again.")}</p>
+        <p className="note">{L("De verkoop staat gemarkeerd voor de manager, die hem handmatig afmaakt.", "The sale is flagged for the manager, who will finish it by hand.")}</p>
         <p className="actions">
           <button className="go" onClick={onDone}>
-            Begrepen, uitloggen
+            {L("Begrepen, uitloggen", "Understood, log out")}
           </button>
         </p>
       </div>
@@ -1986,9 +2028,9 @@ function ReaderModal({
 }
 
 // First start on a new iPad (device gate): one field for this iPad's code. Short, bilingual.
-function EnrolScreen({ info }: { info?: Config["gateInfo"] }) {
-  // With an IP whitelist (as the host cockpit): tell the visitor their address; the code is the admin route.
-  const blockedByIp = info?.reason === "ip_not_allowed";
+function EnrolScreen({ info }: { info?: GateInfo | null }) {
+  // Code field only when the server explicitly offers the code route (adminRoute true); see lib/gate-refusal.
+  const v = enrolView(info);
   const [code, setCode] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -2002,30 +2044,35 @@ function EnrolScreen({ info }: { info?: Config["gateInfo"] }) {
   }
   return (
     <div className="login">
-      <h1>{blockedByIp ? "No access from here | Geen toegang vanaf hier" : "Connect this iPad | Koppel deze iPad"}</h1>
-      {blockedByIp && (
-        <>
-          <p className="note">
-            This address is not on the list. | Dit adres staat niet op de lijst. IP: <b>{info?.ip ?? "?"}</b>
-          </p>
-          <p className="note">The shop only opens on the Sherlocked network. An admin can add this address in Sherlocked OS (After Sales, Settings).</p>
-          <p className="note">De shop werkt alleen op het netwerk van Sherlocked. Een admin kan dit adres toevoegen in Sherlocked OS (After Sales, Settings).</p>
-          {info?.adminRoute !== false && <p className="note">Admin? Enter your code. | Admin? Vul je code in.</p>}
-        </>
+      <h1>{v.title}</h1>
+      {v.lines.map((l) => (
+        <p key={l} className="note">
+          {l}
+        </p>
+      ))}
+      {v.showIp && (
+        <p className="note">
+          IP: <b>{info?.ip ?? "?"}</b>
+        </p>
       )}
-      {info?.adminRoute !== false && (
-      <form
-        className="enrol"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (code.trim()) void submit();
-        }}
-      >
-        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-label="Code" />
-        <button className="go" disabled={!code.trim() || busy}>
-          Connect | Koppelen
+      {v.showCode && (
+        <form
+          className="enrol"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (code.trim()) void submit();
+          }}
+        >
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-label="Code" />
+          <button className="go" disabled={!code.trim() || busy}>
+            Connect | Koppelen
+          </button>
+        </form>
+      )}
+      {v.retry && (
+        <button className="ghost" onClick={() => window.location.reload()}>
+          Opnieuw proberen | Try again
         </button>
-      </form>
       )}
       {msg && <p className="bad">{msg}</p>}
     </div>
@@ -2035,16 +2082,18 @@ function EnrolScreen({ info }: { info?: Config["gateInfo"] }) {
 // Giveaway only (EUR 0.00): nothing on the card reader; the host confirms.
 function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: () => void }) {
   const [busy, setBusy] = useState(false);
+  const L = useL();
+  const ul = useUiLang();
   return (
     <div className="center">
       <div>
-        <h1>Niets te betalen</h1>
+        <h1>{L("Niets te betalen", "Nothing to pay")}</h1>
         <div className="amt" style={{ margin: "18px 0" }}>
-          {eur(0)}
+          {eur(0, ul)}
         </div>
         <p className="actions">
           <button className="ghost" onClick={onBack} disabled={busy}>
-            Terug
+            {L("Terug", "Back")}
           </button>
           <button
             className="go"
@@ -2054,7 +2103,7 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
               onConfirm();
             }}
           >
-            Bevestigen
+            {L("Bevestigen", "Confirm")}
           </button>
         </p>
       </div>
@@ -2064,28 +2113,30 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
 
 function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null; host: Host; onDone: () => void }) {
   const vouchers = paid?.vouchers ?? [];
+  const L = useL();
+  const ul = useUiLang();
   return (
     <div className="center">
       <div>
         <div className="okmark">
           <CheckIcon size={52} />
         </div>
-        <h1>{paid?.nothingPaid ? "Klaar" : "Betaald"}</h1>
+        <h1>{paid?.nothingPaid ? L("Klaar", "Done") : L("Betaald", "Paid")}</h1>
         {vouchers.length ? (
           <>
-            <p className="note">Vouchercode{vouchers.length > 1 ? "s" : ""}, voor als de gast hem op een kaartje wil:</p>
+            <p className="note">{L(`Vouchercode${vouchers.length > 1 ? "s" : ""}, voor als de gast hem op een kaartje wil:`, `Voucher code${vouchers.length > 1 ? "s" : ""}, in case the guest wants it on a card:`)}</p>
             <div className="codes">
               {vouchers.map((v) => (
                 <div className="vcard" key={v.code}>
                   <span className="code">{v.code}</span>
                   <div className="vmeta">
                     <span>
-                      <small>Waarde</small>
+                      <small>{L("Waarde", "Value")}</small>
                       <b>{eurShort(v.creditCents)}</b>
                     </span>
                     <span>
-                      <small>Geldig t/m</small>
-                      <b>{v.validUntil ? new Date(v.validUntil).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : validUntilLabel()}</b>
+                      <small>{L("Geldig t/m", "Valid until")}</small>
+                      <b>{v.validUntil ? new Date(v.validUntil).toLocaleDateString(ul === "en" ? "en-GB" : "nl-NL", { day: "numeric", month: "long", year: "numeric" }) : validUntilLabel(ul)}</b>
                     </span>
                   </div>
                 </div>
@@ -2095,7 +2146,7 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
         ) : null}
         <p className="actions">
           <button className="go" onClick={onDone}>
-            Klaar, uitloggen
+            {L("Klaar, uitloggen", "Done, log out")}
           </button>
         </p>
       </div>
@@ -2189,20 +2240,21 @@ function PricesModal({ catalogue, T, onClose }: { catalogue: Catalogue; T: TT; o
 }
 
 function SoldOutModal({ name, variant, onCancel, onReport }: { name: string; variant: string | null; onCancel: () => void; onReport: () => void }) {
+  const L = useL();
   return (
     <div className="modal">
       <div className="panel">
         <h2>
           {name}
-          {variant ? ` · ${variant}` : ""} is op
+          {variant ? ` · ${variant}` : ""} {L("is op", "is sold out")}
         </h2>
-        <p>Melden dat dit op is?</p>
+        <p>{L("Melden dat dit op is?", "Report this as sold out?")}</p>
         <div className="row">
           <button className="ghost" onClick={onCancel}>
-            Annuleren
+            {L("Annuleren", "Cancel")}
           </button>
           <button className="go" onClick={onReport}>
-            Ja, melden
+            {L("Ja, melden", "Yes, report")}
           </button>
         </div>
       </div>
@@ -2226,6 +2278,8 @@ function PlayersView({
   onAdd: (line: Omit<CartLine, "qty">) => void;
   onDone: (message: string) => void;
 }) {
+  const L = useL();
+  const ul = useUiLang();
   const [committing, setCommitting] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [stage, setStage] = useState<PlayersStage>("mode");
@@ -2246,7 +2300,7 @@ function PlayersView({
     fetch("/api/players/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookingRef: booking.ref, add: k }) })
       .then((r) => r.json())
       .then((q: PlayersQuote) => live && setPq({ key: quoteKey, q }))
-      .catch(() => live && setPq({ key: quoteKey, q: { ok: false, reason: "unavailable", max: null, message: "geen verbinding" } }));
+      .catch(() => live && setPq({ key: quoteKey, q: { ok: false, reason: "unavailable", max: null, message: L("geen verbinding", "no connection") } }));
     return () => {
       live = false;
     };
@@ -2261,7 +2315,12 @@ function PlayersView({
       .catch(() => setList([]));
   }, [bookingsKey]);
 
-  const MODES = { done: ["Al gespeeld", "Heeft al eerder vandaag gespeeld"], now: ["Speelt nu", "Groep die nu in een kamer zit"], next: ["Moet nog beginnen", "Groep die zo gaat spelen"], other: ["Ander e-mailadres", "Zoek de boeking op e-mail"] } as const;
+  const MODES = {
+    done: [L("Al gespeeld", "Already played"), L("Heeft al eerder vandaag gespeeld", "Played earlier today")],
+    now: [L("Speelt nu", "Playing now"), L("Groep die nu in een kamer zit", "Group in a room right now")],
+    next: [L("Moet nog beginnen", "Not started yet"), L("Groep die zo gaat spelen", "Group about to play")],
+    other: [L("Ander e-mailadres", "Other email address"), L("Zoek de boeking op e-mail", "Find the booking by email")],
+  } as const;
   const choose = (b: BookingInfo) => {
     setBooking(b);
     setK(1);
@@ -2287,7 +2346,7 @@ function PlayersView({
     }
   }
 
-  let title = "Spelers toevoegen";
+  let title = L("Spelers toevoegen", "Add players");
   let body: React.ReactNode = null;
   if (stage === "mode")
     body = (
@@ -2311,10 +2370,10 @@ function PlayersView({
       </>
     );
   if (stage === "room") {
-    title = "Welke kamer?";
+    title = L("Welke kamer?", "Which room?");
     body = (
       <>
-        {list === null && <p className="note">Boekingen laden…</p>}
+        {list === null && <p className="note">{L("Boekingen laden…", "Loading bookings…")}</p>}
         <div className="choices four">
           {ROOMS.map((r) => {
             const x = bookingsFor(list, r, mode)[0];
@@ -2329,35 +2388,35 @@ function PlayersView({
                 }}
               >
                 <b>{r}</b>
-                <span className="sub">{x ? `${mode === "next" ? "Begint" : "Gestart"} ${hm(x.start)}` : "Geen boeking"}</span>
+                <span className="sub">{x ? `${mode === "next" ? L("Begint", "Starts") : L("Gestart", "Started")} ${hm(x.start)}` : L("Geen boeking", "No booking")}</span>
               </button>
             );
           })}
         </div>
-        {list !== null && !list.length && <p className="note">Geen boekingen beschikbaar. Zoek op e-mailadres.</p>}
+        {list !== null && !list.length && <p className="note">{L("Geen boekingen beschikbaar. Zoek op e-mailadres.", "No bookings available. Search by email address.")}</p>}
       </>
     );
   }
   if (stage === "pick") {
-    title = "Welke boeking?";
+    title = L("Welke boeking?", "Which booking?");
     body = bookingsFor(list, room, mode).map((b) => (
         <button key={b.ref} className="guest" onClick={() => choose(b)}>
           <span className="t">{hm(b.start)}</span>
           <span>
-            <b>{b.shortName}</b> · {b.players} spelers
+            <b>{b.shortName}</b> · {b.players} {L("spelers", "players")}
             <br />
             <span className="e">{b.maskedEmail}</span>
           </span>
-          <span className="tag">Kies</span>
+          <span className="tag">{L("Kies", "Choose")}</span>
         </button>
       ));
   }
   if (stage === "other") {
-    title = "Boeking zoeken";
+    title = L("Boeking zoeken", "Find booking");
     body = (
       <div className="panel" style={{ maxWidth: 560 }}>
         <label htmlFor="plmail" className="note">
-          E-mailadres van de boeker
+          {L("E-mailadres van de boeker", "Email address of the booker")}
         </label>
         <input
           type="email"
@@ -2365,23 +2424,23 @@ function PlayersView({
           autoComplete="off"
           inputMode="email"
           value={email}
-          placeholder="naam@voorbeeld.nl"
+          placeholder={L("naam@voorbeeld.nl", "name@example.com")}
           onChange={(e) => {
             setEmail(e.target.value.trim());
             setMiss(false);
           }}
         />
         <div className="tot">
-          <span className="note">{miss ? "Geen boeking van vandaag op dit adres." : ""}</span>
+          <span className="note">{miss ? L("Geen boeking van vandaag op dit adres.", "No booking today for this address.") : ""}</span>
           <button className="go" disabled={!EMAIL_RE.test(email) || searching} onClick={find}>
-            Zoek
+            {L("Zoek", "Search")}
           </button>
         </div>
       </div>
     );
   }
   if (stage === "add" && booking) {
-    title = "+ speler";
+    title = L("+ speler", "+ player");
     const q = pq?.key === quoteKey ? pq.q : null;
     // Stepper capped by the room policy (Architect 2-6, Vault 4-7, Alchemist 4-6).
     const max = resolveRoomBounds(booking.room)?.max ?? (q && q.max) ?? booking.players + k;
@@ -2391,32 +2450,32 @@ function PlayersView({
           {booking.room} · {hm(booking.start)} · {booking.shortName} ({booking.maskedEmail})
         </span>
         <div className="line two-col" style={{ marginTop: 14 }}>
-          <span>Nu: {booking.players} spelers</span>
-          <b>{q?.ok ? eur(q.currentCents) : "–"}</b>
+          <span>{L(`Nu: ${booking.players} spelers`, `Now: ${booking.players} players`)}</span>
+          <b>{q?.ok ? eur(q.currentCents, ul) : "–"}</b>
         </div>
         <div className="line" style={{ gridTemplateColumns: "minmax(0,1fr) auto auto auto" }}>
-          <span>Erbij</span>
-          <button className="qb" aria-label="Minder" disabled={k <= 1} onClick={() => setK(k - 1)}>
+          <span>{L("Erbij", "Add")}</span>
+          <button className="qb" aria-label={L("Minder", "Less")} disabled={k <= 1} onClick={() => setK(k - 1)}>
             −
           </button>
           <b style={{ fontSize: 24, minWidth: 28, textAlign: "center" }}>{k}</b>
-          <button className="qb" aria-label="Meer" disabled={booking.players + k >= max} onClick={() => setK(k + 1)}>
+          <button className="qb" aria-label={L("Meer", "More")} disabled={booking.players + k >= max} onClick={() => setK(k + 1)}>
             +
           </button>
         </div>
         <div className="line two-col">
-          <span>Wordt: {booking.players + k} spelers</span>
-          <b>{q?.ok ? eur(q.newCents) : "–"}</b>
+          <span>{L(`Wordt: ${booking.players + k} spelers`, `Becomes: ${booking.players + k} players`)}</span>
+          <b>{q?.ok ? eur(q.newCents, ul) : "–"}</b>
         </div>
         {!q ? (
-          <p className="note">Prijs ophalen…</p>
+          <p className="note">{L("Prijs ophalen…", "Fetching price…")}</p>
         ) : q.ok && q.diffCents === 0 ? (
           // EUR 0 (e.g. same price tier, or floored): no card payment, confirm the change directly.
           <>
             <div className="tot">
               <div>
-                <span className="note">Bijbetalen</span>
-                <div className="amt">Geen bijbetaling</div>
+                <span className="note">{L("Bijbetalen", "To pay extra")}</span>
+                <div className="amt">{L("Geen bijbetaling", "Nothing extra to pay")}</div>
               </div>
               <button
                 className="go"
@@ -2432,10 +2491,10 @@ function PlayersView({
                     });
                     const d = await r.json().catch(() => ({}));
                     if (!r.ok || !d.ok) {
-                      setCommitError(d.error === "orders_disabled" || d.error === "DISABLED" ? "Wijzigen staat live nog uit." : "Wijzigen lukte niet. Probeer het opnieuw of meld het bij de balie.");
+                      setCommitError(d.error === "orders_disabled" || d.error === "DISABLED" ? L("Wijzigen staat live nog uit.", "Changing bookings is not live yet.") : L("Wijzigen lukte niet. Probeer het opnieuw of meld het bij de balie.", "The change failed. Try again or tell the desk."));
                       return;
                     }
-                    onDone(`Boeking aangepast: ${booking.players} → ${booking.players + k} spelers`);
+                    onDone(L(`Boeking aangepast: ${booking.players} → ${booking.players + k} spelers`, `Booking changed: ${booking.players} → ${booking.players + k} players`));
                     setStage("mode");
                     setMode(null);
                     setRoom(null);
@@ -2445,18 +2504,18 @@ function PlayersView({
                   }
                 }}
               >
-                {committing ? "Bezig…" : "Bevestig wijziging"}
+                {committing ? L("Bezig…", "Working…") : L("Bevestig wijziging", "Confirm change")}
               </button>
             </div>
             {commitError && <p className="note bad">{commitError}</p>}
           </>
         ) : q.ok && q.diffCents < 100 ? (
-          <p className="note bad">Bedrag te laag voor de pin ({eur(q.diffCents)}). Gebruik Vrij bedrag in de winkelwagen of reken bij de balie af.</p>
+          <p className="note bad">{L(`Bedrag te laag voor de pin (${eur(q.diffCents)}). Gebruik Vrij bedrag in de winkelwagen of reken bij de balie af.`, `Amount too low for the card reader (${eur(q.diffCents, "en")}). Use Free amount in the cart or pay at the desk.`)}</p>
         ) : q.ok ? (
           <div className="tot">
             <div>
-              <span className="note">Bijbetalen</span>
-              <div className="amt">{eur(q.diffCents)}</div>
+              <span className="note">{L("Bijbetalen", "To pay extra")}</span>
+              <div className="amt">{eur(q.diffCents, ul)}</div>
             </div>
             <button
               className="go"
@@ -2468,7 +2527,7 @@ function PlayersView({
                   priceCents: q.diffCents,
                   creditCents: null,
                   kind: "players",
-                  label: `+${k} speler${k > 1 ? "s" : ""} · ${booking.room}`,
+                  label: L(`+${k} speler${k > 1 ? "s" : ""} · ${booking.room}`, `+${k} player${k > 1 ? "s" : ""} · ${booking.room}`),
                   detail: `${hm(booking.start)} · ${booking.shortName} (${booking.players} → ${booking.players + k})`,
                 });
                 setStage("mode");
@@ -2477,18 +2536,18 @@ function PlayersView({
                 setBooking(null);
               }}
             >
-              In winkelwagen
+              {L("In winkelwagen", "Add to cart")}
             </button>
           </div>
         ) : (
           <p className="note">
             {q.reason === "over_max"
-              ? "Maximaal aantal spelers voor deze kamer bereikt."
+              ? L("Maximaal aantal spelers voor deze kamer bereikt.", "Maximum number of players for this room reached.")
               : q.reason === "multi_item"
-                ? "Deze boeking heeft meerdere kamers. Laat dit via de balie of Vrij bedrag in de winkelwagen lopen."
+                ? L("Deze boeking heeft meerdere kamers. Laat dit via de balie of Vrij bedrag in de winkelwagen lopen.", "This booking has several rooms. Handle it at the desk or with Free amount in the cart.")
                 : q.reason === "unavailable"
-                  ? `Prijs niet beschikbaar${q.message ? `: ${q.message}` : ""}.`
-                  : `${booking.room} heeft geen prijs per speler in Quinbook.`}
+                  ? L(`Prijs niet beschikbaar${q.message ? `: ${q.message}` : ""}.`, `Price not available${q.message ? `: ${q.message}` : ""}.`)
+                  : L(`${booking.room} heeft geen prijs per speler in Quinbook.`, `${booking.room} has no price per player in Quinbook.`)}
           </p>
         )}
       </div>
@@ -2497,12 +2556,12 @@ function PlayersView({
   const crumbs = mode && stage !== "mode" ? `${MODES[mode][0]}${room && stage !== "room" && mode !== "other" ? ` › ${room}` : ""}` : "";
   return (
     <>
-      <LiveLoader active={list === null && (stage === "room" || stage === "pick")} label="Boekingen ophalen | Fetching bookings" onRetry={() => setBookingsKey((n) => n + 1)} onClose={() => setStage("mode")} />
+      <LiveLoader active={list === null && (stage === "room" || stage === "pick")} label={L("Boekingen ophalen", "Fetching bookings")} onRetry={() => setBookingsKey((n) => n + 1)} onClose={() => setStage("mode")} />
       <div className="top">
         <div>
           {stage !== "mode" && (
             <button className="back" onClick={back}>
-              ‹ Terug
+              {L("‹ Terug", "‹ Back")}
             </button>
           )}
           <h1 style={stage !== "mode" ? { marginTop: 16 } : undefined}>{title}</h1>
@@ -2531,6 +2590,8 @@ function CodeEntryModal({
   refresh: () => Promise<void>;
   onSell: (found: { product: Product; variant: Variant }) => void;
 }) {
+  const L = useL();
+  const ul = useUiLang();
   const [code, setCode] = useState("");
   const [miss, setMiss] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -2591,14 +2652,14 @@ function CodeEntryModal({
             {variant.size ? ` · ${variant.size}` : ""}
           </h2>
           <p className="found">
-            <b>{eur(variant.priceCents)}</b> <span className="isku">Code {variant.sku}</span>
+            <b>{eur(variant.priceCents, ul)}</b> <span className="isku">Code {variant.sku}</span>
           </p>
           <div className="row">
             <button className="ghost" onClick={() => (setFound(null), setCode(""))}>
-              Andere code
+              {L("Andere code", "Other code")}
             </button>
             <button className="go" onClick={() => onSell(found)}>
-              {soldOut ? "Is op · melden" : "In winkelwagen"}
+              {soldOut ? L("Is op · melden", "Sold out · report") : L("In winkelwagen", "Add to cart")}
             </button>
           </div>
         </div>
@@ -2606,10 +2667,10 @@ function CodeEntryModal({
     );
   }
   return (
-    <div className="modal" role="dialog" aria-label="Code van de care card">
+    <div className="modal" role="dialog" aria-label={L("Code van de care card", "Code on the care card")}>
       <div className="panel codepanel">
-        <h2>Code invoeren</h2>
-        {miss && <p className="bad">Onbekende code</p>}
+        <h2>{L("Code invoeren", "Enter code")}</h2>
+        {miss && <p className="bad">{L("Onbekende code", "Unknown code")}</p>}
         <input
           id="codefield"
           className="codedisplay"
@@ -2627,7 +2688,7 @@ function CodeEntryModal({
         <div className="keypad">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "ok"].map((k) =>
             k === "del" ? (
-              <button key={k} className="ghost" aria-label="Wissen" onClick={() => press(k)}>
+              <button key={k} className="ghost" aria-label={L("Wissen", "Delete")} onClick={() => press(k)}>
                 ⌫
               </button>
             ) : k === "ok" ? (
@@ -2642,7 +2703,7 @@ function CodeEntryModal({
           )}
         </div>
         <button className="ghost" style={{ width: "100%" }} onClick={onClose}>
-          Annuleren
+          {L("Annuleren", "Cancel")}
         </button>
       </div>
     </div>
@@ -2661,6 +2722,8 @@ function FreeAmountModal({
   onAdd: (amountCents: number, vat: 9 | 21, note: string) => void;
   initial?: { amountCents: number; vat: 9 | 21; note: string };
 }) {
+  const L = useL();
+  const ul = useUiLang();
   const [digits, setDigits] = useState(initial ? String(initial.amountCents) : "");
   const [vat, setVat] = useState<9 | 21>(initial?.vat ?? 9);
   const [note, setNote] = useState(initial?.note ?? "");
@@ -2671,13 +2734,13 @@ function FreeAmountModal({
     setDigits((d) => (d + k).replace(/^0+/, "").slice(0, 6));
   };
   return (
-    <div className="modal" role="dialog" aria-label="Vrij bedrag">
+    <div className="modal" role="dialog" aria-label={L("Vrij bedrag", "Free amount")}>
       <div className="panel codepanel" style={{ maxWidth: 520 }}>
-        <h2>Vrij bedrag</h2>
-        <div className="codedisplay">{eur(cents)}</div>
+        <h2>{L("Vrij bedrag", "Free amount")}</h2>
+        <div className="codedisplay">{eur(cents, ul)}</div>
         <div className="keypad">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9", "del", "0", "00"].map((k) => (
-            <button key={k} className="ghost digit" aria-label={k === "del" ? "Wissen" : undefined} onClick={() => press(k)}>
+            <button key={k} className="ghost digit" aria-label={k === "del" ? L("Wissen", "Delete") : undefined} onClick={() => press(k)}>
               {k === "del" ? "⌫" : k}
             </button>
           ))}
@@ -2685,17 +2748,17 @@ function FreeAmountModal({
         <div className="row" style={{ marginBottom: 12 }}>
           {([9, 21] as const).map((r) => (
             <button key={r} className={vat === r ? "go" : "ghost"} style={{ minHeight: 52 }} onClick={() => setVat(r)}>
-              {r}% btw
+              {r}% {L("btw", "VAT")}
             </button>
           ))}
         </div>
-        <input type="text" id="fnote" autoComplete="off" placeholder="Notitie (verplicht)" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+        <input type="text" id="fnote" autoComplete="off" placeholder={L("Notitie (verplicht)", "Note (required)")} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
         <div className="row" style={{ marginTop: 14 }}>
           <button className="ghost" onClick={onClose}>
-            Annuleren
+            {L("Annuleren", "Cancel")}
           </button>
           <button className="go" disabled={!ok} onClick={() => onAdd(cents, vat, note.trim())}>
-            In winkelwagen
+            {L("In winkelwagen", "Add to cart")}
           </button>
         </div>
       </div>
@@ -2703,11 +2766,14 @@ function FreeAmountModal({
   );
 }
 
-// Pickup (Rik, 2026-12-10): paid online orders to hand over at the desk. No prices. "Meegegeven"
-// records the handover in Sherlocked OS; stock is never touched.
+// Pickup (Rik, 2026-12-10): online orders to hand over at the desk. "Meegegeven" records the handover in
+// Sherlocked OS; stock is never touched. Cards as in the shop (Rik, 2026-12-11): where the shop shows a
+// price, the card shows "Betaald" or the amount still open on the WHOLE order (Quinbook cannot split it).
 type PickupLineView = { iOrderItem: number; sku: number; name: string; size: string | null; open: number };
-type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; lines: PickupLineView[] };
-function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => void }) {
+type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; openCents?: number | null; lines: PickupLineView[] };
+function PickupView({ hostId, flash, catalogue }: { hostId: string; flash: (t: string) => void; catalogue: Catalogue | null }) {
+  const L = useL();
+  const ul = useUiLang();
   const [orders, setOrders] = useState<PickupOrderView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<PickupOrderView | null>(null);
@@ -2717,19 +2783,20 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
     fetch("/api/pickup", { cache: "no-store" })
       .then((r) => r.json())
       .then((d: { orders?: PickupOrderView[]; error?: string; since?: string | null }) => {
-        setError(d.error === "guest_data_locked" ? "Pickup staat uit: toegang niet beveiligd" : d.error ? "Pickup niet beschikbaar" : null);
+        setError(d.error === "guest_data_locked" ? L("Pickup staat uit: toegang niet beveiligd", "Pickup is off: access not secured") : d.error ? L("Pickup niet beschikbaar", "Pickup not available") : null);
         setOrders(d.orders ?? []);
       })
-      .catch(() => setError("Geen verbinding"));
-  }, []);
+      .catch(() => setError(L("Geen verbinding", "No connection")));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ul]);
   useEffect(load, [load]);
   const today = new Date().toISOString().slice(0, 10);
-  const label = (d: string) => (d.slice(0, 10) === today ? `Vandaag ${d.slice(11, 16)}` : new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "short" }));
+  const label = (d: string) => (d.slice(0, 10) === today ? `${L("Vandaag", "Today")} ${d.slice(11, 16)}` : new Date(d).toLocaleDateString(ul === "en" ? "en-GB" : "nl-NL", { day: "numeric", month: "short" }));
 
   if (sel) {
     const chosen = sel.lines.filter((l) => (qty[l.iOrderItem] ?? 0) > 0);
     const give = async () => {
-      if (sel.unpaid && !window.confirm("Nog niet betaald. Toch meegeven?")) return;
+      if (sel.unpaid && !window.confirm(L("Nog niet betaald. Toch meegeven?", "Not paid yet. Hand over anyway?"))) return;
       setBusy(true);
       const res = await fetch("/api/pickup/collect", {
         method: "POST",
@@ -2738,8 +2805,8 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
       }).catch(() => null);
       setBusy(false);
       const d = res ? await res.json().catch(() => ({})) : {};
-      if (!res?.ok) return flash(d.error === "pickup_store_missing" ? "Ophalen kan nog niet worden opgeslagen (OS)" : d.error === "too_many" || d.error === "not_open" ? "Al meegegeven of gewijzigd" : "Meegeven lukt niet");
-      flash(`Meegegeven: ${chosen.map((l) => `${qty[l.iOrderItem]}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", ")}`);
+      if (!res?.ok) return flash(d.error === "pickup_store_missing" ? L("Ophalen kan nog niet worden opgeslagen (OS)", "Pickups cannot be saved yet (OS)") : d.error === "too_many" || d.error === "not_open" ? L("Al meegegeven of gewijzigd", "Already handed over or changed") : L("Meegeven lukt niet", "Hand-over failed"));
+      flash(`${L("Meegegeven", "Handed over")}: ${chosen.map((l) => `${qty[l.iOrderItem]}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", ")}`);
       setSel(null);
       setQty({});
       load();
@@ -2747,12 +2814,13 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
     return (
       <>
         <button className="ghost" onClick={() => setSel(null)}>
-          ‹ Terug
+          {L("‹ Terug", "‹ Back")}
         </button>
         <h1>{sel.shortName}</h1>
         <p className="note">
           {label(sel.date)}
-          {sel.unpaid && <span className="tag warn"> Nog betalen</span>}
+          {" · "}
+          <PickupPrice o={sel} />
         </p>
         <div className="pickuplines">
           {sel.lines.map((l) => {
@@ -2782,7 +2850,7 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
         </div>
         <p className="actions">
           <button className="go" disabled={!chosen.length || busy} onClick={give}>
-            Meegegeven
+            {L("Meegegeven", "Handed over")}
           </button>
         </p>
       </>
@@ -2790,28 +2858,64 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
   }
   return (
     <>
-      <LiveLoader active={orders === null && !error} label="Bestellingen ophalen | Fetching orders" onRetry={load} />
+      <LiveLoader active={orders === null && !error} label={L("Bestellingen ophalen", "Fetching orders")} onRetry={load} />
       <h1>Pickup</h1>
       {error && <p className="note">{error}</p>}
-      {orders && !orders.length && !error && <p className="note">Niets op te halen.</p>}
+      {orders && !orders.length && !error && <p className="note">{L("Niets op te halen.", "Nothing to collect.")}</p>}
       {orders?.map((o) => (
-        <button
-          key={o.iOrder}
-          className="guest"
-          onClick={() => {
-            setSel(o);
-            setQty(Object.fromEntries(o.lines.map((l) => [l.iOrderItem, l.open])));
-          }}
-        >
-          <span className="t">{label(o.date)}</span>
-          <span>
-            <b>{o.shortName}</b>
-            <br />
-            <span className="e">{o.lines.map((l) => `${l.open}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", ")}</span>
-          </span>
-          <span className={`tag ${o.unpaid ? "warn" : ""}`}>{o.unpaid ? "Nog betalen" : "Open"}</span>
-        </button>
+        <section key={o.iOrder} className="pickuporder">
+          <p className="pickuphead">
+            <b>{label(o.date)}</b> {o.shortName}
+          </p>
+          <div className="grid">
+            {o.lines.map((l) => {
+              const found = catalogue ? findVariantBySku(catalogue, l.sku) : null;
+              const sub = [l.size, l.open > 1 ? `${l.open}×` : null].filter(Boolean).join(" · ");
+              return (
+                <button
+                  key={l.iOrderItem}
+                  className="tile"
+                  onClick={() => {
+                    setSel(o);
+                    setQty(Object.fromEntries(o.lines.map((x) => [x.iOrderItem, x.open])));
+                  }}
+                >
+                  {found ? <Swatch p={found.product} src={found.variant.imageUrl ?? undefined} /> : <div className="sw"><img src="/logo-mark.png" alt="" /></div>}
+                  <span>
+                    <b>
+                      <Title name={found?.product.name ?? l.name} />
+                    </b>
+                    {sub && (
+                      <>
+                        <br />
+                        <span className="sub">{sub}</span>
+                      </>
+                    )}
+                  </span>
+                  <span className="price">
+                    <PickupPrice o={o} />
+                  </span>
+                  <span className="isku">Code {l.sku}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       ))}
+    </>
+  );
+}
+
+/** The price slot of a Pickup card: "Betaald", or the open amount of the whole order. */
+function PickupPrice({ o }: { o: { unpaid?: boolean; openCents?: number | null; lines: unknown[] } }) {
+  const L = useL();
+  const ul = useUiLang();
+  if (!o.unpaid) return <span className="paid">{L("Betaald", "Paid")}</span>;
+  if (o.openCents == null) return <span className="tag warn">{L("Nog betalen", "Still to pay")}</span>;
+  return (
+    <>
+      {eur(o.openCents, ul)}
+      {o.lines.length > 1 && <span className="sub"> · {L("hele bestelling", "whole order")}</span>}
     </>
   );
 }

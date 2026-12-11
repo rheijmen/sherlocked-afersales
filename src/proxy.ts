@@ -44,7 +44,7 @@ export async function proxy(request: NextRequest) {
   if (cfg.misconfigured) {
     logGateProblems(cfg.problems);
     // No whitelist and no usable codes: closed, never open by accident.
-    if (!allow.ips.length) return NextResponse.json({ error: "device_gate_misconfigured" }, { status: 503 });
+    if (!allow.ips.length) return NextResponse.json({ error: "device_gate_misconfigured", reason: "list_unavailable", ip, adminRoute: false }, { status: 503 });
   }
   // With a whitelist the visitor is told their own address (as the cockpit's blocked page does), so
   // an admin knows what to add in OS. adminRoute: whether a code can be entered at all.

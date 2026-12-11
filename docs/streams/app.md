@@ -518,10 +518,39 @@ Online upsells and items staff added to a booking both show (order must have a b
 
 The host name in the rail is now one button ("<name>" with "Solo: <reader> · Menu ▾") that opens a menu: Solo (opens the existing reader picker; "Solo koppelen | Connect Solo" when none), Help (opens the existing questions chat), Refresh (hard refresh, same cart/payment guard), Uitloggen | Log out (same guard as before: confirm with a cart, refused during a payment), and the version line. Previously in that place: the host name, "Uitloggen" and the Solo button (with the tablet name); all three are in the menu (the tablet name shows under the Solo item). The floating "Vragen?" button stays on the Vouchers screen: it is guest-facing. The footer line is gone inside the shop (login screens only), and the 40 px bottom padding in `.main` is removed. Pickup has its own bag icon. Rail fits the iPad mini 4 height (768 px) with Pickup on (checked at 1024x768).
 
-## Backlog: light/dark mode (plan only, Rik 2026-12-10: "laat even als plan bestaan")
+## Light/dark mode (was backlog; built 2026-12-10, see "Menu: language and theme per host")
 
 Not built. Estimate 6-10 h (+~2 h for a separate gold for light). Work: a light palette for the `:root` variables (`--bg`, `--panel`, `--tile`, `--line`, `--ink`, `--mut`) with a darker gold for text on white; convert ~63 hard-coded colours in globals.css (tags, Solo art, overlays, warnings) and a few inline colours to variables; outline/shadow for the white Solo illustration; check voucher tiles and gold amounts, product photos (dark/white backgrounds), spinner, overlays and modals; a toggle in the host menu, remembered per tablet (localStorage) or following the iPad setting (`prefers-color-scheme`); contrast pass on the iPad mini 4 in both modes.
 
 ## Rail: add-to-cart flight, full-width gold cart, outlined selection (Rik, 2026-12-10)
 
 Adding an item shows the white bar for ~0.65 s, then it flies into the cart block and shrinks (0.5 s, transform/opacity only, pointer-events none); on arrival the cart bumps and its counter updates. prefers-reduced-motion: no flight, the bar plus the counter. The cart block is full rail width and always gold filled with dark text; the selected menu item is dark with a gold outline and gold text (one filled gold block in the rail). Rail fits 768 px with Pickup on.
+
+## Menu: language and theme per host (Rik, 2026-12-10)
+
+Rik: "Ik wil graag in het menu de taal switch ook hebben. En wellicht toch ook de Licht/donker switch. Deze instellingen worden onthouden voor deze hosts. Ze staan op zich ook vermeld in OS/Mijn Sherlocked."
+
+- Menu behind the host name: rows "Taal | Language" (NL / EN) and "Weergave / Theme" (Donker / Licht).
+- Remembered per host id in `src/lib/host-prefs.ts` (localStorage key `aftersales.hostPrefs.v1`, per tablet). Applied on login; logout returns to NL + dark (login screens always use the house default). The NL/EN switch on the voucher and terms screens stays a per-guest switch and is not saved.
+- Light theme (Rik: "pak inspiratie bij OS"): colours from Sherlocked OS light mode (paper #f6f1e8, panels #fffdf9, brass hairlines, dark gold #8f6a0c with paper text on gold, active nav = panel + gold). `:root[data-theme=light]` overrides the colour variables; hard-coded colours in globals.css became variables (`--ongold`, `--rail`, `--field`, `--chip`, `--warnbg`, `--warnink`, `--badink`, `--goldfaint`, `--glow`). Gold is darker in light mode so gold amounts stay readable on white. Status-bar colour follows the theme. Print sheet, scanner, Solo art and DEMO tag unchanged.
+- Not across tablets yet: a host's choice lives on the tablet where it was made. "My Sherlocked" in OS is plan only; when OS gets a host table, the same two values move there and `host-prefs.ts` is the only seam to swap.
+- Full EN host UI (Rik: "JA. Maar bij 'Vouchers' kan de host alsnog kiezen voor Nederlands (instructies > Duidelijk)"): two languages in HostApp. `uiLang` = host choice from the menu; every host-facing string goes through `L(nl, en)` (`src/lib/ui-lang.ts`, ~200 strings), amounts and dates follow it. `lang` = guest language for the voucher flow (Vouchers, terms, "Duidelijk", FAQ chat, room prices); it starts in the host's language and the in-screen NL/EN switch changes only the guest flow. Before login (Login, Enrol, Solo picker, footer) stays bilingual: no host language yet. Rail category names stay English (from config).
+
+## Fix: code field on the blocked screen while no codes exist (2026-12-11)
+
+Rik saw "Connect this iPad | Koppel deze iPad" with a code field on production (23:47 UTC) while DEVICE_CODES is removed. Cause: when the catalogue request was refused first (catErrorKind "device"), or on the 503 `device_gate_misconfigured`, the screen got no refusal details and `adminRoute !== false` showed the code field.
+
+- `src/lib/gate-refusal.ts`: one reading of any gate refusal (`gateInfoFrom`) for every route, and one screen model (`enrolView`). The code field only appears when the server says `adminRoute: true`.
+- Proxy: with no codes and the whitelist empty or unreadable (a cold start without a cached list), 503 now carries `reason: "list_unavailable"`, the visitor's `ip` and `adminRoute: false`. The screen shows "Geen toegang vanaf hier", the address, "the list cannot be read right now, try again in a minute" and a Try again button. The cached catalogue is kept on that 503; only a 401 wipes the device data.
+- The log line for missing codes no longer says "every API route answers 503"; it now says the code route is off and access is by whitelist only.
+- Tests: tests/gate-refusal.test.ts; tests/ip-allowlist.test.ts (503 on config/catalogue/guests carries ip and no code route; catalogue refusal equals config refusal). Browser check: both screens, 0 code fields.
+
+## Pickup as shop cards with the open order amount (Rik, 2026-12-11), step 1 of 2
+
+Rik: "Het is niet nodig om het wiel opnieuw uit te vinden. Volgens mij kunnen we de Cards op een zelfde manier laten zien. Maar dan in plaats van een prijs staat er 'Betaald' (of Paid) of een bedrag. Dat bedrag kun je dan afrekenen, net als een extra speler."
+
+- One block per order (date + guest), with a shop card per line: photo, name on two lines, size and quantity, small code.
+- The price slot shows "Betaald | Paid" (host language), or the amount still open on the WHOLE Quinbook order (`total - totalPayed`, `openCentsOf` in lib/pickup.ts, in cents, no float drift). With more than one line on the order it adds "· hele bestelling | whole order", because Quinbook cannot split the amount per item. Unknown totals show "Nog betalen". This lifts the earlier "no prices in Pickup" rule only for that open amount.
+- The detail screen shows the same amount next to the date.
+- Demo: 900001/900002 paid; 900003 has 25.00 open (desk booking, hat added later); 900004 has two items with 37.50 open on the order.
+- Step 2 (pay the open amount on the Solo, record it in Quinbook, hand over) is being built; the sale-log format is waiting on the OS orchestrator.
