@@ -582,3 +582,25 @@ Production follows `release/test-payment` (head d9e02fa = ffdff64 + c440ab7 + a1
 - the not-bookable guard
 - customer routes R1/R2, both OFF (QUINBOOK_CUSTOMER_FROM_BOOKING, WALKIN_SALES_ENABLED and QUINBOOK_WALKIN_CUSTOMER_ID not set)
 Pickup (cards, cart route, PICKUP_PAY_ENABLED) is on stream/app only.
+
+## Log out after every sale and after 9 idle minutes (Rik, 2026-12-11)
+
+Rik: "Ja uitloggen na elke verkoop, en 9 minuten". Commission is tied to the logged-in host.
+- Before this there was no idle handling. After a sale the Done screen had a "Klaar, uitloggen" button, but the rail stayed usable, so a host could carry on selling as the same host.
+- Now:
+  - On the Done screen (paid, EUR 0, Pickup paid) the rail is locked; the only way on is "Klaar, uitloggen".
+  - A Players change without payment and a Pickup hand-over log out at once.
+  - The last confirmation stays visible as a toast on the login screen.
+- Idle (`src/lib/idle.ts`, wired in HostApp):
+  - Every touch (pointerdown, touchstart, keydown) stores a wall-clock timestamp. A 1 s interval, plus `visibilitychange`, `pageshow` and `focus`, compares it with now.
+  - 30 s before the limit: one dialog "Uitloggen over N s" with "Ik ben er nog | I'm still here". At the limit: reset() logs out and empties the cart, back to "Wie verkoopt".
+  - Never while a payment is on the Solo (step "pay") or a test payment runs; the time restarts after it.
+  - Back from the background / iPad sleep: iOS freezes timers, so the first check after waking sees the real elapsed time and logs out at once, with no warning first, when the limit has passed.
+- Setting: IDLE_LOGOUT_MINUTES (whole minutes 1..120, default 9) via /api/config `idleMinutes`. An OS After Sales setting is a possible later move.
+- Tested: tests/idle.test.ts. Browser with Playwright's fake clock:
+  - warning at 8:31 with countdown; "Ik ben er nog" dismisses it
+  - logged out at 9:00
+  - a 20-minute jump without timers plus visibilitychange: logged out at once, no warning
+  - Done screen: rail locked
+  - Pickup hand-over: logged out, toast visible
+- Not tested on a real iPad: touch detection in the home-screen PWA, and the return after the iPad slept.
