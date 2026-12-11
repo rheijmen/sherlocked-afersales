@@ -432,3 +432,11 @@ Status: PLAN ONLY (Rik, 2026-12-10: "Hou het bij een plan"). Nothing is built. E
 - Execution: handed over to the new session "Sherlocked OS Orchestrator" (session_01TywKbXKTeVfFFM6sQtRb4F) on 2026-12-10.
 - Hosted games per host: Rik (2026-12-11) "We tellen alle gehoste games": every game hosted counts. Proposed reading: every played slot in a room during the host's rostered shift on that room (L1nda shift x Quinbook slot); to confirm cancelled/no-show slots and two-room shifts. Earlier note: derive from L1nda shifts (one shift = one or more games per room?) or from Quinbook slots per shift. To verify in phase 2.
 - Nmbrs deep links for annual statements: to verify.
+
+## Handover status from the OS orchestrator (2026-12-11)
+Reported by session "Sherlocked OS Orchestrator" (session_01TywKbXKTeVfFFM6sQtRb4F); OS work continues there.
+| Item | Status | Evidence (as reported) |
+|---|---|---|
+| Month close | Live. Closers = admins on AFTERSALES_EMAILS (Rik, Victor, Marcello, Ella); Gunnar pending with Rik | OS PR #41, 7b7ec09, migration 0020, deploy run 48680689886 |
+| Host login (L1nda) | Merged and migrated, deploy running. Nightly sync; Beurs Settings > Integrations shows counts of active hosts, missing and duplicate e-mails. Hosts with a missing/duplicate e-mail cannot log in. | OS PR #42, ba2c781, migration 0021 |
+| Hosted games | Rik (2026-12-11, via OS orchestrator): one L1nda shift = one hosted game. Replaces the slot-based reading proposed above. | stream B2 building |
