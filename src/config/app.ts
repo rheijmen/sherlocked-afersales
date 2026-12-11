@@ -123,11 +123,12 @@ export const ROOMS = ["The Architect", "The Vault", "The Alchemist", "Sherlock's
  * (rheijmen/sherlocked-hostcockpit lib/rooms.js, 2026-12-09). Used for today's guest list.
  */
 /**
- * Players flow (Rik via the sumup stream, 2026-12-11): a group stays under "Speelt nu" this long after its
- * computed end, so a group still in or just out of the room can still buy extra players. Default 30 min,
- * PLAYERS_NOW_GRACE_MINUTES overrides (whole minutes 0..120). The voucher picker keeps "Net klaar".
+ * Players flow (Rik, 2026-12-11: "uitloop tot het volgende slot. Dan zitten we safe."): a group stays under
+ * "Speelt nu" until the next booked group in the same room starts. Cap for the last group of the day or a
+ * long gap: computed end + PLAYERS_NOW_GRACE_MINUTES (whole minutes 0..120, default 90; proposal, Rik to
+ * confirm). The voucher picker keeps "Net klaar".
  */
-export const PLAYERS_NOW_GRACE_MINUTES_DEFAULT = 30;
+export const PLAYERS_NOW_GRACE_MINUTES_DEFAULT = 90;
 export function playersNowGraceMinutes(env: Record<string, string | undefined> = process.env): number {
   const raw = (env.PLAYERS_NOW_GRACE_MINUTES ?? "").trim();
   const n = Number(raw);
