@@ -573,3 +573,12 @@ Rik, after the demo: "het ziet eruit alsof er een hele andere manier van afreken
 - Known limit: a refund or adopt gives new order-item ids, so earlier hand-overs do not carry over to the successor. Rare; left for later.
 - Not tested against live Quinbook: the payment post on a real pickup order, the mixed cart split, and the 409 successor path. First real test: one EUR 1 payment on a TEST order with Rik present. Not now.
 - Tests: tests/pickup-pay.test.ts, tests/pickup-book.test.ts (Pickup only, mixed split, partial-failure message), tests/pickup.test.ts (demo paid). Browser (demo, switch on): card into the cart ("In winkelwagen"), mixed cart Pickup € 25,00 + Dream Journal € 12,50 = € 37,50, simulated pay, "Nu meegeven", card shows "Betaald".
+
+## Production branch (2026-12-11)
+
+Production follows `release/test-payment` (head d9e02fa = ffdff64 + c440ab7 + a12f180 + d9e02fa, deployed by the orchestrator, dpl_2KATRfUUzk9oE6drY5oVdvwnmK4s), not stream/app. Rik OK'd the push in this session ("Ja, push release"). Production fixes are built on that branch base and merged into stream/app, so they cherry-pick cleanly. Live on production:
+- the test payment of €1 in the host menu
+- the €1-cap refusal before logging
+- the not-bookable guard
+- customer routes R1/R2, both OFF (QUINBOOK_CUSTOMER_FROM_BOOKING, WALKIN_SALES_ENABLED and QUINBOOK_WALKIN_CUSTOMER_ID not set)
+Pickup (cards, cart route, PICKUP_PAY_ENABLED) is on stream/app only.
