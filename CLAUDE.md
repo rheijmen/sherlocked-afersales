@@ -19,11 +19,12 @@ Option C is chosen (see docs/DECISIONS.md): a touch-first host PWA (Next.js on V
 - Anything irreversible, anything that costs money, anything that touches real guests or hosts: stop and ask Rik first.
 - Report in a table: question, what was tried, result, evidence (request/response, error code), conclusion. Evidence beats opinions.
 - Keep docs/DECISIONS.md current: only decisions Rik took, with date.
+- Deploys have one owner (Rik, 2026-12-11): the orchestrator. Streams never deploy and never change Vercel settings; production is built from `release/test-payment` only, one deploy at a time, each with Rik's OK in the orchestrator session. Rules and log: docs/DEPLOYS.md.
 
 ## Facts you need
-- Vouchers: value voucher, credit deducted from the booking, remainder not refunded, no day restrictions, never stackable, valid only for the Beurs rooms and Sherlock's Brain Fog (not games or merch).
+- Vouchers: value voucher, credit deducted from the booking, a remaining balance stays on the voucher until it expires (Rik, 2026-12-10: fine; never paid out in cash), no day restrictions, never stackable, valid only for the Beurs rooms and Sherlock's Brain Fog (not games or merch).
 - Amounts (Rik, 2026-12-08): six fixed voucher items, credit 100, 125, 150, 200, 225, 250; the guest pays 85% (85.00, 106.25, 127.50, 170.00, 191.25, 212.50). No free amount (Quinbook requires a fixed value and price per item). Credit and price are two separate numbers. SumUp declines card payments under EUR 1.00.
-- VAT: all these products are 9%. The voucher is single-purpose: VAT is due at sale, on the amount paid. Redeeming it on a booking must not count VAT again in reports. Accountant still has to confirm.
+- VAT (Rik, 2026-12-10): clothing and games 21%; only the booklet and the vouchers 9% (the vouchers because they are only valid for the Beurs rooms). The voucher is single-purpose: VAT is due at sale, on the amount paid. Redeeming it on a booking must not count VAT again in reports. Accountant still has to confirm.
 - Host commission: EUR 10 gross per voucher sold, none on merch or games. Needs every sale tied to a host.
 - Merch: fixed prices, no discount.
 - The Quinbook service account exists. The Quinbook connector once returned 403 on creating a value ("cash") coupon; creating discount coupons by API was proven in August 2026. Find out what the 403 really is.
