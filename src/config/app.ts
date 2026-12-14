@@ -119,10 +119,6 @@ export function visibleCategories(host: Host | null, location: LocationId): AppC
 export const ROOMS = ["The Architect", "The Vault", "The Alchemist", "Sherlock's Brain Fog"] as const;
 
 /**
- * Quinbook iEvent per room and the game length (minutes), as the host cockpit uses them
- * (rheijmen/sherlocked-hostcockpit lib/rooms.js, 2026-12-09). Used for today's guest list.
- */
-/**
  * Players flow (Rik, 2026-12-11: "uitloop tot het volgende slot. Dan zitten we safe."): a group stays under
  * "Speelt nu" until the next booked group in the same room starts. Cap for the last group of the day or a
  * long gap: computed end + PLAYERS_NOW_GRACE_MINUTES (whole minutes 0..120, default 90; proposal, Rik to
@@ -135,6 +131,10 @@ export function playersNowGraceMinutes(env: Record<string, string | undefined> =
   return raw !== "" && Number.isInteger(n) && n >= 0 && n <= 120 ? n : PLAYERS_NOW_GRACE_MINUTES_DEFAULT;
 }
 
+/**
+ * Quinbook iEvent per room and the game length (minutes), as the host cockpit uses them
+ * (rheijmen/sherlocked-hostcockpit lib/rooms.js, 2026-12-09). Used for today's guest list.
+ */
 export const ROOM_EVENTS: Record<number, { room: (typeof ROOMS)[number]; gameMinutes: number }> = {
   12943: { room: "The Architect", gameMinutes: 60 },
   12770: { room: "The Vault", gameMinutes: 80 },
