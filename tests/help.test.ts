@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commissionLines, commissionText, linkPhones, parseOnCall } from "@/lib/help";
+import { commissionLines, commissionText, linkPhones, paidCommission, parseOnCall } from "@/lib/help";
 
 describe("commission per category (OS aftersales_commission_rules)", () => {
   const rows = [
@@ -57,5 +57,18 @@ describe("phone numbers as tel: links", () => {
   });
   it("leaves times and short numbers alone", () => {
     expect(linkPhones("Na 22:00 tot 23:30, kamer 12").every((p) => p.kind === "text")).toBe(true);
+  });
+});
+
+describe("Help shows only what is paid out (Rik, 2026-12-15)", () => {
+  it("today's rules give one line: Vouchers € 10", () => {
+    const rows = ["vouchers:1000", "clothing:0", "shop:0", "specials:0"].map((x) => ({ category_id: x.split(":")[0], type: "amount", value: Number(x.split(":")[1]), valid_from: "2026-12-01" }));
+    const paid = paidCommission(commissionLines(rows, "2026-12-15"));
+    expect(paid.map((l) => [l.category, commissionText(l, "en")])).toEqual([["vouchers", "€ 10 per item"]]);
+  });
+  it("a future rule above zero shows up by itself", () => {
+    const rows = [{ category_id: "clothing", type: "amount", value: 200, valid_from: "2027-01-01" }];
+    expect(paidCommission(commissionLines(rows, "2026-12-31"))).toEqual([]);
+    expect(paidCommission(commissionLines(rows, "2027-01-01")).map((l) => l.category)).toEqual(["clothing"]);
   });
 });

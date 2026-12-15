@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { commissionText, linkPhones, type CommissionLine, type OnCall } from "@/lib/help";
+import { commissionText, linkPhones, paidCommission, type CommissionLine, type OnCall } from "@/lib/help";
 
 // Host help for problems (Rik, 2026-12-15), behind Help in the menu. Short tap-to-open questions with
 // 2-3 steps. Two answers are live from OS (/api/help): commission per category and the On Call list.
@@ -119,23 +119,22 @@ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () =>
       q: L("Waar krijg ik commissie op?", "What earns commission?"),
       body: (
         <>
+          {/* Only what is paid out (Rik, 2026-12-15): categories whose live rule is above EUR 0, nothing else. */}
           {data?.commission ? (
-            <ul className="helplist">
-              {data.commission.map((c) => (
-                <li key={c.category}>
-                  {L(...(CATEGORY_NAME[c.category] ?? [c.category, c.category]))}: <b>{commissionText(c, lang)}</b>
-                </li>
-              ))}
-            </ul>
+            paidCommission(data.commission).length ? (
+              <ul className="helplist">
+                {paidCommission(data.commission).map((c) => (
+                  <li key={c.category}>
+                    {L(...(CATEGORY_NAME[c.category] ?? [c.category, c.category]))}: <b>{commissionText(c, lang)}</b>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="note">{L("Nu geen commissie.", "No commission right now.")}</p>
+            )
           ) : (
             <p className="note">{loaded ? L("Bedragen nu niet te laden.", "Amounts cannot be loaded now.") : L("Laden…", "Loading…")}</p>
           )}
-          <p className="note">
-            {L(
-              "Alleen betaalde verkopen die in Quinbook geboekt zijn. Weggeven, Pickup en het testaccount tellen nooit mee. Een terugboeking gaat eraf in de maand waarin hij gebeurt.",
-              "Only paid sales that are booked in Quinbook. Giveaways, Pickup and the test account never count. A refund is deducted in the month it happens.",
-            )}
-          </p>
         </>
       ),
     },
