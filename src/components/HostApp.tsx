@@ -3394,7 +3394,7 @@ function PickupView({ hostId, flash, catalogue, onAdd, inCart, onHandedOver }: {
                   key={l.iOrderItem}
                   className={`tile ${inCart.includes(o.iOrder) ? "incart" : ""}`}
                   // Paid: hand over. Open: the amount goes in the cart, as an extra player does.
-                  onClick={() => (!o.unpaid ? openOrder(o) : onAdd && o.openCents ? onAdd(o) : flash(L("Nog niet betaald", "Not paid yet")))}
+                  onClick={() => (!o.unpaid ? openOrder(o) : onAdd && o.openCents ? onAdd(o) : flash(L("Nog niet betaald", "Not paid yet"), "error"))}
                 >
                   {found ? <Swatch p={found.product} src={found.variant.imageUrl ?? undefined} /> : <div className="sw"><img src="/logo-mark.png" alt="" /></div>}
                   <span>
