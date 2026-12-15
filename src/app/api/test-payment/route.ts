@@ -3,7 +3,8 @@ import { parseLocation } from "@/config/app";
 import { deviceFromHeaders, DEVICE_READER_HEADER } from "@/lib/device-gate";
 import { fixedReaders } from "@/lib/device-binding";
 import { findHost } from "@/lib/hosts";
-import { isPairedReader } from "@/lib/readers";
+import { isPairedReader, readerStatus } from "@/lib/readers";
+import { readerErrorCode } from "@/lib/payment/reader-errors";
 import { testPaymentRefusal, testPayments } from "@/lib/test-payment-runtime";
 import type { TestPaymentState } from "@/lib/test-payment";
 
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
   const readerId = (device && fixedReaders().get(device)) || req.headers.get(DEVICE_READER_HEADER) || (typeof body.readerId === "string" ? body.readerId : "");
   if (!readerId) return NextResponse.json({ error: "reader_required" }, { status: 400 });
   if (!(await isPairedReader(readerId).catch(() => false))) return NextResponse.json({ error: "unknown_reader" }, { status: 400 });
+  if ((await readerStatus(readerId))?.online === false) return NextResponse.json({ error: "reader_offline" }, { status: 409 });
   try {
     const r = await (await testPayments()).start({
       hostId: host.id,
@@ -35,6 +37,8 @@ export async function POST(req: Request) {
     if (!r.ok) return NextResponse.json(r, { status: 429 });
     return NextResponse.json({ ok: true, payment: view(r.state) }, { status: 201 });
   } catch (e) {
+    const code = readerErrorCode(e);
+    if (code) return NextResponse.json({ error: code }, { status: 409 });
     console.error("test payment start failed", e instanceof Error ? e.message.slice(0, 160) : "error");
     return NextResponse.json({ error: "test_payment_failed" }, { status: 502 });
   }

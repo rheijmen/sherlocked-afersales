@@ -52,6 +52,11 @@ export type Sale = {
   payment: { transactionCode: string; transactionId: string; tipCents: number } | null;
   /** Set when one request claims the Quinbook booking of a paid sale (compare-and-set, see SaleLog.updateIf). */
   bookingClaimAt?: string | null;
+  /**
+   * What SumUp said on the poll that returned this sale (pending/successful/failed). Not stored: set on
+   * the returned copy only, so the tablet never shows "laat de gast pinnen" after SumUp says paid.
+   */
+  providerStatus?: "pending" | "successful" | "failed";
   /** When the payment was confirmed (OS sold_at). */
   paidAt?: string | null;
   order: { orderId: number; orderNumber: string | null } | null;
@@ -149,4 +154,5 @@ export type StartSaleResult =
   | { ok: false; error: "not_bookable"; reason: NotBookableReason }
   /** Total above the SumUp safety cap (SUMUP_MAX_AMOUNT_CENTS): refused before anything is logged or written. */
   | { ok: false; error: "above_cap"; capCents: number }
-  | { ok: false; error: "payment_misconfigured" };
+  | { ok: false; error: "payment_misconfigured" }
+  | { ok: false; error: "reader_offline" | "reader_busy" };

@@ -7,7 +7,7 @@ import { findHost } from "@/lib/hosts";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
 import { invalidatePickupCache, pickupPayEnabled, pickupPayInfos } from "@/lib/pickup-server";
 import { playersQuotesFor } from "./pricing";
-import { isPairedReader } from "@/lib/readers";
+import { isPairedReader, readerStatus } from "@/lib/readers";
 import { serverEnv } from "@/lib/env";
 import { osDb, osDbEnabled } from "@/lib/os-db";
 import { createOsSaleLog } from "./os-log";
@@ -70,6 +70,7 @@ export const saleService = createSaleService({
   freshCatalogue: getFreshCatalogue,
   findHost: (id) => findHost(id),
   isReader: (id) => isPairedReader(id),
+  readerOnline: async (id) => (await readerStatus(id))?.online ?? null,
   payment: sumupProvider,
   orders: {
     ...quinbookOrderBooker,

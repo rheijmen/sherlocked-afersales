@@ -1,5 +1,6 @@
 import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host } from "@/config/app";
 import { DuplicateSaleError } from "./types";
+import { readerErrorCode } from "@/lib/payment/reader-errors";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
@@ -40,6 +41,11 @@ export type SaleServiceDeps = {
    * null: the configured value is invalid, so no card payment is started at all. Undefined: no cap (tests).
    */
   maxAmountCents?: number | null;
+  /**
+   * Is this Solo online right now (SumUp reader status)? false: refused before the sale is logged.
+   * null: unknown (older firmware, SumUp error): the start itself decides.
+   */
+  readerOnline?: (readerId: string) => Promise<boolean | null>;
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
   findHost?: (id: string) => Promise<Host | null>;
 };
@@ -169,6 +175,8 @@ export function createSaleService(deps: SaleServiceDeps) {
         if (!req.readerId) return { ok: false, error: "reader_required" };
         const known = deps.isReader ? await deps.isReader(req.readerId) : true;
         if (!known) return { ok: false, error: "unknown_reader" };
+        // An empty or switched-off Solo still looks paired: ask SumUp before anything is logged.
+        if (deps.readerOnline && (await deps.readerOnline(req.readerId)) === false) return { ok: false, error: "reader_offline" };
         readerId = req.readerId;
       }
 
@@ -233,7 +241,17 @@ export function createSaleService(deps: SaleServiceDeps) {
         if (!(await writeIf(sale, { status: "paying", checkoutId: null }))) return { ok: true, sale: await stored(sale) };
         return { ok: true, sale: await book(sale) };
       }
-      return { ok: true, sale: await startAttempt(sale) };
+      try {
+        return { ok: true, sale: await startAttempt(sale) };
+      } catch (e) {
+        // Nothing was charged: the Solo refused the amount. Close the sale, tell the host why.
+        const code = readerErrorCode(e);
+        sale.status = "failed";
+        sale.lastError = code ?? "start_failed";
+        await deps.log.update(sale);
+        if (code) return { ok: false, error: code };
+        throw e;
+      }
     },
 
     poll,
@@ -260,14 +278,23 @@ export function createSaleService(deps: SaleServiceDeps) {
     }
   }
 
-  /** Advance a sale: read the payment result, auto-retry a decline, book after payment. */
+  /** Advance a sale and tell the caller what SumUp said on this poll (providerStatus, not stored). */
   async function poll(saleId: string): Promise<Sale | null> {
+    let seen: Sale["providerStatus"];
+    const out = await advance(saleId, (s) => (seen = s));
+    if (out && seen) out.providerStatus = seen;
+    return out;
+  }
+
+  /** Advance a sale: read the payment result, auto-retry a decline, book after payment. */
+  async function advance(saleId: string, onResult: (s: NonNullable<Sale["providerStatus"]>) => void): Promise<Sale | null> {
     const sale = await deps.log.get(saleId);
     if (!sale) return null;
 
     if (sale.status === "paying" && sale.checkoutId) {
       const checkoutId = sale.checkoutId;
       const result = await deps.payment.getResult(checkoutId);
+      onResult(result.status);
       // Every transition below only applies while the sale is still on this checkout.
       const onThisCheckout: SaleCondition = { status: "paying", checkoutId };
       if (result.status === "successful") {
@@ -282,7 +309,12 @@ export function createSaleService(deps: SaleServiceDeps) {
         }
         next.status = "paid";
         next.paidAt = now().toISOString();
-        if (!(await writeIf(next, onThisCheckout))) return stored(sale);
+        if (!(await writeIf(next, onThisCheckout))) {
+          const cur = await stored(sale);
+          // Another poll moved it on (normal), or the write is broken (the 2026-12-15 bug): say which.
+          if (cur.status === "paying" && cur.checkoutId === checkoutId) console.error("SumUp says paid but the sale could not be marked paid", { saleId: sale.id });
+          return cur;
+        }
         return claimAndBook(next);
       } else if (result.status === "failed") {
         const reason = sale.cancelRequested ? "cancelled" : result.reason;
