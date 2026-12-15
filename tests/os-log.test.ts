@@ -50,6 +50,21 @@ function fakeSql(opts: { failInsertSale?: boolean; failUpdates?: number } = {}) 
         if (!sessions.has(p[0] as string)) sessions.set(p[0] as string, { state: JSON.parse(p[1] as string), updated_at: Date.now() });
         return [];
       }
+      if (q.startsWith("update aftersales_app_sessions") && q.endsWith("returning sale_id")) {
+        // Compare-and-set (updateIfQuery): evaluate the WHERE like Postgres would.
+        const s = sessions.get(p[0] as string);
+        if (!s) return [];
+        const st = s.state as Sale;
+        const arg = (re: RegExp) => p[Number(q.match(re)![1]) - 1];
+        let ok = st.status === p[2];
+        if (q.includes("state->>'checkoutId' is null")) ok &&= st.checkoutId == null;
+        if (/state->>'checkoutId' = \$(\d+)/.test(q)) ok &&= st.checkoutId === arg(/state->>'checkoutId' = \$(\d+)/);
+        if (/'bookingClaimAt', ''\) < \$(\d+)/.test(q)) ok &&= (st.bookingClaimAt ?? "") < (arg(/'bookingClaimAt', ''\) < \$(\d+)/) as string);
+        if (q.includes("'cancelRequested', 'false') <> 'true'")) ok &&= !st.cancelRequested;
+        if (!ok) return [];
+        Object.assign(s, { state: JSON.parse(p[1] as string), updated_at: Date.now() });
+        return [{ sale_id: p[0] }];
+      }
       if (q.startsWith("update aftersales_app_sessions")) {
         const s = sessions.get(p[0] as string);
         if (s) Object.assign(s, { state: JSON.parse(p[1] as string), updated_at: Date.now() });
@@ -195,7 +210,8 @@ describe("OS sale log through the sale service", () => {
   });
 
   it("retries a failed OS update on the next poll, without blocking the sale", async () => {
-    const db = fakeSql({ failUpdates: 2 });
+    // Three OS writes fail: paid, paid again with the booking claim, booked.
+    const db = fakeSql({ failUpdates: 3 });
     const svc = service(db.client, [ok]);
     const r = await svc.start(voucherReq());
     const id = r.ok ? r.sale.id : "";

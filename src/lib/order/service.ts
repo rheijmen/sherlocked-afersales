@@ -4,7 +4,7 @@ import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
 import { bookingRefs, quoteCart } from "./quote";
-import type { GuestDirectory, OrderBooker, Sale, SaleLog, SaleRequest, StartSaleResult } from "./types";
+import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, type SaleCondition, type SaleLog, type SaleRequest, type StartSaleResult } from "./types";
 
 // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
 //   1. re-check price and stock against a fresh catalogue
@@ -37,6 +37,12 @@ export type SaleServiceDeps = {
   findHost?: (id: string) => Promise<Host | null>;
 };
 
+/**
+ * A booking claim older than this is taken over (the instance that held it crashed). Longer than
+ * any serverless run, so a live claim is never taken over while its book() still runs.
+ */
+export const BOOKING_CLAIM_STALE_MS = 15 * 60 * 1000;
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -52,6 +58,22 @@ export function reportRepair(sale: Sale, log: (msg: string) => void = console.er
 
 export function createSaleService(deps: SaleServiceDeps) {
   const now = () => (deps.now ? deps.now() : new Date());
+
+  /**
+   * Compare-and-set: write the sale only if the stored one still matches (security review
+   * 2026-12-15). Of two overlapping polls exactly one books, retries or settles a sale.
+   */
+  async function writeIf(sale: Sale, cond: SaleCondition): Promise<boolean> {
+    if (deps.log.updateIf) return deps.log.updateIf(sale, cond);
+    // A log without compare-and-set (test fakes): check, then write. Not atomic.
+    const cur = await deps.log.get(sale.id);
+    if (!cur || !matchesCondition(cur, cond)) return false;
+    await deps.log.update(sale);
+    return true;
+  }
+  const staleClaimCutoff = () => new Date(now().getTime() - BOOKING_CLAIM_STALE_MS).toISOString();
+  /** Lost a race: whatever the winner stored is the answer. */
+  const stored = async (sale: Sale) => (await deps.log.get(sale.id)) ?? sale;
 
   async function startAttempt(sale: Sale): Promise<Sale> {
     sale.attempt += 1;
@@ -70,6 +92,13 @@ export function createSaleService(deps: SaleServiceDeps) {
     sale.checkoutId = started.checkoutId;
     await deps.log.update(sale);
     return sale;
+  }
+
+  /** Claim the booking of a paid sale, then book it in Quinbook. Only the claim holder books. */
+  async function claimAndBook(sale: Sale): Promise<Sale> {
+    const claimed: Sale = { ...sale, bookingClaimAt: now().toISOString() };
+    if (!(await writeIf(claimed, { status: "paid", unclaimedBefore: staleClaimCutoff() }))) return stored(sale);
+    return book(claimed);
   }
 
   async function book(sale: Sale): Promise<Sale> {
@@ -181,7 +210,9 @@ export function createSaleService(deps: SaleServiceDeps) {
       if (quote.noPayment) {
         sale.status = "paid";
         sale.paidAt = now().toISOString();
-        await deps.log.update(sale);
+        // This request created the sale and books it: the claim goes in the same write.
+        sale.bookingClaimAt = sale.paidAt;
+        if (!(await writeIf(sale, { status: "paying", checkoutId: null }))) return { ok: true, sale: await stored(sale) };
         return { ok: true, sale: await book(sale) };
       }
       return { ok: true, sale: await startAttempt(sale) };
@@ -191,38 +222,62 @@ export function createSaleService(deps: SaleServiceDeps) {
     cancel,
   };
 
+  /**
+   * A declined attempt: claim the next attempt (same checkout, not cancelled), then put the amount
+   * on the reader again. A request that loses the claim starts nothing.
+   */
+  async function retry(sale: Sale, lastError: string): Promise<Sale> {
+    const claimed: Sale = { ...sale, lastError, attempt: sale.attempt + 1, checkoutId: null, status: "paying" };
+    if (!(await writeIf(claimed, { status: "paying", checkoutId: sale.checkoutId, notCancelled: true }))) return stored(sale);
+    claimed.attempt -= 1; // startAttempt counts it
+    try {
+      return await startAttempt(claimed);
+    } catch (e) {
+      // Nothing was charged on this attempt; without a checkout it can only end here.
+      claimed.attempt += 1;
+      claimed.status = "failed";
+      claimed.lastError = `retry_not_started: ${e instanceof Error ? e.message : String(e)}`;
+      await deps.log.update(claimed);
+      return claimed;
+    }
+  }
+
   /** Advance a sale: read the payment result, auto-retry a decline, book after payment. */
   async function poll(saleId: string): Promise<Sale | null> {
     const sale = await deps.log.get(saleId);
     if (!sale) return null;
 
     if (sale.status === "paying" && sale.checkoutId) {
-      const result = await deps.payment.getResult(sale.checkoutId);
+      const checkoutId = sale.checkoutId;
+      const result = await deps.payment.getResult(checkoutId);
+      // Every transition below only applies while the sale is still on this checkout.
+      const onThisCheckout: SaleCondition = { status: "paying", checkoutId };
       if (result.status === "successful") {
-        sale.payment = { transactionCode: result.transactionCode, transactionId: result.transactionId, tipCents: result.tipCents };
+        const next: Sale = { ...sale, payment: { transactionCode: result.transactionCode, transactionId: result.transactionId, tipCents: result.tipCents } };
         if (result.amountCents - result.tipCents !== sale.totalCents) {
           // Never book on an amount we did not ask for: a person checks SumUp.
-          sale.status = "needs_repair";
-          sale.lastError = `amount_mismatch: paid ${result.amountCents} (tip ${result.tipCents}), expected ${sale.totalCents}`;
-          reportRepair(sale);
-          await deps.log.update(sale);
-          return sale;
+          next.status = "needs_repair";
+          next.lastError = `amount_mismatch: paid ${result.amountCents} (tip ${result.tipCents}), expected ${sale.totalCents}`;
+          if (!(await writeIf(next, onThisCheckout))) return stored(sale);
+          reportRepair(next);
+          return next;
         }
-        sale.status = "paid";
-        sale.paidAt = now().toISOString();
-        await deps.log.update(sale);
+        next.status = "paid";
+        next.paidAt = now().toISOString();
+        if (!(await writeIf(next, onThisCheckout))) return stored(sale);
+        return claimAndBook(next);
       } else if (result.status === "failed") {
-        sale.lastError = sale.cancelRequested ? "cancelled" : result.reason;
-        if (!sale.cancelRequested && result.reason === "declined" && sale.attempt < MAX_PAYMENT_ATTEMPTS) return startAttempt(sale);
-        sale.status = "failed";
-        await deps.log.update(sale);
-        return sale;
+        const reason = sale.cancelRequested ? "cancelled" : result.reason;
+        if (!sale.cancelRequested && result.reason === "declined" && sale.attempt < MAX_PAYMENT_ATTEMPTS) return retry(sale, reason);
+        const next: Sale = { ...sale, status: "failed", lastError: reason };
+        if (!(await writeIf(next, onThisCheckout))) return stored(sale);
+        return next;
       } else {
         return sale;
       }
     }
 
-    if (sale.status === "paid") return book(sale);
+    if (sale.status === "paid") return claimAndBook(sale);
 
     if (sale.status === "booked" && sale.order && sale.lines.some((l) => l.kind === "voucher") && !sale.vouchers.length) {
       sale.vouchers = await deps.orders.issuedVouchers(sale.order.orderId);
@@ -237,8 +292,9 @@ export function createSaleService(deps: SaleServiceDeps) {
     if (!sale || sale.status !== "paying" || !sale.checkoutId) return sale;
     // Mark first, so a FAILED result from the terminate is never retried as a decline
     // (SumUp reports a terminated checkout as FAILED, proven 2026-12-08).
-    sale.cancelRequested = true;
-    await deps.log.update(sale);
+    const marked: Sale = { ...sale, cancelRequested: true };
+    // Only while still on this checkout: a poll that just settled the sale wins.
+    if (!(await writeIf(marked, { status: "paying", checkoutId: sale.checkoutId }))) return stored(sale);
     await deps.payment.cancel(sale.checkoutId);
     // The final state still comes from the provider (a card may have been tapped just before).
     // Still pending: stay "paying"; the next poll settles it without a retry.

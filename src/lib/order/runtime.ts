@@ -11,7 +11,7 @@ import { serverEnv } from "@/lib/env";
 import { osDb, osDbEnabled } from "@/lib/os-db";
 import { createOsSaleLog } from "./os-log";
 import { createSaleService } from "./service";
-import { DuplicateSaleError, type Sale, type SaleLog } from "./types";
+import { DuplicateSaleError, matchesCondition, type Sale, type SaleLog } from "./types";
 
 // In-memory sales log. GOOD ENOUGH FOR THE SKELETON ONLY: on Vercel each serverless
 // instance has its own memory, so sales would get lost. Before ORDERS_ENABLED goes on,
@@ -25,6 +25,12 @@ export const memorySaleLog: SaleLog = {
   },
   async update(s) {
     sales.set(s.id, structuredClone(s));
+  },
+  async updateIf(s, cond) {
+    const cur = sales.get(s.id);
+    if (!cur || !matchesCondition(cur, cond)) return false;
+    sales.set(s.id, structuredClone(s));
+    return true;
   },
   async get(id) {
     const s = sales.get(id);
@@ -53,6 +59,7 @@ function saleLog(): Promise<SaleLog> {
 const lazyLog: SaleLog = {
   create: async (s) => (await saleLog()).create(s),
   update: async (s) => (await saleLog()).update(s),
+  updateIf: async (s, c) => (await saleLog()).updateIf!(s, c),
   get: async (id) => (await saleLog()).get(id),
   findByClientSaleId: async (c) => (await saleLog()).findByClientSaleId(c),
 };
