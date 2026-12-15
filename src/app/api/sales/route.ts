@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseLocation } from "@/config/app";
 import { serverEnv } from "@/lib/env";
 import { deviceFromHeaders, DEVICE_READER_HEADER, gateConfig } from "@/lib/device-gate";
 import { fixedReaders } from "@/lib/device-binding";
@@ -27,9 +28,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "bad_json" }, { status: 400 });
   }
   if (!body?.clientSaleId || !body.hostId || !Array.isArray(body.lines)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const location = parseLocation(body.location);
+  if (!location) return NextResponse.json({ error: "bad_location" }, { status: 400 });
   const limit = lineLimitProblem(body.lines);
   if (limit) return NextResponse.json({ error: limit }, { status: 400 });
-  body = { ...body, lines: sanitizeLines(body.lines) };
+  body = { ...body, location, lines: sanitizeLines(body.lines) };
   // With the device gate on, the server decides the reader: the enrolled iPad's bound Solo (fixed
   // binding or the one in its signed cookie). Whatever reader the browser sent is ignored.
   // A tablet that got in by its whitelisted IP address has no device identity: it sends the Solo it
@@ -47,6 +50,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, sale: publicSale(result.sale) }, { status: 201 });
   } catch (e) {
     console.error("sale start failed", e instanceof Error ? e.message : e);
-    return NextResponse.json({ error: "sale_failed", message: e instanceof Error ? e.message : String(e) }, { status: 500 });
+    return NextResponse.json({ error: "sale_failed" }, { status: 500 });
   }
 }

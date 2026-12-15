@@ -10,6 +10,7 @@ import { isPairedReader } from "@/lib/readers";
 import { serverEnv } from "@/lib/env";
 import { osDb, osDbEnabled } from "@/lib/os-db";
 import { createOsSaleLog } from "./os-log";
+import { parseCapCents } from "@/lib/payment/cap";
 import { createSaleService } from "./service";
 import { DuplicateSaleError, matchesCondition, type Sale, type SaleLog } from "./types";
 
@@ -76,5 +77,6 @@ export const saleService = createSaleService({
   playersQuotes: playersQuotesFor,
   newId: () => randomUUID(),
   // Same cap and default as the SumUp provider (src/lib/payment/sumup.ts).
-  maxAmountCents: Number(process.env.SUMUP_MAX_AMOUNT_CENTS ?? 100),
+  // Invalid value: null, and the sale service refuses every card payment (payment_misconfigured).
+  maxAmountCents: parseCapCents(process.env.SUMUP_MAX_AMOUNT_CENTS),
 });

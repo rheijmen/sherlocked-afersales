@@ -31,8 +31,11 @@ export type SaleServiceDeps = {
   now?: () => Date;
   /** Is this a paired reader? Defaults to "any non-empty id" (tests, demo). */
   isReader?: (id: string) => Promise<boolean>;
-  /** SumUp safety cap per payment in cents (SUMUP_MAX_AMOUNT_CENTS); checked before the sale is logged. */
-  maxAmountCents?: number;
+  /**
+   * SumUp safety cap per payment in cents (SUMUP_MAX_AMOUNT_CENTS); checked before the sale is logged.
+   * null: the configured value is invalid, so no card payment is started at all. Undefined: no cap (tests).
+   */
+  maxAmountCents?: number | null;
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
   findHost?: (id: string) => Promise<Host | null>;
 };
@@ -143,6 +146,10 @@ export function createSaleService(deps: SaleServiceDeps) {
       const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes);
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
       // Above the cap the reader would refuse it: say so now, before any OS row or Quinbook write.
+      if (!quote.noPayment && deps.maxAmountCents === null) {
+        console.error("sale refused: SUMUP_MAX_AMOUNT_CENTS is not a whole number of cents");
+        return { ok: false, error: "payment_misconfigured" };
+      }
       if (!quote.noPayment && deps.maxAmountCents != null && quote.totalCents > deps.maxAmountCents) return { ok: false, error: "above_cap", capCents: deps.maxAmountCents };
 
       // Something to pay: it goes to this tablet's own reader, which must be a paired one.

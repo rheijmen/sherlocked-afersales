@@ -29,9 +29,11 @@ export async function livePlayersQuote(ref: string, add: number): Promise<Player
     if (e instanceof PlayersError) {
       if (e.code === "ROOM_FULL") return { ok: false, reason: "over_max", max: null, message: e.message };
       if (e.code === "MULTI_ITEM") return { ok: false, reason: "multi_item", max: null, message: e.message };
-      return { ok: false, reason: "unavailable", max: null, message: e.code === "DISABLED" ? "Live prijs via Quinbook staat uit (ORDERS_ENABLED)" : e.message };
+      if (e.code === "DISABLED") return { ok: false, reason: "unavailable", max: null, message: "Live prijs via Quinbook staat uit (ORDERS_ENABLED)" };
     }
-    return { ok: false, reason: "unavailable", max: null, message: e instanceof Error ? e.message : String(e) };
+    // Quinbook's own error text stays in the server log; the tablet gets a fixed sentence.
+    console.error("players quote failed", e instanceof Error ? e.message.slice(0, 200) : "error");
+    return { ok: false, reason: "unavailable", max: null, message: "Quinbook gaf geen prijs" };
   }
 }
 
