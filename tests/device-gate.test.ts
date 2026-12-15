@@ -28,7 +28,9 @@ function apiRoutes(dir = join(process.cwd(), "src/app/api"), base = "/api"): str
 
 async function callProxy(path: string, init: { cookie?: string; headers?: Record<string, string>; method?: string } = {}) {
   const { proxy } = await import("@/proxy");
-  const headers = new Headers(init.headers);
+  // Writes look like the app's own fetches (same-origin JSON) unless a test overrides the headers.
+  const headers = new Headers((init.method ?? "GET") === "GET" ? {} : { "sec-fetch-site": "same-origin", "content-type": "application/json" });
+  for (const [k, v] of Object.entries(init.headers ?? {})) headers.set(k, v);
   if (init.cookie) headers.set("cookie", `${DEVICE_COOKIE}=${init.cookie}`);
   return proxy(new NextRequest(`https://beurs.example${path}`, { method: init.method ?? "GET", headers }));
 }
@@ -104,6 +106,9 @@ describe("device gate", () => {
       expect((await callProxy("/api/sales", { cookie: c, method: "POST" })).status).toBe(401);
     }
     expect(passed(await callProxy("/api/sales", { cookie: good, method: "POST" }))).toBe(true);
+    // A valid device cookie does not let another site write (CSRF, review 2026-12-15).
+    expect((await callProxy("/api/sales", { cookie: good, method: "POST", headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await callProxy("/api/sales", { cookie: good, method: "POST", headers: { "content-type": "text/plain" } })).status).toBe(403);
     // Rik changes Beurs 1's code: the old cookie (a replay) stops working.
     vi.stubEnv("DEVICE_CODES", `Beurs 1:NEW1-NEW1-NEW1-NEW1,Beurs 2:${CODE2}`);
     expect((await callProxy("/api/sales", { cookie: good, method: "POST" })).status).toBe(401);

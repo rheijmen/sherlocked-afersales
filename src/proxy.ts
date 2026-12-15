@@ -2,12 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ACCESS_HEADER, DEVICE_COOKIE, DEVICE_HEADER, DEVICE_READER_HEADER, encodeDeviceHeader, gateConfig, logGateProblems, verifyDevice } from "@/lib/device-gate";
 import { clientIp, isIpAllowed, loadAllowlist } from "@/lib/ip-allowlist";
 import { readOsIpWhitelist } from "@/lib/ip-allowlist-os";
+import { csrfRefusal } from "@/lib/csrf";
 
 // One central check in front of every /api/* route (Next.js 16 "proxy" file convention).
 // Same shape as the host cockpit (Rik, 2026-12-10):
 //   1. a device with a valid signed cookie passes (the admin route: a code, once);
 //   2. a request from a whitelisted IP address passes without a code;
 //   3. anything else gets 401. POST /api/enrol is the one open route.
+// Before all of that, a write (non-GET) must be same-origin JSON (src/lib/csrf.ts).
 // Identity is handed to route handlers in request headers that the proxy sets itself (incoming
 // copies are dropped).
 
@@ -18,6 +20,10 @@ export async function proxy(request: NextRequest) {
   headers.delete(DEVICE_HEADER);
   headers.delete(DEVICE_READER_HEADER);
   headers.delete(ACCESS_HEADER);
+
+  // Writes only from this site, as JSON (also for /api/enrol), before any other check.
+  const csrf = csrfRefusal(request.method, request.headers);
+  if (csrf) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   const cfg = gateConfig(process.env);
   if (!cfg.enabled || OPEN.has(request.nextUrl.pathname)) return NextResponse.next({ request: { headers } });

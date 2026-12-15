@@ -703,7 +703,7 @@ export default function HostApp() {
     const s = saleRef.current;
     if (s && config?.ordersEnabled) {
       try {
-        await fetch(`/api/sales/${s.id}/cancel`, { method: "POST" });
+        await fetch(`/api/sales/${s.id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       } catch {
         /* the poll shows the final state */
       }
