@@ -748,3 +748,5 @@ Rik picks the address. Nothing has been created.
 | Lookup after | same search | 1 exact row, iCustomer 7373968 | req eb162ff60bbd42aba707e0032e97cb40 |
 
 Open: (a) Rik confirms the confirmation mail with the voucher PDF arrived at the +test address; (b) the duplicate check (a second checkout with `iCustomer:null` and the same email: does Quinbook reuse 7373968 or create a new contact?) needs one more order and Rik's OK; (c) cleanup: cancel 11938021 and disable 4594114 after (a). Customer 7373968 stays (there is no delete endpoint).
+
+R3 follow-up (2026-12-15, Rik: "Mail binnen, ruim op"): **the confirmation mail with the voucher PDF arrived at the +test address**, so R3 is proven end to end. Cleanup: coupon 4594114 disabled (req f6b1a465d5d04bdcb2bdd7a36cb81f53), order 11938021 cancelled (req 3404a1c9fe9e4eb9ae5c7f78a73971ed; post status 8, totalPayed 0). Test data left: customer 7373968 "TEST-R3 Voucher" (no delete endpoint; Rik can remove or anonymise it in the backend), item TEST-VOUCHER 238525. Still open: the duplicate check (second checkout with the same new email) and the walk-in mailbox.
