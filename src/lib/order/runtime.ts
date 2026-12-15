@@ -68,7 +68,7 @@ const lazyLog: SaleLog = {
 
 export const saleService = createSaleService({
   freshCatalogue: getFreshCatalogue,
-  findHost: (id) => findHost(id),
+  findHost: (id, location) => findHost(id, location),
   isReader: (id) => isPairedReader(id),
   tipsEnabled: serverEnv().tipsEnabled,
   readerOnline: async (id) => (await readerStatus(id))?.online ?? null,
