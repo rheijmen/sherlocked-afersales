@@ -24,6 +24,8 @@ export async function GET(req: Request) {
     hosts,
     hostsError,
     defaultLocation: env.defaultLocation,
+    // The location this host list is for (the iPad's ?location, else the server default).
+    location,
     dataMode: env.dataMode,
     misconfigured: env.misconfigured,
     ordersEnabled: env.ordersEnabled,

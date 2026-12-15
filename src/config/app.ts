@@ -3,6 +3,7 @@
 // they move to Sherlocked OS > After Sales or the app's own database.
 
 export type LocationId = "beurs" | "alchemist";
+export const LOCATION_IDS: LocationId[] = ["beurs", "alchemist"];
 
 /** An untrusted location value -> a known location, or null (security review 2026-12-15). */
 export function parseLocation(v: unknown): LocationId | null {

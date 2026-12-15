@@ -1,5 +1,5 @@
 import "server-only";
-import { HOST_LIST_DEFAULT, HOSTS, type HostListMode, L1NDA_HOST_LAYERS, L1NDA_LOCATION_LAYERS, TEST_HOST, type Host, type LocationId } from "@/config/app";
+import { HOST_LIST_DEFAULT, LOCATION_IDS, HOSTS, type HostListMode, L1NDA_HOST_LAYERS, L1NDA_LOCATION_LAYERS, TEST_HOST, type Host, type LocationId } from "@/config/app";
 import { serverEnv } from "@/lib/env";
 import { L1ndaError, rosterPeople } from "@/lib/l1nda";
 import { osDb, osDbEnabled } from "@/lib/os-db";
@@ -61,12 +61,22 @@ export async function hostDirectory(location: LocationId = serverEnv().defaultLo
   return hosts;
 }
 
-/** The host with this id, or null. L1nda errors propagate (callers answer 503). */
+/**
+ * The host with this id, or null. L1nda errors propagate (callers answer 503).
+ * Looks in the given location's list first, then in the other locations' lists: a host on the
+ * Alchemist iPad is valid for every route even when a route does not know the iPad's location
+ * (bug 2026-12-15: the Alchemist iPad only knew Beurs hosts).
+ */
 export async function findHost(id: unknown, location?: LocationId): Promise<Host | null> {
   if (typeof id !== "string" || !id) return null;
   // Off (TEST_HOST_ENABLED unset in live mode): the test host does not exist for any route.
   if (id === TEST_HOST.id) return serverEnv().testHostEnabled ? TEST_HOST : null;
-  return (await hostDirectory(location)).find((h) => h.id === id) ?? null;
+  const first = location ?? serverEnv().defaultLocation;
+  for (const loc of [first, ...LOCATION_IDS.filter((l) => l !== first)]) {
+    const hit = (await hostDirectory(loc)).find((h) => h.id === id);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 export { L1ndaError };

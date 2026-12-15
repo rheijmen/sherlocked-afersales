@@ -48,7 +48,7 @@ export function AppFooter({ busy, onLogin, info }: { busy: "idle" | "cart" | "pa
  * version. Language and theme are remembered per host (see lib/host-prefs).
  * Large touch targets, bilingual, little text. Refresh keeps the cart/payment guard.
  */
-export function AppMenu(props: { readerId?: string | null; readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void; onTestPayment?: () => void; lang: Lang; onLang: (l: Lang) => void; theme: Theme; onTheme: (t: Theme) => void }) {
+export function AppMenu(props: { location?: "beurs" | "alchemist"; onLocation?: (l: "beurs" | "alchemist") => void; readerId?: string | null; readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void; onTestPayment?: () => void; lang: Lang; onLang: (l: Lang) => void; theme: Theme; onTheme: (t: Theme) => void }) {
   const L = (nl: string, en: string) => (props.lang === "en" ? en : nl);
   const refresh = () => {
     if (props.busy === "payment") return window.alert(L("Niet tijdens het betalen", "Not during a payment"));
@@ -76,6 +76,19 @@ export function AppMenu(props: { readerId?: string | null; readerName: string | 
             ))}
           </div>
         </div>
+        {/* Where this iPad stands (Rik, 2026-12-15): decides the host list and the Specials tab. */}
+        {props.onLocation && (
+          <div className="menuset">
+            <span>{L("Locatie", "Location")}</span>
+            <div className="lang" role="group" aria-label="Locatie | Location">
+              {(["beurs", "alchemist"] as const).map((l) => (
+                <button key={l} className={props.location === l ? "on" : ""} aria-pressed={props.location === l} onClick={() => props.onLocation!(l)}>
+                  {l === "beurs" ? "Beurs" : "Alchemist"}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="menuset">
           <span>{L("Weergave", "Theme")}</span>
           <div className="lang" role="group" aria-label="Weergave | Theme">

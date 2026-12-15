@@ -112,6 +112,8 @@ type Config = {
   pickup?: boolean;
   /** Tips ("Fooi"), TIPS_ENABLED on the server. */
   tips?: boolean;
+  /** The location the host list is for. */
+  location?: LocationId;
   scanEnabled?: boolean;
   /** Idle logout in minutes (default 9). */
   idleMinutes?: number;
@@ -139,27 +141,43 @@ function readStoredReader(): ChosenReader | null {
   }
 }
 
-function useLocation(defaultLocation: LocationId | undefined): LocationId {
-  const [loc, setLoc] = useState<LocationId>("beurs");
+const LOCATION_KEY = "aftersales:location";
+
+/**
+ * Where this iPad stands. Chosen once with ?location=alchemist or in Instellingen › Locatie, remembered
+ * on the device; otherwise the server's default. `ready` is false until the device has been read, so
+ * the host list is never fetched for the wrong location (bug 2026-12-15: the Alchemist iPad, installed
+ * without ?location, showed the Beurs hosts).
+ */
+function useLocation(defaultLocation: LocationId | undefined) {
+  const [chosen, setChosen] = useState<LocationId | null>(null);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    // A tablet knows where it stands: ?location=alchemist once, remembered on the device.
     const fromUrl = new URLSearchParams(window.location.search).get("location");
     try {
-      if (fromUrl === "beurs" || fromUrl === "alchemist") localStorage.setItem("aftersales:location", fromUrl);
-      const stored = localStorage.getItem("aftersales:location");
-      if (stored === "beurs" || stored === "alchemist") return setLoc(stored);
+      if (fromUrl === "beurs" || fromUrl === "alchemist") localStorage.setItem(LOCATION_KEY, fromUrl);
+      const stored = localStorage.getItem(LOCATION_KEY);
+      if (stored === "beurs" || stored === "alchemist") setChosen(stored);
     } catch {
       /* ignore */
     }
-    if (defaultLocation) setLoc(defaultLocation);
-  }, [defaultLocation]);
-  return loc;
+    setReady(true);
+  }, []);
+  const choose = (l: LocationId) => {
+    try {
+      localStorage.setItem(LOCATION_KEY, l);
+    } catch {
+      /* this session only */
+    }
+    setChosen(l);
+  };
+  return { location: chosen ?? defaultLocation ?? ("beurs" as LocationId), chosen, ready, choose };
 }
 
 export default function HostApp() {
   const [config, setConfig] = useState<Config | null>(null);
   const { catalogue, fetchedAt, error: catError, errorKind: catErrorKind, gateInfo: catGateInfo, loading, refresh } = useCatalogue(config?.dataMode ?? null);
-  const location = useLocation(config?.defaultLocation);
+  const { location, chosen: chosenLocation, ready: locationReady, choose: chooseLocation } = useLocation(config?.defaultLocation);
 
   const [host, setHost] = useState<Host | null>(null);
   const [letter, setLetter] = useState<string | null>(null);
@@ -293,14 +311,18 @@ export default function HostApp() {
     // Stale-while-revalidate: show the last good config (host names) at once, then replace it with a
     // fresh one from the server. Cold L1nda reads take seconds; the login screen must not wait for them.
     // Host names only (no guest data). No connection and nothing stored: an error, never demo names.
+    // The list belongs to this iPad's location: ?location= goes to the server, and a stored list of
+    // another location is not shown.
+    if (!locationReady) return;
     let stored: Config | null = null;
     try {
       stored = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? "null");
     } catch {
       /* ignore */
     }
+    if (stored && chosenLocation && stored.location && stored.location !== chosenLocation) stored = null;
     if (stored && Array.isArray(stored.hosts) && stored.hosts.length) setConfig(stored);
-    fetch("/api/config", { cache: "no-store" })
+    fetch(chosenLocation ? `/api/config?location=${chosenLocation}` : "/api/config", { cache: "no-store" })
       .then(async (r) => {
         // Any gate refusal (401, or 503 while the whitelist is empty/unreadable): the blocked screen.
         const gateInfo = r.status === 401 || r.status === 503 ? gateInfoFrom(r.status, await r.clone().json().catch(() => ({}))) : null;
@@ -324,7 +346,7 @@ export default function HostApp() {
       .catch(() => {
         setConfig(stored ?? { hosts: [], hostsError: "l1nda_unreachable", defaultLocation: "beurs", dataMode: "live", ordersEnabled: false });
       });
-  }, []);
+  }, [locationReady, chosenLocation]);
 
   const T = TEXT[lang];
   const hosts = config?.hosts ?? [];
@@ -1171,6 +1193,11 @@ export default function HostApp() {
       {helpOpen && <HelpModal lang={uiLang === "en" ? "en" : "nl"} onClose={() => setHelpOpen(false)} />}
       {menuOpen && (
         <AppMenu
+          location={location}
+          onLocation={(l) => {
+            // Another location: another host list (Rik, 2026-12-15). Reloaded by the config effect.
+            if (l !== location) chooseLocation(l);
+          }}
           readerId={reader?.id ?? null}
           readerName={reader?.name ?? null}
           deviceName={deviceName ? shortDeviceName(deviceName) : null}

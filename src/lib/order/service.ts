@@ -1,4 +1,4 @@
-import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host } from "@/config/app";
+import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host, type LocationId } from "@/config/app";
 import { DuplicateSaleError } from "./types";
 import { readerErrorCode } from "@/lib/payment/reader-errors";
 import type { Catalogue } from "@/lib/catalogue/types";
@@ -50,7 +50,7 @@ export type SaleServiceDeps = {
   /** Tips on (TIPS_ENABLED). Off: a tip line is refused (not_allowed). */
   tipsEnabled?: boolean;
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
-  findHost?: (id: string) => Promise<Host | null>;
+  findHost?: (id: string, location?: LocationId) => Promise<Host | null>;
 };
 
 /**
@@ -160,7 +160,7 @@ export function createSaleService(deps: SaleServiceDeps) {
       const existing = await deps.log.findByClientSaleId(req.clientSaleId);
       if (existing) return { ok: true, sale: existing };
 
-      const host = deps.findHost ? await deps.findHost(req.hostId) : (HOSTS.find((h) => h.id === req.hostId) ?? null);
+      const host = deps.findHost ? await deps.findHost(req.hostId, req.location) : (HOSTS.find((h) => h.id === req.hostId) ?? null);
       if (!host) return { ok: false, error: "unknown_host" };
 
       // Players lines that can never be booked are refused before pricing: no Quinbook calls for them.
