@@ -127,3 +127,18 @@ export const sumupProvider: PaymentProvider = {
     }
   },
 };
+
+/**
+ * Stop whatever checkout is open on this Solo (SumUp "Terminate a Reader Checkout"). Only works while
+ * the Solo is online and waiting for the guest; SumUp gives no confirmation. Returns false on 422
+ * (offline, or nothing waiting).
+ */
+export async function terminateReader(readerId: string): Promise<boolean> {
+  try {
+    await client().terminateReaderCheckout(readerFor(readerId));
+    return true;
+  } catch (e) {
+    if (e instanceof SumUpApiError && e.httpStatus === 422) return false;
+    throw e;
+  }
+}

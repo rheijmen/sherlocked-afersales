@@ -1,5 +1,6 @@
 import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host } from "@/config/app";
 import { DuplicateSaleError } from "./types";
+import { readerErrorCode } from "@/lib/payment/reader-errors";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
@@ -36,6 +37,11 @@ export type SaleServiceDeps = {
    * null: the configured value is invalid, so no card payment is started at all. Undefined: no cap (tests).
    */
   maxAmountCents?: number | null;
+  /**
+   * Is this Solo online right now (SumUp reader status)? false: refused before the sale is logged.
+   * null: unknown (older firmware, SumUp error): the start itself decides.
+   */
+  readerOnline?: (readerId: string) => Promise<boolean | null>;
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
   findHost?: (id: string) => Promise<Host | null>;
 };
@@ -163,6 +169,8 @@ export function createSaleService(deps: SaleServiceDeps) {
         if (!req.readerId) return { ok: false, error: "reader_required" };
         const known = deps.isReader ? await deps.isReader(req.readerId) : true;
         if (!known) return { ok: false, error: "unknown_reader" };
+        // An empty or switched-off Solo still looks paired: ask SumUp before anything is logged.
+        if (deps.readerOnline && (await deps.readerOnline(req.readerId)) === false) return { ok: false, error: "reader_offline" };
         readerId = req.readerId;
       }
 
@@ -227,7 +235,17 @@ export function createSaleService(deps: SaleServiceDeps) {
         if (!(await writeIf(sale, { status: "paying", checkoutId: null }))) return { ok: true, sale: await stored(sale) };
         return { ok: true, sale: await book(sale) };
       }
-      return { ok: true, sale: await startAttempt(sale) };
+      try {
+        return { ok: true, sale: await startAttempt(sale) };
+      } catch (e) {
+        // Nothing was charged: the Solo refused the amount. Close the sale, tell the host why.
+        const code = readerErrorCode(e);
+        sale.status = "failed";
+        sale.lastError = code ?? "start_failed";
+        await deps.log.update(sale);
+        if (code) return { ok: false, error: code };
+        throw e;
+      }
     },
 
     poll,

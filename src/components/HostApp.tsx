@@ -174,6 +174,8 @@ export default function HostApp() {
   const [reader, setReader] = useState<ChosenReader | null>(null);
   const [deviceName, setDeviceName] = useState<string | null>(null);
   const [readerModal, setReaderModal] = useState<null | "show" | "required">(null);
+  // The Solo refused the amount (Rik's EUR 1 test, 2026-12-15): off/empty, or a payment still open on it.
+  const [soloProblem, setSoloProblem] = useState<null | { kind: "reader_offline" | "reader_busy"; retry: () => void }>(null);
   useEffect(() => setReader(readStoredReader()), []);
   // Device gate on: the server's binding for this iPad is the truth; the local copy only holds the name.
   // Either way the chosen reader is checked against SumUp's current list: after a Solo is paired again
@@ -329,6 +331,7 @@ export default function HostApp() {
       body: JSON.stringify({ hostId: host?.id, location, readerId: reader?.id }),
     }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
+    if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => void startTestPayment() });
     if (!res?.ok) return flash(data?.error === "rate_limited" ? L("Even wachten: één testbetaling per minuut", "Please wait: one test payment per minute") : L("Testbetaling lukt niet", "Test payment failed"));
     flash(L("Testbetaling € 1 staat op de Solo", "Test payment €1 is on the Solo"));
     const id = data.payment.id as string;
@@ -632,6 +635,7 @@ export default function HostApp() {
           return flash(L("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.", "Card reader not connected or not reachable. Choose the card reader again."));
         }
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
+        if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => startPayment() });
         if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."));
         if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."));
         if (data?.error === "not_bookable")
@@ -774,6 +778,18 @@ export default function HostApp() {
       </div>
     );
   // The Solo picker, also on the start screen: a tablet without a Solo chooses one before anyone logs in.
+  const soloProblemEl = soloProblem && (
+    <SoloProblemModal
+      kind={soloProblem.kind}
+      readerId={reader?.id ?? null}
+      onRetry={() => {
+        const again = soloProblem.retry;
+        setSoloProblem(null);
+        again();
+      }}
+      onClose={() => setSoloProblem(null)}
+    />
+  );
   const readerModalEl = readerModal && (
     <ReaderModal
       current={reader}
@@ -812,6 +828,7 @@ export default function HostApp() {
           dataMode={config?.dataMode ?? null}
           />
         {readerModalEl}
+        {soloProblemEl}
         <LiveLoader active={!config} label="Hosts ophalen | Fetching hosts" onRetry={() => window.location.reload()} />
         {/* The last confirmation stays readable after the automatic logout. */}
         <div className={`toast ${toast ? "show" : ""}`} role="status">
@@ -1065,6 +1082,7 @@ export default function HostApp() {
       )}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
       {readerModalEl}
+      {soloProblemEl}
       {giveawayAsk && (
         <div className="modal" role="dialog" aria-label={giveawayAsk.product.name}>
           <div className="panel codepanel">
@@ -1897,6 +1915,48 @@ function GuestStep(props: {
       </div>
       {body}
     </>
+  );
+}
+
+/** The Solo refused the amount: plain words, a retry, and for an open payment a way to stop it. */
+function SoloProblemModal(props: { kind: "reader_offline" | "reader_busy"; readerId: string | null; onRetry: () => void; onClose: () => void }) {
+  const L = useL();
+  const [stopping, setStopping] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  async function stopOpenPayment() {
+    setStopping(true);
+    const res = await fetch("/api/readers/terminate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ readerId: props.readerId }) }).catch(() => null);
+    setStopping(false);
+    setNote(
+      res?.ok
+        ? L("Betaling op de Solo geannuleerd. Tik Opnieuw.", "Payment on the Solo cancelled. Tap Try again.")
+        : L("Annuleren lukte niet. Druk op de Solo zelf op X en tik Opnieuw.", "Could not cancel. Press X on the Solo itself and tap Try again."),
+    );
+  }
+  return (
+    <div className="modal" role="dialog" aria-label="Solo">
+      <div className="panel codepanel">
+        <h2>
+          {props.kind === "reader_offline"
+            ? L("Solo staat uit of is leeg. Zet hem aan en tik Opnieuw.", "The Solo is off or out of battery. Switch it on and tap Try again.")
+            : L("Er staat nog een betaling open op de Solo.", "A payment is still open on the Solo.")}
+        </h2>
+        {note && <p className="note">{note}</p>}
+        <div className="choice2">
+          {props.kind === "reader_busy" && !note && (
+            <button className="ghost" disabled={stopping} onClick={() => void stopOpenPayment()}>
+              {L("Annuleer die betaling", "Cancel that payment")}
+            </button>
+          )}
+          <button className="go" onClick={props.onRetry}>
+            {L("Opnieuw", "Try again")}
+          </button>
+        </div>
+        <button className="ghost" onClick={props.onClose}>
+          {L("Sluiten", "Close")}
+        </button>
+      </div>
+    </div>
   );
 }
 

@@ -149,4 +149,5 @@ export type StartSaleResult =
   | { ok: false; error: "not_bookable"; reason: NotBookableReason }
   /** Total above the SumUp safety cap (SUMUP_MAX_AMOUNT_CENTS): refused before anything is logged or written. */
   | { ok: false; error: "above_cap"; capCents: number }
-  | { ok: false; error: "payment_misconfigured" };
+  | { ok: false; error: "payment_misconfigured" }
+  | { ok: false; error: "reader_offline" | "reader_busy" };
