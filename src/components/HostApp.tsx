@@ -1008,10 +1008,13 @@ export default function HostApp() {
           {(catalogue?.source === "demo" || config?.dataMode === "demo") && <div className="demotag">DEMO</div>}
           {/* One menu behind the host name (Rik, 2026-12-10): Solo, Help, Refresh, Log out, version. */}
           <div className="who">
-            <button className="whobtn" onClick={() => setMenuOpen(true)} aria-haspopup="dialog">
-              <b>{host.name}</b>
-              <span className={`whosub ${reader ? "" : "none"}`}>{reader ? `Solo: ${reader.name}` : L("Geen Solo", "No Solo")} · Menu ▾</span>
+            <b className="whoname">{host.name}</b>
+            {/* A clear settings entry (Rik, 2026-12-15): the name line alone was not recognised as a menu. */}
+            <button className="setbtn" onClick={() => setMenuOpen(true)} aria-haspopup="dialog">
+              <GearIcon />
+              {L("Instellingen", "Settings")}
             </button>
+            {!reader && <span className="whosub none">{L("Geen Solo", "No Solo")}</span>}
           </div>
           {cats.map((c) => (
             <button
@@ -1071,6 +1074,7 @@ export default function HostApp() {
       {(showChat || chatOpen) && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {menuOpen && (
         <AppMenu
+          readerId={reader?.id ?? null}
           readerName={reader?.name ?? null}
           deviceName={deviceName ? shortDeviceName(deviceName) : null}
           busy={step === "pay" ? "payment" : cart.length ? "cart" : "idle"}
@@ -3149,5 +3153,14 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
         </button>
       ))}
     </>
+  );
+}
+
+function GearIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </svg>
   );
 }
