@@ -52,6 +52,11 @@ export type Sale = {
   payment: { transactionCode: string; transactionId: string; tipCents: number } | null;
   /** Set when one request claims the Quinbook booking of a paid sale (compare-and-set, see SaleLog.updateIf). */
   bookingClaimAt?: string | null;
+  /**
+   * What SumUp said on the poll that returned this sale (pending/successful/failed). Not stored: set on
+   * the returned copy only, so the tablet never shows "laat de gast pinnen" after SumUp says paid.
+   */
+  providerStatus?: "pending" | "successful" | "failed";
   /** When the payment was confirmed (OS sold_at). */
   paidAt?: string | null;
   order: { orderId: number; orderNumber: string | null } | null;

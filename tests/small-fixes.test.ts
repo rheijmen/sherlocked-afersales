@@ -65,3 +65,12 @@ describe("sale service with an invalid cap", () => {
     expect(created).toBe(0);
   });
 });
+
+describe("publicSale carries SumUp's answer", () => {
+  it("provider is passed through, null when unknown", async () => {
+    const { publicSale } = await import("@/app/api/sales/view");
+    const base = { id: "s", status: "paying", attempt: 1, totalCents: 100, recipientEmail: null, vouchers: [], order: null, lastError: null } as never;
+    expect(publicSale(base).provider).toBeNull();
+    expect(publicSale({ ...(base as object), providerStatus: "successful" } as never).provider).toBe("successful");
+  });
+});

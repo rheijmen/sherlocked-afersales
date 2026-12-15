@@ -12,6 +12,7 @@ export function publicSale(s: Sale) {
     vouchers: s.vouchers,
     orderNumber: s.order?.orderNumber ?? null,
     lastError: publicError(s.lastError),
+    provider: s.providerStatus ?? null,
   };
 }
 
