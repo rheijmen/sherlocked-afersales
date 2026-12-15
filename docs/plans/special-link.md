@@ -1,12 +1,12 @@
 # Plan: "Special link", the desk voucher price online for 2 hours (Rik, 2026-12-15)
 
-Status: PLAN ONLY. Nothing built. Rik's choices of 2026-12-15 and the two remaining questions are at the bottom. Quinbook research requested (see "Research").
+Status: PLAN ONLY. Nothing built. Rik's choices of 2026-12-15 are at the bottom; waiting for the Quinbook research. Quinbook research requested (see "Research").
 
 ## Why
 Some guests have too little time at the desk to buy a voucher. The host can send them a personal link. Through it, the guest buys online at the desk price within a short window, and the sale still counts for that host's commission.
 
 ## Flow
-1. **Host taps "Send link"** in the host app. The guest's e-mail comes from today's Quinbook booking, so nobody types it. Or the host types an address, depending on open question 4.
+1. **Host taps "Send link"** in the host app. The guest's e-mail comes from today's Quinbook booking, so nobody types it. The host never types an address (Rik, 2026-12-15).
 2. **The server creates a token** holding: e-mail, host id, Quinbook order id, issued_at, expires_at (issued_at + 2 h), and a random nonce. The token is signed with HMAC-SHA256 using a server-only secret (env var, never in the repo or the browser). Changing any character makes the token invalid.
 3. **The token is stored server-side** (nonce, hashes of e-mail and order, host, expires_at, used_at) in a new table. This makes it single-use and revocable, and gives an audit trail.
 4. **A mail goes to the guest** with the link. The default sender is our system (Resend is already connected in OS). Quinbook as sender is an open question.
@@ -40,7 +40,7 @@ Quinbook, read docs and API only, TEST- data only:
 - Validity: 2 hours after sending.
 - Sender: our own system (not Quinbook).
 - Payment: preferably through a Quinbook shop/checkout (option A); option B only if Quinbook cannot.
+- Use: several vouchers in one go (one checkout per link; the link is used up after that checkout).
+- Recipients: only guests with a booking today; the e-mail comes from that Quinbook booking, the host does not type one.
 
-## Still open for Rik
-1. Use: one purchase per link, or several vouchers in one go?
-2. Recipients: only guests in today's booking, or may the host type any e-mail?
+No open questions for Rik. Waiting for the Quinbook research.
