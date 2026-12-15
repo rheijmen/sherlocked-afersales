@@ -153,6 +153,15 @@ export function createOsWriter(sql: SqlClient) {
 }
 
 /**
+ * The stored state as a jsonb object. Root cause of the stuck EUR 1 sale (2026-12-15): postgres.js
+ * sends a string parameter typed jsonb through JSON.stringify again, so `$2::jsonb` with
+ * JSON.stringify(sale) stored a jsonb STRING ("{\"id\":...}"), on which state->>'status' is NULL.
+ * Reads still worked (parse() accepts a string), every condition on the state never matched.
+ * Writes now use $2::text::jsonb (an object); rows written before are read through this expression.
+ */
+export const STATE = "(case when jsonb_typeof(state) = 'string' then (state #>> '{}')::jsonb else state end)";
+
+/**
  * Durable in-flight sale state in aftersales_app_sessions (replaces the in-memory log, which is
  * per serverless instance). The aftersales_sales row must exist first (foreign key), so this is
  * only used together with the OS writer (see createOsSaleLog).
@@ -165,13 +174,13 @@ export function createSessionStore(sql: SqlClient) {
   };
   return {
     async create(sale: Sale) {
-      await sql.query(`insert into aftersales_app_sessions (sale_id, state, updated_at) values ($1, $2::jsonb, now()) on conflict (sale_id) do nothing`, [
+      await sql.query(`insert into aftersales_app_sessions (sale_id, state, updated_at) values ($1, $2::text::jsonb, now()) on conflict (sale_id) do nothing`, [
         sale.id,
         JSON.stringify(sale),
       ]);
     },
     async update(sale: Sale) {
-      await sql.query(`update aftersales_app_sessions set state = $2::jsonb, updated_at = now() where sale_id = $1`, [sale.id, JSON.stringify(sale)]);
+      await sql.query(`update aftersales_app_sessions set state = $2::text::jsonb, updated_at = now() where sale_id = $1`, [sale.id, JSON.stringify(sale)]);
     },
     /**
      * Compare-and-set on the existing state jsonb (no schema change): one UPDATE whose WHERE
@@ -185,12 +194,12 @@ export function createSessionStore(sql: SqlClient) {
       return parse(await sql.query(`select state from aftersales_app_sessions where sale_id = $1`, [id]));
     },
     async findByClientSaleId(clientSaleId: string) {
-      return parse(await sql.query(`select state from aftersales_app_sessions where state->>'clientSaleId' = $1 limit 1`, [clientSaleId]));
+      return parse(await sql.query(`select state from aftersales_app_sessions where ${STATE}->>'clientSaleId' = $1 limit 1`, [clientSaleId]));
     },
     /** Voucher codes are kept only while a sale is in flight: drop state 7 days after it ended. */
     async purgeFinished(days = 7) {
       await sql.query(
-        `delete from aftersales_app_sessions where updated_at < now() - ($1 || ' days')::interval and state->>'status' in ('booked', 'failed')`,
+        `delete from aftersales_app_sessions where updated_at < now() - ($1 || ' days')::interval and ${STATE}->>'status' in ('booked', 'failed')`,
         [String(days)],
       );
     },
@@ -256,16 +265,16 @@ export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: s
 /** The compare-and-set UPDATE for SaleLog.updateIf (exported for tests). */
 export function updateIfQuery(sale: Sale, cond: SaleCondition): { text: string; params: unknown[] } {
   const params: unknown[] = [sale.id, JSON.stringify(sale), cond.status];
-  const where = ["sale_id = $1", "state->>'status' = $3"];
+  const where = ["sale_id = $1", `${STATE}->>'status' = $3`];
   const param = (v: unknown) => {
     params.push(v);
     return "$" + params.length;
   };
   if (cond.checkoutId !== undefined) {
-    where.push(cond.checkoutId === null ? "state->>'checkoutId' is null" : "state->>'checkoutId' = " + param(cond.checkoutId));
+    where.push(cond.checkoutId === null ? `${STATE}->>'checkoutId' is null` : `${STATE}->>'checkoutId' = ` + param(cond.checkoutId));
   }
   // ISO timestamps compare as text; no claim ('') sorts before any time.
-  if (cond.unclaimedBefore !== undefined) where.push("coalesce(state->>'bookingClaimAt', '') < " + param(cond.unclaimedBefore));
-  if (cond.notCancelled) where.push("coalesce(state->>'cancelRequested', 'false') <> 'true'");
-  return { text: "update aftersales_app_sessions set state = $2::jsonb, updated_at = now() where " + where.join(" and ") + " returning sale_id", params };
+  if (cond.unclaimedBefore !== undefined) where.push(`coalesce(${STATE}->>'bookingClaimAt', '') < ` + param(cond.unclaimedBefore));
+  if (cond.notCancelled) where.push(`coalesce(${STATE}->>'cancelRequested', 'false') <> 'true'`);
+  return { text: "update aftersales_app_sessions set state = $2::text::jsonb, updated_at = now() where " + where.join(" and ") + " returning sale_id", params };
 }

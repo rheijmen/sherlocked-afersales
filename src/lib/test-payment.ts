@@ -46,7 +46,7 @@ export function createTestPayments(deps: TestPaymentDeps) {
   const newId = deps.newId ?? (() => `test-${crypto.randomUUID()}`);
 
   async function save(s: TestPaymentState) {
-    await deps.sql.query(`update aftersales_app_sessions set state = $2::jsonb, updated_at = now() where sale_id = $1`, [s.id, JSON.stringify(s)]);
+    await deps.sql.query(`update aftersales_app_sessions set state = $2::text::jsonb, updated_at = now() where sale_id = $1`, [s.id, JSON.stringify(s)]);
   }
 
   async function load(id: string): Promise<TestPaymentState | null> {
@@ -105,7 +105,7 @@ export function createTestPayments(deps: TestPaymentDeps) {
       error: null,
       createdAt,
     };
-    await deps.sql.query(`insert into aftersales_app_sessions (sale_id, state, updated_at) values ($1, $2::jsonb, now()) on conflict (sale_id) do nothing`, [id, JSON.stringify(state)]);
+    await deps.sql.query(`insert into aftersales_app_sessions (sale_id, state, updated_at) values ($1, $2::text::jsonb, now()) on conflict (sale_id) do nothing`, [id, JSON.stringify(state)]);
     return { ok: true, state };
   }
 
