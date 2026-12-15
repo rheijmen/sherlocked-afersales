@@ -36,7 +36,10 @@ export type Sale = {
   testHost: boolean;
   location: LocationId;
   lines: QuotedLine[];
+  /** What SumUp charges: the order (Quinbook) plus tipCents. */
   totalCents: number;
+  /** Tip for the sale's host, inside totalCents; never sent to Quinbook (src/lib/order/tip.ts). */
+  tipCents?: number;
   recipientEmail: string | null;
   /** Quinbook customer of the chosen guest's booking (R1); never sent to the tablet. */
   recipientCustomerId?: number | null;

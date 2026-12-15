@@ -24,6 +24,7 @@ import { pick, UiLangContext, useL, useUiLang, type Pick2 } from "@/lib/ui-lang"
 import { enrolView, gateInfoFrom, mergeGateInfo, type GateInfo } from "@/lib/gate-refusal";
 import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
 import { railLocked } from "@/lib/rail";
+import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
 import { HelpModal } from "./HelpModal";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
@@ -52,7 +53,7 @@ type CartLine = {
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch" | "players" | "free" | "giveaway";
+  kind: "voucher" | "merch" | "players" | "free" | "giveaway" | "tip";
   /** The tab the item was added from (Tote bag is in Clothing and Shop; OS counts it there). */
   category?: AppCategoryId;
   label: string;
@@ -74,7 +75,9 @@ type Terms = { itemId: number; creditCents: number; priceCents: number; label: s
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const toInput = (l: CartLine) =>
-  l.players
+  l.kind === "tip"
+    ? { type: "tip", amountCents: l.priceCents }
+    : l.players
     ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
     : l.free
       ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
@@ -101,6 +104,8 @@ type Config = {
   ordersEnabled: boolean;
   testPayment?: boolean;
   pickup?: boolean;
+  /** Tips ("Fooi"), TIPS_ENABLED on the server. */
+  tips?: boolean;
   scanEnabled?: boolean;
   /** Idle logout in minutes (default 9). */
   idleMinutes?: number;
@@ -152,7 +157,7 @@ export default function HostApp() {
 
   const [host, setHost] = useState<Host | null>(null);
   const [letter, setLetter] = useState<string | null>(null);
-  const [view, setView] = useState<AppCategoryId | "cart" | "pickup">("vouchers");
+  const [view, setView] = useState<AppCategoryId | "cart" | "pickup" | "tip">("vouchers");
   const [prod, setProd] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [terms, setTerms] = useState<Terms | null>(null);
@@ -275,7 +280,7 @@ export default function HostApp() {
 
   // payment
   const [attempt, setAttempt] = useState(1);
-  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null>(null);
+  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; tipCents?: number } | null>(null);
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
@@ -605,7 +610,7 @@ export default function HostApp() {
     setCart((c) =>
       c.flatMap((l) => {
         const probs = quote.problems.filter((p) => p.key === l.key);
-        const drop = ["not_found", "out_of_stock", "not_allowed", "booking_not_found", "players_over_max", "players_no_price", "players_unavailable", "free_invalid", "invalid_qty", "tax_unknown"];
+        const drop = ["not_found", "out_of_stock", "not_allowed", "tip_invalid", "booking_not_found", "players_over_max", "players_no_price", "players_unavailable", "free_invalid", "invalid_qty", "tax_unknown"];
         if (probs.some((p) => drop.includes(p.reason))) return [];
         let next = { ...l };
         for (const p of probs) {
@@ -711,7 +716,7 @@ export default function HostApp() {
   }
 
   function finishPaid(vouchers: PaidVoucher[], to: string | null) {
-    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0 });
+    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0, tipCents: cart.find((l) => l.kind === "tip")?.priceCents ?? 0 });
     setStep("done");
   }
 
@@ -943,6 +948,20 @@ export default function HostApp() {
       />
     );
   else if (view === "pickup") body = <PickupView hostId={host?.id ?? ""} flash={flash} />;
+  else if (view === "tip")
+    body = (
+      <TipView
+        firstName={host.name.split(" ")[0]}
+        current={cart.find((l) => l.kind === "tip")?.priceCents ?? null}
+        onAdd={(cents) => {
+          // One tip per cart: adding again replaces it (Rik, 2026-12-15).
+          const first = host.name.split(" ")[0];
+          setCart((c) => [...c.filter((l) => l.kind !== "tip"), { key: "tip", itemId: 0, qty: 1, priceCents: cents, creditCents: null, kind: "tip", label: L("Fooi", "Tip"), detail: L(`Voor ${first}`, `For ${first}`) }]);
+          flash(L(`Fooi ${eur(cents, uiLang)} toegevoegd`, `Tip ${eur(cents, uiLang)} added`));
+          setView("cart");
+        }}
+      />
+    );
   else if (view === "cart")
     body = (
       <CartView
@@ -1035,6 +1054,21 @@ export default function HostApp() {
               {c.name}
             </button>
           ))}
+          {config?.tips && !host.test && (
+            <button
+              className={`nav ${view === "tip" && !step && !terms ? "on" : ""}`}
+              onClick={() => {
+                setView("tip");
+                setProd(null);
+                setStep(null);
+                setTerms(null);
+                setChatOpen(false);
+              }}
+            >
+              <TipIcon />
+              {L("Fooi", "Tip")}
+            </button>
+          )}
           {config?.pickup && (
             <button
               className={`nav ${view === "pickup" && !step && !terms ? "on" : ""}`}
@@ -1631,6 +1665,8 @@ function problemText(p: QuoteProblem, L: Pick2 = pick("nl")): string {
       return L("bestaat niet meer in Quinbook", "no longer exists in Quinbook");
     case "not_allowed":
       return L("alleen voor het testaccount", "test account only");
+    case "tip_invalid":
+      return L("ongeldig fooibedrag", "invalid tip amount");
     case "invalid_qty":
       return L("ongeldig aantal", "invalid quantity");
     case "tax_unknown":
@@ -1731,7 +1767,7 @@ function CartView(props: {
               <br />
               <span className="note">{l.detail}</span>
             </div>
-            {l.kind === "players" || l.kind === "free" ? (
+            {l.kind === "players" || l.kind === "free" || l.kind === "tip" ? (
               <span />
             ) : (
             <div className="qty">
@@ -2393,7 +2429,7 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
   );
 }
 
-function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null; host: Host; onDone: () => void }) {
+function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; tipCents?: number } | null; host: Host; onDone: () => void }) {
   const vouchers = paid?.vouchers ?? [];
   const L = useL();
   const ul = useUiLang();
@@ -2426,6 +2462,11 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
             </div>
           </>
         ) : null}
+        {!!paid?.tipCents && (
+          <p className="tipline">
+            {L(`Fooi voor ${host.name.split(" ")[0]}`, `Tip for ${host.name.split(" ")[0]}`)}: <b>{eur(paid.tipCents, ul)}</b>
+          </p>
+        )}
         <p className="actions">
           <button className="go" onClick={onDone}>
             {L("Klaar, uitloggen", "Done, log out")}
@@ -3170,6 +3211,52 @@ function GearIcon() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <circle cx="12" cy="12" r="3" />
       <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </svg>
+  );
+}
+
+/** Tip for the logged-in host (Rik, 2026-12-15): one free amount, no presets, then "Toevoegen". */
+function TipView({ firstName, current, onAdd }: { firstName: string; current: number | null; onAdd: (cents: number) => void }) {
+  const L = useL();
+  const ul = useUiLang();
+  const [text, setText] = useState(current ? (current / 100).toFixed(2).replace(".", ",") : "");
+  const cents = parseEuroCents(text);
+  const valid = cents != null && cents >= 1 && cents <= TIP_MAX_CENTS;
+  const add = () => {
+    if (!valid) return;
+    if (cents > TIP_CONFIRM_CENTS && !window.confirm(L(`Fooi van ${eur(cents, ul)}. Klopt dat?`, `Tip of ${eur(cents, ul)}. Is that right?`))) return;
+    onAdd(cents);
+  };
+  return (
+    <div className="center">
+      <div className="tipview">
+        <h1>{L(`Wil je ${firstName} extra waarderen?`, `Want to show ${firstName} some extra appreciation?`)}</h1>
+        <p className="note">{L("Alle fooien gaan direct naar de hosts.", "All tips go straight to the hosts.")}</p>
+        <form
+          className="tipform"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add();
+          }}
+        >
+          <label className="tipfield">
+            <span aria-hidden="true">€</span>
+            <input inputMode="decimal" autoComplete="off" placeholder="0,00" aria-label={L("Bedrag", "Amount")} value={text} onChange={(e) => setText(e.target.value)} />
+          </label>
+          <button className="go" disabled={!valid}>
+            {current ? L("Aanpassen", "Update") : L("Toevoegen", "Add")}
+          </button>
+        </form>
+        {text && !valid && <p className="note bad">{L("Vul een bedrag in, bijvoorbeeld 5 of 2,50.", "Enter an amount, for example 5 or 2.50.")}</p>}
+      </div>
+    </div>
+  );
+}
+
+function TipIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 21s-7-4.4-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2.5 4.6-9.5 9-9.5 9z" />
     </svg>
   );
 }

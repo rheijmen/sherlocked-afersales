@@ -17,7 +17,9 @@ export type PlayersLineInput = { type: "players"; bookingRef: string; add: numbe
  * with the line price set through manualAdjustment.
  */
 export type FreeLineInput = { type: "free"; id: string; amountCents: number; vat: 9 | 21; note: string };
-export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput;
+/** A tip for the logged-in host (src/lib/order/tip.ts): never quoted from the catalogue, never sent to Quinbook. */
+export type TipLineInput = { type: "tip"; amountCents: number };
+export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput | TipLineInput;
 
 export const FREE_MIN_CENTS = 100;
 export const FREE_MAX_CENTS = 100_000; // EUR 1000: a typo guard, not a business rule
@@ -25,7 +27,7 @@ export const FREE_NOTE_MIN = 3;
 
 /** Stable key of a cart line, shared by the tablet and the server. */
 export const lineKey = (l: CartLineInput) =>
-  l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
+  l.type === "tip" ? "tip" : l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
 
 /** Key for a precomputed players quote (server-side Quinbook calculate). */
 export const playersQuoteKey = (bookingRef: string, add: number) => `${bookingRef}:${add}`;
@@ -48,6 +50,7 @@ export type QuoteProblem = { key: string } & (
   /** Delta EUR 0.01-0.99: below SumUp's card minimum; rounding up is not allowed (Rik, 2026-12-08). */
   | { reason: "players_below_card_minimum"; priceCents: number }
   | { reason: "free_invalid"; field: "amount" | "vat" | "note" | "count" }
+  | { reason: "tip_invalid" }
 );
 
 export type QuotedLine = {
@@ -84,18 +87,20 @@ export type Quote = {
 
 export function quoteCart(
   catalogue: Catalogue,
-  input: CartLineInput[],
+  rawInput: CartLineInput[],
   host: Host | null,
   bookings: Record<string, BookingInfo | null> = {},
   /** Live players prices from Quinbook (cart calculate), keyed by playersQuoteKey. Missing = price table. */
   playersQuotes: Record<string, PlayersQuote> = {},
 ): Quote {
+  // Tip lines are never quoted from the catalogue (quoteWithTip in ./tip adds them to the total).
+  const input = rawInput.filter((l): l is Exclude<CartLineInput, TipLineInput> => l.type !== "tip");
   const problems: QuoteProblem[] = [];
   const lines: QuotedLine[] = [];
   const errors: Quote["errors"] = [];
 
   // Merge duplicate lines so stock (or player count) is checked on the total.
-  const merged = new Map<string, CartLineInput>();
+  const merged = new Map<string, Exclude<CartLineInput, TipLineInput>>();
   for (const l of input) {
     const key = lineKey(l);
     const prev = merged.get(key);

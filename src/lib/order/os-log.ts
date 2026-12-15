@@ -100,7 +100,7 @@ export class OsLogError extends Error {
 }
 
 /** Writes and advances one sale in aftersales_sales / aftersales_sale_lines. */
-export function createOsWriter(sql: SqlClient) {
+export function createOsWriter(sql: SqlClient, opts: { tips?: boolean } = {}) {
   /** Returns false when the sale already existed (nothing written). */
   async function insertPending(sale: Sale): Promise<boolean> {
     const { sale: s, lines } = toOsRows(sale);
@@ -133,18 +133,22 @@ export function createOsWriter(sql: SqlClient) {
     }
     // paid (also on the way to booked, so payment time and reference are always written)
     if (sale.payment) {
+      // tip_cents (OS migration, owned by OS) only with TIPS_ENABLED: before the column exists the
+      // update must not name it. A tip counts once the Solo payment succeeded, also for needs_repair.
+      const tip = opts.tips ? ", tip_cents = $4" : "";
       await sql.query(
-        `update aftersales_sales set status = 'paid', sold_at = $2, payment_reference = $3, updated_at = now()
+        `update aftersales_sales set status = 'paid', sold_at = $2, payment_reference = $3${tip}, updated_at = now()
          where sale_id = $1 and status = 'pending'`,
-        [sale.id, sale.paidAt ?? new Date().toISOString(), sale.payment.transactionCode],
+        [sale.id, sale.paidAt ?? new Date().toISOString(), sale.payment.transactionCode, ...(opts.tips ? [sale.tipCents ?? 0] : [])],
       );
     }
-    if (target === "booked" && sale.order) {
-      // From "paid", or straight from "pending" for a EUR 0.00 giveaway-only sale (b).
+    if (target === "booked" && (sale.order || !sale.lines.length)) {
+      // From "paid", or straight from "pending" for a EUR 0.00 giveaway-only sale (b). A tip-only sale
+      // is booked without a Quinbook order (quinbook_order_id stays null).
       await sql.query(
         `update aftersales_sales set status = 'booked', quinbook_order_id = $2, updated_at = now()
          where sale_id = $1 and status in ('pending', 'paid')`,
-        [sale.id, String(sale.order.orderId)],
+        [sale.id, sale.order ? String(sale.order.orderId) : null],
       );
     }
   }
@@ -215,8 +219,8 @@ export function createSessionStore(sql: SqlClient) {
  *   update, and again on every read while it lags (a failed sync is retried on the next poll and
  *   never blocks a sale whose card was already charged).
  */
-export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: string, e: unknown) => void } = {}): SaleLog {
-  const os = createOsWriter(sql);
+export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: string, e: unknown) => void; tips?: boolean } = {}): SaleLog {
+  const os = createOsWriter(sql, { tips: opts.tips });
   const sessions = createSessionStore(sql);
   const synced = new Map<string, OsStatus>(); // per instance; only saves repeated no-op updates
 

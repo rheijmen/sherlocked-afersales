@@ -46,6 +46,11 @@ export function serverEnv() {
      * (security review 2026-12-15): anyone at the counter could pick it. Demo always shows it.
      */
     testHostEnabled: dataMode === "demo" || flag("TEST_HOST_ENABLED"),
+    /**
+     * Tips ("Fooi", Rik 2026-12-15). Off by default: only on once OS has aftersales_sales.tip_cents,
+     * because a sale with a tip writes that column.
+     */
+    tipsEnabled: flag("TIPS_ENABLED"),
     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
   };
 }

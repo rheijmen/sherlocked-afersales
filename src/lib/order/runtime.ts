@@ -52,6 +52,7 @@ function saleLog(): Promise<SaleLog> {
     if (!serverEnv().osSalesLog) return memorySaleLog;
     if (!osDbEnabled()) throw new Error("OS_SALES_LOG_ENABLED is on but DATABASE_URL is not set");
     return createOsSaleLog(await osDb(), {
+      tips: serverEnv().tipsEnabled,
       onSyncError: (id, e) => console.error("OS sale log sync failed (retried on next poll)", { saleId: id, message: e instanceof Error ? e.message : String(e) }),
     });
   })();
@@ -69,6 +70,7 @@ export const saleService = createSaleService({
   freshCatalogue: getFreshCatalogue,
   findHost: (id) => findHost(id),
   isReader: (id) => isPairedReader(id),
+  tipsEnabled: serverEnv().tipsEnabled,
   readerOnline: async (id) => (await readerStatus(id))?.online ?? null,
   payment: sumupProvider,
   orders: quinbookOrderBooker,

@@ -106,4 +106,25 @@ describe.skipIf(!url)("OS sale log on real Postgres (postgres.js, prepare: false
     expect(booked.n).toBe(1);
     expect((await pg!.unsafe("select status from aftersales_sales"))[0].status).toBe("booked");
   });
+
+  it("tips: tip_cents written on the paid update; a tip-only sale is booked without an order", async () => {
+    // Local test DB only: the column OS will add (ALTER TABLE ... ADD COLUMN tip_cents integer NOT NULL DEFAULT 0).
+    await pg!.unsafe("alter table aftersales_sales add column if not exists tip_cents integer not null default 0");
+    const catalogue = buildCatalogue(demoStock(), { source: "demo" });
+    const svc = createSaleService({
+      freshCatalogue: async () => catalogue,
+      payment: { name: "demo", startCheckout: async () => ({ checkoutId: "co-tip" }), getResult: async () => ({ status: "successful", transactionCode: "TX", transactionId: "id", amountCents: 500, tipCents: 0 }), cancel: async () => {} },
+      orders: { book: async () => { throw new Error("no Quinbook for a tip"); }, issuedVouchers: async () => [] },
+      log: createOsSaleLog(sql, { tips: true }),
+      guests: { emailFor: async () => null },
+      bookings: async () => null,
+      newId: () => "33333333-2222-4333-8444-555555555555",
+      tipsEnabled: true,
+    });
+    await svc.start({ hostId: HOSTS.find((h) => !h.test)!.id, location: "beurs", clientSaleId: "33333333-2222-4333-8444-555555555555", lines: [{ type: "tip", amountCents: 500 }], readerId: "rdr" });
+    expect((await svc.poll("33333333-2222-4333-8444-555555555555"))!.status).toBe("booked");
+    const row = (await pg!.unsafe("select status, tip_cents, quinbook_order_id from aftersales_sales"))[0];
+    expect(row).toEqual({ status: "booked", tip_cents: 500, quinbook_order_id: null });
+    expect((await pg!.unsafe("select count(*)::int as n from aftersales_sale_lines"))[0].n).toBe(0);
+  });
 });

@@ -5,6 +5,7 @@ import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
 import { bookingRefs, quoteCart } from "./quote";
+import { orderCentsOf, quoteWithTip } from "./tip";
 import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, type SaleCondition, type SaleLog, type SaleRequest, type StartSaleResult } from "./types";
 
 // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
@@ -42,6 +43,8 @@ export type SaleServiceDeps = {
    * null: unknown (older firmware, SumUp error): the start itself decides.
    */
   readerOnline?: (readerId: string) => Promise<boolean | null>;
+  /** Tips on (TIPS_ENABLED). Off: a tip line is refused (not_allowed). */
+  tipsEnabled?: boolean;
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
   findHost?: (id: string) => Promise<Host | null>;
 };
@@ -116,6 +119,13 @@ export function createSaleService(deps: SaleServiceDeps) {
   }
 
   async function book(sale: Sale): Promise<Sale> {
+    // Tip only: SumUp took the tip, there is nothing for Quinbook.
+    if (!sale.lines.length) {
+      sale.status = "booked";
+      sale.lastError = null;
+      await deps.log.update(sale);
+      return sale;
+    }
     try {
       const order = await deps.orders.book({
         saleId: sale.id,
@@ -125,7 +135,8 @@ export function createSaleService(deps: SaleServiceDeps) {
         lines: sale.lines,
         recipientEmail: sale.recipientEmail,
         recipientCustomerId: sale.recipientCustomerId ?? null,
-        amountCents: sale.totalCents,
+        // Quinbook gets the order amount only; the tip stays out (not revenue, no VAT).
+        amountCents: orderCentsOf(sale),
         transactionCode: sale.payment?.transactionCode ?? null,
       });
       sale.order = order;
@@ -154,7 +165,9 @@ export function createSaleService(deps: SaleServiceDeps) {
       const refs = bookingRefs(req.lines);
       const bookings = Object.fromEntries(await Promise.all(refs.map(async (r) => [r, await deps.bookings(r)] as const)));
       const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};
-      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes);
+      const catalogue = await deps.freshCatalogue();
+      // The tip is added to what SumUp charges, never to the Quinbook order (src/lib/order/tip.ts).
+      const quote = quoteWithTip(req.lines, (rest) => quoteCart(catalogue, rest, host, bookings, playersQuotes), { enabled: !!deps.tipsEnabled, host });
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
       // Above the cap the reader would refuse it: say so now, before any OS row or Quinbook write.
       if (!quote.noPayment && deps.maxAmountCents === null) {
@@ -205,6 +218,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         location: req.location,
         lines: quote.lines,
         totalCents: quote.totalCents,
+        tipCents: quote.tipCents,
         recipientEmail,
         recipientCustomerId,
         status: "paying",

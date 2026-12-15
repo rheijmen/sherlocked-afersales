@@ -8,6 +8,7 @@ export function publicSale(s: Sale) {
     status: s.status,
     attempt: s.attempt,
     totalCents: s.totalCents,
+    tipCents: s.tipCents ?? 0,
     recipient: s.recipientEmail ? maskEmail(s.recipientEmail) : null,
     vouchers: s.vouchers,
     orderNumber: s.order?.orderNumber ?? null,
