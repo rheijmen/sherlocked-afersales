@@ -36,6 +36,9 @@ export function commissionLines(rows: CommissionRuleRow[], today: string): Commi
   });
 }
 
+/** Only the categories that pay out (a live rule above EUR 0), in the fixed category order. */
+export const paidCommission = (lines: CommissionLine[]) => lines.filter((l) => l.rule !== null);
+
 const eurNl = (cents: number) => `€ ${(cents / 100).toFixed(2).replace(".", ",").replace(",00", "")}`;
 
 /** "€ 10 per stuk", "5% van de prijs incl. btw", "geen" (and English). */
