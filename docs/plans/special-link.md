@@ -39,8 +39,21 @@ Quinbook, read docs and API only, TEST- data only:
 - Products: only vouchers (the six fixed items, desk price).
 - Validity: 2 hours after sending.
 - Sender: our own system (not Quinbook).
-- Payment: preferably through a Quinbook shop/checkout (option A); option B only if Quinbook cannot.
+- Payment: preferably through a Quinbook shop/checkout (option A); option B only if Quinbook cannot. Superseded the same day, see "Payment route chosen".
 - Use: several vouchers in one go (one checkout per link; the link is used up after that checkout).
 - Recipients: only guests with a booking today; the e-mail comes from that Quinbook booking, the host does not type one.
 
 No open questions for Rik. Waiting for the Quinbook research.
+
+## Payment route chosen (Rik, 2026-12-15, in the quinbook stream session, relayed by the orchestrator)
+Rik: "API-route is prima".
+- Not the Quinbook web shop, and no support question to Quinbook.
+- The guest pays on our own page with our online payment. The server then books it through the Quinbook API: cart, then checkout, then payment, with a host/token reference on the order. This is the same API path the host app uses at the desk.
+- SumUp online check (sumup stream, docs/streams/sumup.md on stream/sumup, 83b10bf):
+  - supports card, Apple Pay, Google Pay and iDEAL;
+  - a checkout carries `valid_until` (fits the 2-hour window) and `checkout_reference` (the token);
+  - the webhook is unsigned, so the server always verifies the payment status through the SumUp API before booking in Quinbook.
+- Still open:
+  - Rik's choice of payment provider (SumUp online or another);
+  - the accountant's OK on booking these payments in Quinbook as "transfer".
+- Nothing built.
