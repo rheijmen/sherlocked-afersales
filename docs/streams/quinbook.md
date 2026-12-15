@@ -735,3 +735,16 @@ Conclusion: **route A works end to end.** The coupon value comes from `digital_v
 2. Same, but with **no email address**. Then Quinbook cannot mail at all, but the docs do not say whether checkout accepts a customer without an email (it might be refused or turned into an anonymous customer). Testing it costs one more order.
 3. Re-use Rik's test contact 6736797: **not recommended**, because it mixes test and real sales in the reports.
 Rik picks the address. Nothing has been created.
+
+### R3 live proof: voucher to another email (2026-12-15 ~18:45 UTC; Rik approved the test address, his Gmail with a +sherlocked-test suffix)
+
+| Step | Call | Result | Evidence |
+|---|---|---|---|
+| Lookup before | `GET /v2/order?search=<email>&dateFrom=2020-01-01&dateTo=2027-12-31` + exact email filter in code | 0 rows: not a customer yet | req 88b16512c6474bdb81d0a481fe645461 |
+| Cart | `POST /v2/order/cart/items {iSku:238525 (TEST-VOUCHER), quantity:1}` | cart 25135 | req 8fdfc409e841402aac52e47636b3b393 |
+| Checkout = create customer | `POST /v2/order/cart/25135/checkout {customer:{firstName:"TEST-R3", lastName:"Voucher", emailAddress:<email>, language:"en"}, paymentHandler:"onsite", internalInfo:"TEST-R3 …", silent:false}` | 200 `{iOrder:11938021, iCustomer:7373968, total:1}`: **new customer created by the checkout** | req 017ad991cf054b31b6c580a117c98490 |
+| Payment | `POST /v2/order/11938021/payments {amount:1, paymentHandler:"transfer", reference:"TEST-NO-REAL-MONEY"}` | totalPayed 1, completed | req bc2fce2ddc1e40abb7558f757e3a3f3f |
+| Read | `GET /v2/order/11938021` | order 01905170.00027682, status 9, silent false, iCustomer 7373968, customer TEST-R3 Voucher, language en; coupon **4594114** amount 1 | req 6eb4907c68ce4cffa0fe6710944ec91d |
+| Lookup after | same search | 1 exact row, iCustomer 7373968 | req eb162ff60bbd42aba707e0032e97cb40 |
+
+Open: (a) Rik confirms the confirmation mail with the voucher PDF arrived at the +test address; (b) the duplicate check (a second checkout with `iCustomer:null` and the same email: does Quinbook reuse 7373968 or create a new contact?) needs one more order and Rik's OK; (c) cleanup: cancel 11938021 and disable 4594114 after (a). Customer 7373968 stays (there is no delete endpoint).
