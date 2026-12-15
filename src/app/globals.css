@@ -375,3 +375,7 @@ input.codedisplay::placeholder{color:var(--line)}
 .pairwizard form{display:grid;gap:12px}
 .pairwizard .paircode{font-size:26px;letter-spacing:.12em;font-weight:800;text-align:center}
 .go.danger{background:var(--bad);color:#fff}
+
+/* A refusal or error stays until tapped away (Rik, 2026-12-15) */
+.toast.err{pointer-events:auto;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 48px);background:var(--warnbg);color:var(--warnink);border:1px solid var(--bad);z-index:20}
+.toastok{min-height:44px;min-width:64px;border-radius:10px;background:var(--ink);color:var(--bg);font-weight:800;border:0}
