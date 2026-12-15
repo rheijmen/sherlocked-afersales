@@ -46,21 +46,34 @@ const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim()
  *      booking's own iCustomer; silent: false, so Quinbook mails the booker the confirmation + voucher PDF.
  *   R2 WALKIN_SALES_ENABLED + QUINBOOK_WALKIN_CUSTOMER_ID: sales without a voucher (merch, Vrij bedrag,
  *      giveaway) go to one fixed "Beurs walk-in" contact; silent: true, nobody gets mail.
- * Anything else (voucher to "another email" = R3, find-or-create by email) is not built: refused before
- * the Solo by refusal() below, and book() throws as a last guard.
+ *   R3 VOUCHER_TO_EMAIL_ENABLED (Rik approved 2026-12-15): a voucher to "Ander e-mailadres" (email + name
+ *      typed by the host) goes to the Quinbook customer with that email (found via GET /v2/order?search=),
+ *      else the checkout creates one from { firstName, lastName, emailAddress, language }; silent: false,
+ *      so Quinbook mails the confirmation + voucher PDF to that address. Proven by the quinbook stream
+ *      (docs/streams/quinbook.md "R3 live proof": order 11938021, new iCustomer 7373968).
+ * Anything else is refused before the Solo by refusal() below, and book() throws as a last guard.
  */
-export type CustomerRoute = { iCustomer: number; silent: boolean; route: "test" | "booking" | "walkin" } | { refused: NotBookableReason };
+export type CustomerRoute =
+  | { iCustomer: number; silent: boolean; route: "test" | "booking" | "walkin" }
+  | { route: "email"; silent: false; email: string; name: string }
+  | { refused: NotBookableReason };
 
 export function customerRoute(
-  input: { hostIsTest: boolean; lines: { kind: string }[]; guestCustomerId?: number | null },
+  input: { hostIsTest: boolean; lines: { kind: string }[]; guestCustomerId?: number | null; recipientEmail?: string | null; recipientName?: string | null },
   env: Record<string, string | undefined> = process.env,
 ): CustomerRoute {
   if (input.hostIsTest) return { iCustomer: TEST_CUSTOMER_ID, silent: false, route: "test" };
   const hasVoucher = input.lines.some((l) => l.kind === "voucher");
   if (hasVoucher) {
+    // R1: a guest picked from today's bookings.
+    if (input.guestCustomerId && on(env.QUINBOOK_CUSTOMER_FROM_BOOKING)) return { iCustomer: input.guestCustomerId, silent: false, route: "booking" };
+    // R3: "Ander e-mailadres" with a name.
+    if (input.recipientEmail && input.recipientName) {
+      if (!on(env.VOUCHER_TO_EMAIL_ENABLED)) return { refused: "voucher_needs_booked_guest" };
+      return { route: "email", silent: false, email: input.recipientEmail, name: input.recipientName };
+    }
     if (!on(env.QUINBOOK_CUSTOMER_FROM_BOOKING)) return { refused: "customer_lookup_missing" };
-    if (!input.guestCustomerId) return { refused: "voucher_needs_booked_guest" };
-    return { iCustomer: input.guestCustomerId, silent: false, route: "booking" };
+    return { refused: "voucher_needs_booked_guest" };
   }
   if (!on(env.WALKIN_SALES_ENABLED)) return { refused: "customer_lookup_missing" };
   const walkin = Number((env.QUINBOOK_WALKIN_CUSTOMER_ID ?? "").trim());
@@ -75,11 +88,12 @@ export const quinbookOrderBooker: OrderBooker = {
   // Adding players by API is not built yet (quinbook stream): see book() below.
   playersBookable: false,
   // Mirrors the throws in book() below, so the sale is refused before the card is charged.
-  refusal({ hostIsTest, lines, guestCustomerId }) {
+  refusal({ hostIsTest, lines, guestCustomerId, recipientEmail }) {
     if (lines.some((l) => l.kind === "players")) return "players_not_bookable";
     const newOrder = lines.filter((l) => NEW_ORDER_KINDS.has(l.kind));
     if (!newOrder.length) return null;
-    const r = customerRoute({ hostIsTest, lines: newOrder, guestCustomerId });
+    // R3 only needs to know that an email + name was given; the service passes the email only then.
+    const r = customerRoute({ hostIsTest, lines: newOrder, guestCustomerId, recipientEmail, recipientName: recipientEmail ? "given" : null });
     if ("refused" in r) {
       if (r.refused === "walkin_not_configured") console.error("sale refused: WALKIN_SALES_ENABLED is on but QUINBOOK_WALKIN_CUSTOMER_ID is not set");
       return r.refused;
@@ -92,9 +106,16 @@ export const quinbookOrderBooker: OrderBooker = {
     // How to do that by API is open (quinbook stream). Refuse rather than guess.
     if (input.lines.some((l) => l.kind === "players")) throw new Error("Adding players to a booking is not implemented yet (quinbook stream)");
     if (input.lines.some((l) => l.kind === "free" && !l.sku)) throw new Error('Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%" is missing');
-    const route = customerRoute({ hostIsTest: HOSTS.some((h) => h.test && h.id === input.hostId), lines: input.lines, guestCustomerId: input.recipientCustomerId });
+    const route = customerRoute({
+      hostIsTest: HOSTS.some((h) => h.test && h.id === input.hostId),
+      lines: input.lines,
+      guestCustomerId: input.recipientCustomerId,
+      recipientEmail: input.recipientEmail,
+      recipientName: input.recipientName,
+    });
     if ("refused" in route) throw new CustomerResolutionNotImplemented();
-    const iCustomer = route.iCustomer;
+    // R3: the existing customer with this email, else a new one created by the checkout.
+    const customer = route.route === "email" ? await customerForEmail(route.email, route.name, input.saleId) : { iCustomer: route.iCustomer };
     let iCart: number | null = null;
     for (const line of input.lines) {
       // Free amount: the line price is set with manualAdjustment (absolute line price, proven
@@ -115,9 +136,9 @@ export const quinbookOrderBooker: OrderBooker = {
       "POST",
       `/v2/order/cart/${iCart}/checkout`,
       {
-        customer: { iCustomer },
+        customer,
         paymentHandler: "onsite",
-        // Test contact and R1 (booker): Quinbook mails the confirmation with the voucher PDF. R2 walk-in: no mail.
+        // Test contact, R1 (booker) and R3 (typed address): Quinbook mails the confirmation with the voucher PDF. R2 walk-in: no mail.
         silent: route.silent,
         internalInfo: [
           `host-app sale=${input.saleId} host=${input.hostId} location=${input.location}${input.device ? ` device="${input.device}"` : ""} sumup=${input.transactionCode ?? "none (EUR 0.00)"}`,
@@ -149,3 +170,45 @@ export const quinbookOrderBooker: OrderBooker = {
     }));
   },
 };
+
+// ---- R3: find the Quinbook customer for an email address ----
+// GET /v1/Contact/search returns an empty list for our API user (quinbook stream, 2026-12-15), so the
+// order search is used: GET /v2/order?search=<email>, then an exact (case-insensitive) match on
+// customer.emailAddress. Several orders per customer are normal; if several customers match, the one
+// on the most recent order wins (logged, without the address).
+
+type CustomerSearchRow = { iOrder: number; customer?: { iCustomer?: number | null; emailAddress?: string | null } | null };
+
+/** The iCustomer for this email among the search rows, or null. Pure. */
+export function pickCustomerByEmail(rows: CustomerSearchRow[], email: string): { iCustomer: number; candidates: number } | null {
+  const want = email.trim().toLowerCase();
+  const hits = rows.filter((r) => (r.customer?.emailAddress ?? "").trim().toLowerCase() === want && Number.isInteger(r.customer?.iCustomer));
+  if (!hits.length) return null;
+  const newest = hits.reduce((a, b) => (b.iOrder > a.iOrder ? b : a));
+  return { iCustomer: newest.customer!.iCustomer!, candidates: new Set(hits.map((h) => h.customer!.iCustomer)).size };
+}
+
+/** "Anna de Vries" -> firstName "Anna", lastName "de Vries"; one word -> lastName "-". Pure. */
+export function splitName(name: string): { firstName: string; lastName: string } {
+  const parts = name.trim().replace(/\s+/g, " ").split(" ");
+  return { firstName: parts[0] ?? "", lastName: parts.slice(1).join(" ") || "-" };
+}
+
+async function customerForEmail(email: string, name: string, saleId: string): Promise<{ iCustomer: number } | { firstName: string; lastName: string; emailAddress: string; language: string }> {
+  const to = new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  let rows: CustomerSearchRow[];
+  try {
+    const j = await quinbookGet<CustomerSearchRow[] | { items?: CustomerSearchRow[]; data?: CustomerSearchRow[] }>(
+      `/v2/order?search=${encodeURIComponent(email)}&dateFrom=2020-01-01&dateTo=${to}&limit=100`,
+    );
+    rows = Array.isArray(j) ? j : (j.items ?? j.data ?? []);
+  } catch (e) {
+    // Without the URL: it holds the guest's email.
+    throw new Error(`Quinbook customer search failed (HTTP ${(e as { status?: number }).status ?? 0})`);
+  }
+  const hit = pickCustomerByEmail(rows, email);
+  if (hit && hit.candidates > 1) console.warn("R3: several Quinbook customers for one email, newest order wins", { saleId, iCustomer: hit.iCustomer, candidates: hit.candidates });
+  if (hit) return { iCustomer: hit.iCustomer };
+  // language "en" as proven (order 11938021).
+  return { ...splitName(name), emailAddress: email.trim(), language: "en" };
+}

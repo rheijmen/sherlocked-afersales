@@ -1,7 +1,8 @@
 import type { LocationId } from "@/config/app";
 import type { CartLineInput, QuotedLine, QuoteProblem } from "./quote";
 
-export type Recipient = { type: "guest"; guestRef: string } | { type: "email"; email: string };
+/** email: "Ander e-mailadres"; name is required for R3 (the new Quinbook customer). */
+export type Recipient = { type: "guest"; guestRef: string } | { type: "email"; email: string; name?: string };
 
 /** What the tablet sends to start a sale. Prices are what the host saw; the server re-checks. */
 export type SaleRequest = {
@@ -43,6 +44,8 @@ export type Sale = {
   recipientEmail: string | null;
   /** Quinbook customer of the chosen guest's booking (R1); never sent to the tablet. */
   recipientCustomerId?: number | null;
+  /** R3: the name typed for "Ander e-mailadres" (a new Quinbook customer); never sent to the tablet. */
+  recipientName?: string | null;
   status: SaleStatus;
   attempt: number;
   /** Enrolled iPad that made the sale (device gate), or null when the gate is off. */
@@ -87,6 +90,8 @@ export type BookOrderInput = {
   recipientEmail: string | null;
   /** Quinbook customer of the chosen guest's booking (R1), resolved server-side. */
   recipientCustomerId?: number | null;
+  /** R3, "Ander e-mailadres": the name typed by the host, for a new Quinbook customer. */
+  recipientName?: string | null;
   amountCents: number;
   /** SumUp transaction code; null when nothing was paid (giveaway-only sale, EUR 0.00). */
   transactionCode: string | null;
@@ -97,14 +102,14 @@ export type BookedOrder = { orderId: number; orderNumber: string | null };
 /** Why a sale cannot be booked in Quinbook yet; checked before the Solo so nobody pays for a failing booking. */
 export type NotBookableReason =
   | "customer_lookup_missing" // no route switched on for this sale (R1/R2 off)
-  | "voucher_needs_booked_guest" // voucher to "another email": find-or-create not built (R3)
+  | "voucher_needs_booked_guest" // voucher to "another email" while R3 (VOUCHER_TO_EMAIL_ENABLED) is off
   | "walkin_not_configured" // R2 on but QUINBOOK_WALKIN_CUSTOMER_ID unset
   | "players_not_bookable";
 
 export interface OrderBooker {
   book(input: BookOrderInput): Promise<BookedOrder>;
   /** Known booking gaps for these lines and host (null = bookable). Optional: fakes in tests can leave it out. */
-  refusal?(input: { hostIsTest: boolean; lines: QuotedLine[]; guestCustomerId?: number | null }): NotBookableReason | null;
+  refusal?(input: { hostIsTest: boolean; lines: QuotedLine[]; guestCustomerId?: number | null; recipientEmail?: string | null }): NotBookableReason | null;
   issuedVouchers(orderId: number): Promise<IssuedVoucher[]>;
   /** false: players lines are refused before any pricing (each one would cost live Quinbook calls). */
   playersBookable?: boolean;
@@ -152,7 +157,7 @@ export interface GuestDirectory {
 
 export type StartSaleResult =
   | { ok: true; sale: Sale }
-  | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "unknown_guest" | "quote_failed" | "reader_required" | "unknown_reader" | "duplicate_request"; problems?: QuoteProblem[] }
+  | { ok: false; error: "unknown_host" | "recipient_required" | "invalid_email" | "invalid_name" | "unknown_guest" | "quote_failed" | "reader_required" | "unknown_reader" | "duplicate_request"; problems?: QuoteProblem[] }
   /** Booking would fail after payment (known gap): refused before anything is logged, charged or written. */
   | { ok: false; error: "not_bookable"; reason: NotBookableReason }
   /** Total above the SumUp safety cap (SUMUP_MAX_AMOUNT_CENTS): refused before anything is logged or written. */

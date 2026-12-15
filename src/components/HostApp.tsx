@@ -61,7 +61,7 @@ type CartLine = {
 };
 
 type GuestButton = { ref: string; shortName: string; maskedEmail: string; room: string; start: string; when: "done" | "now" | "next"; players?: number };
-type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email: string };
+type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email: string; name: string };
 type PaidVoucher = { code: string; creditCents: number; validUntil: string | null };
 type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null; provider?: "pending" | "successful" | "failed" | null };
 
@@ -665,7 +665,7 @@ export default function HostApp() {
       location,
       lines: cart.map(toInput),
       readerId: reader?.id,
-      recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email }) : undefined,
+      recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email, name: recipient.name }) : undefined,
     };
     try {
       const res = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -680,6 +680,7 @@ export default function HostApp() {
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
         if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => startPayment() });
         if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."), "error");
+        if (data?.error === "invalid_name") return flash(L("Vul de naam van de gast in.", "Enter the guest's name."), "error");
         if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."), "error");
         if (data?.error === "not_bookable")
           return flash(
@@ -1855,6 +1856,7 @@ function GuestStep(props: {
 }) {
   const { stage, mode, room, guests, recipient } = props;
   const L = useL();
+  const [otherName, setOtherName] = useState(props.recipient?.type === "email" ? props.recipient.name : "");
   const ul = useUiLang();
   const MODES = {
     done: [L("Net klaar", "Just finished"), L("Speler die net uit een kamer komt", "Player who just came out of a room")],
@@ -1959,10 +1961,16 @@ function GuestStep(props: {
     );
   }
   if (stage === "other") {
-    const valid = EMAIL_RE.test(props.custom);
+    // R3 (Rik, 2026-12-15): the voucher goes to this address; Quinbook needs a name for a new customer.
+    const name = otherName.trim().replace(/\s+/g, " ");
+    const valid = EMAIL_RE.test(props.custom) && name.length >= 2 && name.length <= 80;
     body = (
       <div className="panel" style={{ maxWidth: 560 }}>
-        <label htmlFor="custom" className="note">
+        <label htmlFor="othername" className="note">
+          {L("Naam van de gast", "Guest name")}
+        </label>
+        <input type="text" id="othername" autoComplete="off" autoCapitalize="words" value={otherName} placeholder={L("Voornaam Achternaam", "First Last")} maxLength={80} onChange={(e) => setOtherName(e.target.value)} />
+        <label htmlFor="custom" className="note" style={{ display: "block", marginTop: 14 }}>
           {L("E-mailadres van de gast", "Guest email address")}
         </label>
         <input
@@ -1980,7 +1988,7 @@ function GuestStep(props: {
             className="go"
             disabled={!valid}
             onClick={() => {
-              props.setRecipient({ type: "email", email: props.custom });
+              props.setRecipient({ type: "email", email: props.custom, name });
               props.setStage("confirm");
             }}
           >
@@ -1994,7 +2002,7 @@ function GuestStep(props: {
     body = (
       <div className="panel" style={{ maxWidth: 620 }}>
         <span className="note">{L("Voucher gaat naar", "Voucher goes to")}</span>
-        <h2 style={{ margin: "6px 0" }}>{recipient.type === "guest" ? recipient.guest.shortName : L("Nieuw adres", "New address")}</h2>
+        <h2 style={{ margin: "6px 0" }}>{recipient.type === "guest" ? recipient.guest.shortName : recipient.name || L("Nieuw adres", "New address")}</h2>
         <p className="e" style={{ margin: "0 0 14px" }}>
           {recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)}
         </p>
