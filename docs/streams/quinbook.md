@@ -697,3 +697,17 @@ Item: iStockItem 39129, sku 167076, VARIABLE, min 25, max 500, steps 1, price 0,
 | F | no value, manualAdjustment 1 | unitPrice 0, total 1 | d1a102a98f0d420dbde7694ebddbfb76, c4bcc803213b40b28b178ece0fbee665 | Dangerous: guest would pay for a 0-value line. The app must always send digital_value |
 
 Not yet proven: that checkout issues a coupon with `amount` = digital_value when manualAdjustment is set (expected, as in the real web-shop orders). Next step, needs Rik's OK: one order on this item with digital_value 100 and manualAdjustment 1.00, `silent:true`, customer 6736797, payment `transfer` ref TEST-NO-REAL-MONEY, internalInfo `TEST-variable-voucher`; read the coupon; then disable the coupon and cancel the order. Note for production: the real item is visible online with min 25 and 60 months; the desk item needs min 100 and Rik's validity, so a separate hidden item (or changed settings) will be needed.
+
+### Variable voucher order test (2026-12-15 ~13:05 UTC, Rik's direct OK "ja"; sku 167076; cleaned up)
+
+| Step | Result | Evidence |
+|---|---|---|
+| Cart + calculate | value 100, manualAdjustment 1.00 → unitPrice 100, adjustedPrice 1.00, VAT 0.08, total 1.00 | 5020ee57be7c4a669dad97b1d767a65b, 34a408da07074c349ce8dc433d6ee666 |
+| Checkout (`silent:true`, customer 6736797, internalInfo TEST-variable-voucher) | order **11936017 / 01905170.00027675** | 25d32be48d024843a63e19e7ca297eb8 |
+| Payment `transfer` 1.00, ref TEST-NO-REAL-MONEY | totalPayed 1, completed | b65a91f7d47f4fed9aadd59396a5e8be |
+| Order read | status 9, total 1.00, **totalTax 0.08**, line unitPrice 100, totalPrice 1, taxRate 9, attributes `digital_value 100.0, manual_adjustment 1.00` | 872002adddbd4b9db63ea491fb6ac7d8 |
+| Issued coupon | **4590325, amount 100**, valid until 2031-12-15 (60 months, item setting) | same |
+| Coupon in cash list | discountAmount 100, iTaxGroup 13136, soldTaxRate 9, **soldPrice 100, soldPriceNet 92** | b80f77ce84bc4a889578fa861065a279 |
+| Cleanup | coupon disabled (200), order cancelled (200), post status 8, totalPayed 0 | 2ce4a9abb5654568b8a91c2035373226, 7e238fa5bf994c27b8d90aec5e629e01, 96bd7c40599341b9a38ba9dd49992988 |
+
+Conclusion: **route A works end to end.** The coupon value comes from `digital_value` (100) and the guest pays the `manualAdjustment` price (1.00), with order VAT on the paid amount (0.08). **One catch for bookkeeping:** the coupon records `soldPrice` 100 (the face value), not the 1.00 actually paid, whereas the fixed-price Beurs voucher route earlier recorded soldPrice 0.85 for a 1.00 value. So with manualAdjustment, Quinbook's voucher inventory and redemption reports value the coupon at full face value. Order and invoice revenue are correct (1.00, VAT 0.08). Whether this matters (VAT on redemption, voucher liability report) is for the accountant. Possible fix: ask Quinbook to take the adjusted line price into soldPrice, or accept it and report sales from orders, not from the coupon list. Test data left: none (order 11936017 cancelled, coupon 4590325 disabled; carts deleted).
