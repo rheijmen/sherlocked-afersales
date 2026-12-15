@@ -107,3 +107,4 @@
 - 2026-12-15 (Rik: "Deploy fixes"): quick security fixes deployed to production as 010e87b. Test Account hidden unless TEST_HOST_ENABLED=1. Needs one EUR 1 test sale on the iPad to prove CSRF on Safari and the atomic claim on the OS database.
 - 2026-12-15 (Rik: "Deploy 8dabfb6"): production runs 8dabfb6: the security fixes plus the fix for the stuck sale (state was stored as a jsonb string, so the compare-and-set never matched) and the loop-closing items: Solo status checked before a sale, plain offline/busy messages with cancel, pay screen follows SumUp ("Betaald", "Controleer betaling").
 - 2026-12-15 (Rik: "Testverkoop gelukt"): EUR 1 test sale on 8dabfb6 passed on the iPad; production stays on 8dabfb6.
+- 2026-12-15 (Rik, in the app stream session: "de host-PIN is geen goed idee"): no host PIN. Host attribution stays as it is (pick name, logout after every sale, 9-minute idle reset). Device codes stay off for now.
