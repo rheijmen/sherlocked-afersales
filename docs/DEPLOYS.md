@@ -21,3 +21,4 @@ One deploy owner (Rik, 2026-12-11): the orchestrator session. Nobody else deploy
 | 2026-12-11 00:15 | d9e02fa | Same code, route 1 switched on (QUINBOOK_CUSTOMER_FROM_BOOKING) | dpl_F3pfxXtHttwLWSD9BJfVo8BuxjxC |
 | 2026-12-11 00:02 | d9e02fa | Test payment in the menu, refusal before the Solo, routes 1 and 2 built (off) | dpl_2KATRfUUzk9oE6drY5oVdvwnmK4s |
 | 2026-12-10 23:46 | ffdff64 | Same code, ordering and test payment switched on | dpl_EHY8kLwkmi7ZthJLU3yKN2xzL3Lj |
+| 2026-12-15 03:12 | 010e87b | Quick security fixes (cherry-picks of b0dee69, 54d405e, 2aed4c2, 3018db5, e6df379, f70c12d): payment rail lock, CSRF check, Players guards, Test Account behind TEST_HOST_ENABLED, atomic claim, small hardening | READY, dpl_9vzMvy6FdK1ExtZKJjFVA1ioAtw5; rollback target 2f80d2a |
