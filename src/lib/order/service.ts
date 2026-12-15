@@ -139,6 +139,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         lines: sale.lines,
         recipientEmail: sale.recipientEmail,
         recipientCustomerId: sale.recipientCustomerId ?? null,
+        recipientName: sale.recipientName ?? null,
         // Quinbook gets the order amount only; the tip stays out (not revenue, no VAT).
         amountCents: orderCentsOf(sale),
         transactionCode: sale.payment?.transactionCode ?? null,
@@ -195,11 +196,16 @@ export function createSaleService(deps: SaleServiceDeps) {
 
       let recipientEmail: string | null = null;
       let recipientCustomerId: number | null = null;
+      let recipientName: string | null = null;
       if (quote.hasVoucher) {
         if (!req.recipient) return { ok: false, error: "recipient_required" };
         if (req.recipient.type === "email") {
           if (!EMAIL_RE.test(req.recipient.email)) return { ok: false, error: "invalid_email" };
           recipientEmail = req.recipient.email.trim();
+          // R3 creates a Quinbook customer with this name when the address is new.
+          const name = typeof req.recipient.name === "string" ? req.recipient.name.trim().replace(/\s+/g, " ") : "";
+          if (name && (name.length < 2 || name.length > 80)) return { ok: false, error: "invalid_name" };
+          recipientName = name || null;
         } else {
           recipientEmail = await deps.guests.emailFor(req.recipient.guestRef);
           if (!recipientEmail) return { ok: false, error: "unknown_guest" };
@@ -209,7 +215,7 @@ export function createSaleService(deps: SaleServiceDeps) {
 
       // A booking that is known to fail (no customer route, players not built yet) is refused BEFORE
       // anything is logged or charged: otherwise the guest pays and the sale ends as needs_repair.
-      const notBookable = deps.orders.refusal?.({ hostIsTest: !!host.test, lines: quote.lines, guestCustomerId: recipientCustomerId }) ?? null;
+      const notBookable = deps.orders.refusal?.({ hostIsTest: !!host.test, lines: quote.lines, guestCustomerId: recipientCustomerId, recipientEmail: recipientName ? recipientEmail : null }) ?? null;
       if (notBookable) return { ok: false, error: "not_bookable", reason: notBookable };
 
       const sale: Sale = {
@@ -227,6 +233,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         tipCents: quote.tipCents,
         recipientEmail,
         recipientCustomerId,
+        recipientName,
         status: "paying",
         attempt: 0,
         readerId,
