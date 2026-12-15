@@ -198,7 +198,8 @@ export default function HostApp() {
   const lastActivity = useRef(Date.now());
   const idleBusy = useRef(false);
   const idleReset = useRef<() => void>(() => {});
-  const [toast, setToast] = useState<string | null>(null);
+  // Confirmations hide by themselves; refusals and errors stay until tapped away (Rik, 2026-12-15).
+  const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
   const [quoteProblems, setQuoteProblems] = useState<{ quote: Quote } | null>(null);
   const [checking, setChecking] = useState(false);
   const [reader, setReader] = useState<ChosenReader | null>(null);
@@ -290,7 +291,7 @@ export default function HostApp() {
     const list = await fetchGuests();
     setGuestLoading(false);
     setGuests(list ?? []);
-    if (list && !list.length && guestMem.current === null) flash(L("Gastenlijst uit of leeg. Kies ander e-mailadres.", "Guest list off or empty. Choose another email address."));
+    if (list && !list.length && guestMem.current === null) flash(L("Gastenlijst uit of leeg. Kies ander e-mailadres.", "Guest list off or empty. Choose another email address."), "error");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchGuests, uiLang]);
   const [recipient, setRecipient] = useState<Recipient | null>(null);
@@ -349,9 +350,10 @@ export default function HostApp() {
   const cartTotal = cart.reduce((a, l) => a + l.qty * l.priceCents, 0);
   const hasVoucher = cart.some((l) => l.kind === "voucher");
 
-  const flash = useCallback((t: string) => {
-    setToast(t);
-    window.setTimeout(() => setToast((cur) => (cur === t ? null : cur)), 1600);
+  const flash = useCallback((t: string, kind: "ok" | "error" = "ok") => {
+    const next = { text: t, error: kind === "error" };
+    setToast(next);
+    if (!next.error) window.setTimeout(() => setToast((cur) => (cur === next ? null : cur)), 1600);
   }, []);
 
   async function startTestPayment() {
@@ -371,7 +373,7 @@ export default function HostApp() {
     }).catch(() => null);
     const data = res ? await res.json().catch(() => ({})) : {};
     if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => void startTestPayment() });
-    if (!res?.ok) return flash(data?.error === "rate_limited" ? L("Even wachten: één testbetaling per minuut", "Please wait: one test payment per minute") : L("Testbetaling lukt niet", "Test payment failed"));
+    if (!res?.ok) return flash(data?.error === "rate_limited" ? L("Even wachten: één testbetaling per minuut", "Please wait: one test payment per minute") : L("Testbetaling lukt niet", "Test payment failed"), "error");
     flash(L("Testbetaling € 1 staat op de Solo", "Test payment €1 is on the Solo"));
     const id = data.payment.id as string;
     for (let i = 0; i < 90; i++) {
@@ -382,9 +384,9 @@ export default function HostApp() {
       const st = p?.payment?.status;
       if (st === "refunded") return flash(L("Testbetaling gelukt en teruggestort", "Test payment succeeded and refunded"));
       if (st === "refund_failed") return alert(L("Testbetaling gelukt, maar terugstorten mislukt. Stort € 1 handmatig terug in SumUp.", "Test payment succeeded, but the refund failed. Refund €1 manually in SumUp."));
-      if (st === "failed") return flash(L("Testbetaling geweigerd of geannuleerd", "Test payment declined or cancelled"));
+      if (st === "failed") return flash(L("Testbetaling geweigerd of geannuleerd", "Test payment declined or cancelled"), "error");
     }
-    flash(L("Testbetaling: geen uitslag. Kijk in SumUp.", "Test payment: no result. Check SumUp."));
+    flash(L("Testbetaling: geen uitslag. Kijk in SumUp.", "Test payment: no result. Check SumUp."), "error");
   }
 
   // ---- idle logout ----
@@ -621,7 +623,7 @@ export default function HostApp() {
         void loadGuests();
       } else startPayment();
     } catch {
-      flash(L("Geen verbinding. Probeer het opnieuw.", "No connection. Please try again."));
+      flash(L("Geen verbinding. Probeer het opnieuw.", "No connection. Please try again."), "error");
     } finally {
       setChecking(false);
     }
@@ -673,12 +675,12 @@ export default function HostApp() {
         setView("cart");
         if (data?.error === "reader_required" || data?.error === "unknown_reader") {
           setReaderModal("required");
-          return flash(L("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.", "Card reader not connected or not reachable. Choose the card reader again."));
+          return flash(L("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.", "Card reader not connected or not reachable. Choose the card reader again."), "error");
         }
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
         if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => startPayment() });
-        if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."));
-        if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."));
+        if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."), "error");
+        if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."), "error");
         if (data?.error === "not_bookable")
           return flash(
             data.reason === "players_not_bookable"
@@ -688,15 +690,16 @@ export default function HostApp() {
                 : data.reason === "walkin_not_configured"
                   ? L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager.")
                   : L("Afrekenen kan nog niet voor deze host: alleen het testaccount. Meld het de manager.", "Checkout is not available for this host yet: test account only. Tell the manager."),
+            "error",
           );
-        if (data?.error === "above_cap") return flash(L(`Bedrag boven de testlimiet (${eur(data.capCents, uiLang)})`, `Amount above the test limit (${eur(data.capCents, uiLang)})`));
-        flash(L("Afrekenen lukt niet. Probeer opnieuw.", "Checkout failed. Please try again."));
+        if (data?.error === "above_cap") return flash(L(`Bedrag boven de testlimiet (${eur(data.capCents, uiLang)})`, `Amount above the test limit (${eur(data.capCents, uiLang)})`), "error");
+        flash(L("Afrekenen lukt niet. Probeer opnieuw.", "Checkout failed. Please try again."), "error");
         return;
       }
       saleRef.current = { id: data.sale.id, clientSaleId };
       pollSale(data.sale.id);
     } catch {
-      flash(L("Geen verbinding met de server.", "No connection to the server."));
+      flash(L("Geen verbinding met de server.", "No connection to the server."), "error");
       setStep(null);
       setView("cart");
     }
@@ -893,9 +896,7 @@ export default function HostApp() {
         {soloProblemEl}
         <LiveLoader active={!config} label="Hosts ophalen | Fetching hosts" onRetry={() => window.location.reload()} />
         {/* The last confirmation stays readable after the automatic logout. */}
-        <div className={`toast ${toast ? "show" : ""}`} role="status">
-          {toast}
-        </div>
+        <Toast toast={toast} onClose={() => setToast(null)} />
       </>
     );
   }
@@ -1331,9 +1332,7 @@ export default function HostApp() {
           </div>
         </div>
       )}
-      <div className={`toast ${toast ? "show" : ""}`} role="status">
-        {toast}
-      </div>
+      <Toast toast={toast} onClose={() => setToast(null)} />
     </UiLangContext.Provider>
   );
 }
@@ -3216,7 +3215,7 @@ function FreeAmountModal({
 // records the handover in Sherlocked OS; stock is never touched.
 type PickupLineView = { iOrderItem: number; sku: number; name: string; size: string | null; open: number };
 type PickupOrderView = { iOrder: number; date: string; shortName: string; maskedEmail: string; unpaid?: boolean; lines: PickupLineView[] };
-function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => void }) {
+function PickupView({ hostId, flash }: { hostId: string; flash: (t: string, kind?: "ok" | "error") => void }) {
   const L = useL();
   const ul = useUiLang();
   const [orders, setOrders] = useState<PickupOrderView[] | null>(null);
@@ -3250,7 +3249,7 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string) => v
       }).catch(() => null);
       setBusy(false);
       const d = res ? await res.json().catch(() => ({})) : {};
-      if (!res?.ok) return flash(d.error === "pickup_store_missing" ? L("Ophalen kan nog niet worden opgeslagen (OS)", "Pickups cannot be saved yet (OS)") : d.error === "too_many" || d.error === "not_open" ? L("Al meegegeven of gewijzigd", "Already handed over or changed") : L("Meegeven lukt niet", "Hand-over failed"));
+      if (!res?.ok) return flash(d.error === "pickup_store_missing" ? L("Ophalen kan nog niet worden opgeslagen (OS)", "Pickups cannot be saved yet (OS)") : d.error === "too_many" || d.error === "not_open" ? L("Al meegegeven of gewijzigd", "Already handed over or changed") : L("Meegeven lukt niet", "Hand-over failed"), "error");
       flash(`${L("Meegegeven", "Handed over")}: ${chosen.map((l) => `${qty[l.iOrderItem]}x ${l.name}${l.size ? ` · ${l.size}` : ""}`).join(", ")}`);
       setSel(null);
       setQty({});
@@ -3476,6 +3475,20 @@ function PairWizard({ hostId, onUse, onDone }: { hostId: string | null; onUse: (
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The toast: a confirmation fades by itself; a refusal or error stays until "OK" (Rik, 2026-12-15). */
+function Toast({ toast, onClose }: { toast: { text: string; error: boolean } | null; onClose: () => void }) {
+  return (
+    <div className={`toast ${toast ? "show" : ""} ${toast?.error ? "err" : ""}`} role={toast?.error ? "alert" : "status"}>
+      {toast?.text}
+      {toast?.error && (
+        <button className="toastok" onClick={onClose}>
+          OK
+        </button>
+      )}
     </div>
   );
 }
