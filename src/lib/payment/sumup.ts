@@ -33,6 +33,9 @@ function client(): SumUpClient {
   return cached;
 }
 
+/** The same SumUp client for reader administration (pair/unpair from Settings > Solo). */
+export const sumupClient = client;
+
 // SumUp reader ids look like "rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF"; checked because they go into the URL path.
 const READER_ID = /^rdr_[A-Z0-9]{8,64}$/;
 

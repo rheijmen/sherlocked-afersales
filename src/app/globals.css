@@ -367,3 +367,11 @@ input.codedisplay::placeholder{color:var(--line)}
 .tipfield input{flex:1;min-width:0;background:none;border:0;color:var(--ink);font:inherit;min-height:64px;outline:none}
 .tipform .go{min-width:150px}
 .tipline{margin:14px 0 0;font-size:17px}
+
+/* Solo management (Rik, 2026-12-15) */
+.readerpick .unpair{font-size:13px;margin-top:4px;color:var(--mut);text-decoration:underline;cursor:pointer}
+.pairwizard h2{font-size:22px;line-height:1.35}
+.pairstep{color:var(--mut);font-size:14px;margin:0 0 6px}
+.pairwizard form{display:grid;gap:12px}
+.pairwizard .paircode{font-size:26px;letter-spacing:.12em;font-weight:800;text-align:center}
+.go.danger{background:var(--bad);color:#fff}
