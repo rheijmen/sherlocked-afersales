@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { findHost } from "@/lib/hosts";
 import { getCatalogue } from "@/lib/catalogue/source";
 import { serverEnv } from "@/lib/env";
-import { bookingByRef } from "@/lib/guests";
 import { parseLiveRef } from "@/lib/order/pricing";
+import { guardPlayers } from "@/lib/order/players-guard";
 import { quotePlayers } from "@/lib/players";
 import { commitPlayersNoPayment } from "@/lib/quinbook/players";
 import { PlayersError } from "@/lib/quinbook/players-pure";
@@ -11,38 +10,34 @@ import { PlayersError } from "@/lib/quinbook/players-pure";
 export const dynamic = "force-dynamic";
 
 // POST /api/players/commit { hostId, location, bookingRef, add }
+// Only for a known host and a booking on today's list (guardPlayers).
 // "Geen bijbetaling": a players change whose price difference is EUR 0 skips the card reader.
 // Demo: simulated. Live: behind ORDERS_ENABLED, and refused until the quinbook stream's TEST run.
 export async function POST(req: Request) {
-  let b: { hostId?: string; location?: string; bookingRef?: string; add?: number };
+  let b: { hostId?: unknown; location?: string; bookingRef?: unknown; add?: unknown };
   try {
     b = await req.json();
   } catch {
     return NextResponse.json({ error: "bad_json" }, { status: 400 });
   }
-  let host;
-  try {
-    host = await findHost(b.hostId);
-  } catch {
-    return NextResponse.json({ error: "hosts_unavailable" }, { status: 503 });
-  }
-  const add = Number(b.add);
-  const ref = String(b.bookingRef ?? "");
-  if (!host || !Number.isInteger(add) || add < 1) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  // Only a known host, only a booking on today's list (security review 2026-12-15).
+  const g = await guardPlayers(b);
+  if (!g.ok) return NextResponse.json({ error: g.error }, { status: g.status });
+  const { booking, add, hostId } = g;
+  const ref = booking.ref;
 
   const env = serverEnv();
   if (env.dataMode === "demo") {
-    const booking = await bookingByRef(ref);
-    const q = booking ? quotePlayers((await getCatalogue()).roomPrices, booking, add) : null;
+    const q = quotePlayers((await getCatalogue()).roomPrices, booking, add);
     if (!q?.ok || q.diffCents !== 0) return NextResponse.json({ ok: false, error: "not_free" }, { status: 422 });
-    console.info("players change without payment (demo)", { hostId: host.id, location: b.location, bookingRef: ref, add });
+    console.info("players change without payment (demo)", { hostId, location: b.location, bookingRef: ref, add });
     return NextResponse.json({ ok: true, simulated: true });
   }
   if (!env.ordersEnabled) return NextResponse.json({ error: "orders_disabled" }, { status: 503 });
   const live = parseLiveRef(ref);
   if (!live) return NextResponse.json({ error: "unknown_booking" }, { status: 404 });
   try {
-    await commitPlayersNoPayment({ ...live, add, hostId: host.id, location: String(b.location ?? "") });
+    await commitPlayersNoPayment({ ...live, add, hostId, location: String(b.location ?? "") });
     return NextResponse.json({ ok: true });
   } catch (e) {
     const code = e instanceof PlayersError ? e.code : "QUINBOOK";

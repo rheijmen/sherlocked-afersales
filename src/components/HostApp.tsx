@@ -2431,7 +2431,7 @@ function PlayersView({
   useEffect(() => {
     if (!booking || !quoteKey) return;
     let live = true;
-    fetch("/api/players/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookingRef: booking.ref, add: k }) })
+    fetch("/api/players/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hostId, bookingRef: booking.ref, add: k }) })
       .then((r) => r.json())
       .then((q: PlayersQuote) => live && setPq({ key: quoteKey, q }))
       .catch(() => live && setPq({ key: quoteKey, q: { ok: false, reason: "unavailable", max: null, message: L("geen verbinding", "no connection") } }));
