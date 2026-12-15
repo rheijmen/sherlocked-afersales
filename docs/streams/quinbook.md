@@ -682,3 +682,18 @@ Steps (`api.quinbook.com`, every request id logged):
 2. Cart only (no order, no mail; needs Rik's OK as a live write, cart deleted afterwards): `POST /v2/order/cart/items {iSku:<TEST>, quantity:1, attributes:"{\"digital_value\":209}", manualAdjustment:177.65, manualAdjustmentNotice:"TEST-85pct"}` → `GET /v2/order/cart/{id}/calculate` → expect line total 177.65, VAT 9% of 177.65 (14.67), and `digital_value` 209 in the line attributes → `DELETE /v2/order/cart/{id}`. Negative checks, each on its own cart: value 99 (below min, expect a rejection), value 209.5 (not whole, expect a rejection or rounding), no `digital_value` (see what happens).
 3. Only with Rik's separate OK: one EUR 1 order: value 100 would cost 85.00, so for a EUR 1 test use `digital_value` 100 with `manualAdjustment` 1.00, checkout `silent:true` to customer 6736797, payment `transfer` with ref `TEST-NO-REAL-MONEY` → read the order and the issued coupon: expect `amount` 100 (not 1.00), sale price 1.00, VAT on 1.00. Then disable the coupon and cancel the order (as done for 11904022).
 Pass criteria: coupon value = `digital_value`, paid price = `manualAdjustment`, VAT on the paid price, value below the minimum refused.
+
+### Variable voucher cart test (2026-12-15 ~13:03 UTC; Rik named item id 39129 = sku 167076 "Gift Card Custom Amount" as the test item; carts only, all deleted, recheck 404; no order, no mail)
+
+Item: iStockItem 39129, sku 167076, VARIABLE, min 25, max 500, steps 1, price 0, tax group 13136, visibleOnline **true**, 60 months validity (stock req 6f696d7dbe5c439d954469f58547c982).
+
+| Case | Cart line | Calculate | Evidence | Meaning |
+|---|---|---|---|---|
+| A | `attributes {"digital_value":209}`, manualAdjustment 177.65 | unitPrice 209, **adjustedPrice 177.65, taxRate 9, taxAmount 14.67, total 177.65** | add 810ac020472b427c999feb5f72085498, calc b582ea87ba964704b5206d567c71200e (first run da220ea2.../f8351702...) | **Route A works in the cart:** value 209 is kept on the line, the guest pays 177.65, VAT 9% on the paid amount |
+| B | value 209, no manualAdjustment | total 209 | 715bc392ce7a430a88bd9c2c441777e6, 40596a5210554210809c06fe8f3067be | Without manualAdjustment the guest pays the full value |
+| C | value 24 (below min 25) | **line silently dropped: items [], total 0**; the add call itself returned 200 | e3a884de98b848cc95f3e784c0eb9ea1, c8035582e47e432e866fc8c6763aabd1 | No error: the app must check min itself and must check that calculate still holds the line |
+| D | value 209.5 (steps 1) | accepted, total 178.08 | 374b2206cf9348b09667fd95711e70f4, ad967e6d493d49fba933a7cf7a359140 | Steps are **not** enforced: the app must round to whole euros |
+| E | value 600 (above max 500) | line silently dropped, total 0 | 23a31f36ff2d4656b93a0b17a4ab85b7, eb105a58c7fe4b1eb199462de0ffedd2 | As C |
+| F | no value, manualAdjustment 1 | unitPrice 0, total 1 | d1a102a98f0d420dbde7694ebddbfb76, c4bcc803213b40b28b178ece0fbee665 | Dangerous: guest would pay for a 0-value line. The app must always send digital_value |
+
+Not yet proven: that checkout issues a coupon with `amount` = digital_value when manualAdjustment is set (expected, as in the real web-shop orders). Next step, needs Rik's OK: one order on this item with digital_value 100 and manualAdjustment 1.00, `silent:true`, customer 6736797, payment `transfer` ref TEST-NO-REAL-MONEY, internalInfo `TEST-variable-voucher`; read the coupon; then disable the coupon and cancel the order. Note for production: the real item is visible online with min 25 and 60 months; the desk item needs min 100 and Rik's validity, so a separate hidden item (or changed settings) will be needed.
