@@ -427,5 +427,24 @@ Status: PLAN ONLY (Rik, 2026-12-10: "Hou het bij een plan"). Nothing is built. E
 - Start manual: a manager picks three reviews per week in OS. Automated Google reading to be verified first.
 
 ### Open
-- Hosted games per host: derive from L1nda shifts (one shift = one or more games per room?) or from Quinbook slots per shift. To verify in phase 2.
+- Close-month right (Rik, 2026-12-11): Marcello, Victor, Gunnar, probably Ella. Gunnar is not on AFTERSALES_EMAILS: add him or make a separate close-month right. Rik himself not named.
+- L1nda e-mail reliability: unknown (Rik). Proposed: read-only count of active employees with missing, duplicate or non-personal e-mail (counts only) before building login; fallback is an admin-confirmed login e-mail per host.
+- Execution: handed over to the new session "Sherlocked OS Orchestrator" (session_01TywKbXKTeVfFFM6sQtRb4F) on 2026-12-10.
+- Hosted games per host: Rik (2026-12-11) "We tellen alle gehoste games": every game hosted counts. Proposed reading: every played slot in a room during the host's rostered shift on that room (L1nda shift x Quinbook slot); to confirm cancelled/no-show slots and two-room shifts. Earlier note: derive from L1nda shifts (one shift = one or more games per room?) or from Quinbook slots per shift. To verify in phase 2.
 - Nmbrs deep links for annual statements: to verify.
+
+## Handover status from the OS orchestrator (2026-12-11)
+Reported by session "Sherlocked OS Orchestrator" (session_01TywKbXKTeVfFFM6sQtRb4F); OS work continues there.
+| Item | Status | Evidence (as reported) |
+|---|---|---|
+| Month close | Live. Closers = admins on AFTERSALES_EMAILS (Rik, Victor, Marcello, Ella); Gunnar pending with Rik | OS PR #41, 7b7ec09, migration 0020, deploy run 48680689886 |
+| Host login (L1nda) | Merged and migrated, deploy running. Nightly sync; Beurs Settings > Integrations shows counts of active hosts, missing and duplicate e-mails. Hosts with a missing/duplicate e-mail cannot log in. | OS PR #42, ba2c781, migration 0021 |
+| Hosted games | Rik (2026-12-11, via OS orchestrator): one L1nda shift = one hosted game. Replaces the slot-based reading proposed above. | stream B2 building |
+- Update 2026-12-11 (OS orchestrator): Rik: "Per gespeeld slot, dat is een 'game'": hosted game = played booking slot during the host's L1nda shift on that room (supersedes "one shift = one game"); OS PR #43 reworks the count. Gunnar not added to After Sales for now; closers stay Rik, Victor, Marcello, Ella.
+- Update 2026-12-11 (OS orchestrator): all live on production.
+  | Phase | PR / commit | Migration | Deploy run |
+  |---|---|---|---|
+  | A month close | OS #41, 7b7ec09 | 0020 | 48680689886 |
+  | B1 host login + L1nda sync | OS #42, ba2c781 | 0021 | 48681843470 |
+  | B2 My Sherlocked (counts, years badge, milestones with hosted games per played slot, contacts, Nmbrs/L1nda links, NL/EN) | OS #43, 056c1e2 | 0022 | 48683761965 |
+  Host login works after the first nightly sync (03:17 UTC). Not verified in a browser. Next: stream C (roster, handbook, notices) waits for Rik's go in the OS orchestrator session.
