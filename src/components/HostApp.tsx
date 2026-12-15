@@ -23,6 +23,7 @@ import { pick, UiLangContext, useL, useUiLang, type Pick2 } from "@/lib/ui-lang"
 import { enrolView, gateInfoFrom, mergeGateInfo, type GateInfo } from "@/lib/gate-refusal";
 import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
 import { railLocked } from "@/lib/rail";
+import { HelpModal } from "./HelpModal";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
@@ -172,6 +173,7 @@ export default function HostApp() {
   const [showPrices, setShowPrices] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [testPaying, setTestPaying] = useState(false);
   // Idle logout (Rik, 2026-12-11): seconds left while the 30 s warning shows, else null.
   const [idleWarn, setIdleWarn] = useState<number | null>(null);
@@ -1121,6 +1123,7 @@ export default function HostApp() {
         <main className="main">{body}</main>
       </div>
       {(showChat || chatOpen) && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
+      {helpOpen && <HelpModal lang={uiLang === "en" ? "en" : "nl"} onClose={() => setHelpOpen(false)} />}
       {menuOpen && (
         <AppMenu
           readerId={reader?.id ?? null}
@@ -1153,8 +1156,9 @@ export default function HostApp() {
               : undefined
           }
           onHelp={() => {
+            // Host help for problems (Rik, 2026-12-15); the guest chat stays on the voucher screen.
             setMenuOpen(false);
-            setChatOpen(true);
+            setHelpOpen(true);
           }}
           onLogout={() => {
             setMenuOpen(false);
