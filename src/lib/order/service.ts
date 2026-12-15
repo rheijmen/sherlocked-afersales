@@ -67,12 +67,17 @@ export function createSaleService(deps: SaleServiceDeps) {
    * 2026-12-15). Of two overlapping polls exactly one books, retries or settles a sale.
    */
   async function writeIf(sale: Sale, cond: SaleCondition): Promise<boolean> {
-    if (deps.log.updateIf) return deps.log.updateIf(sale, cond);
-    // A log without compare-and-set (test fakes): check, then write. Not atomic.
-    const cur = await deps.log.get(sale.id);
-    if (!cur || !matchesCondition(cur, cond)) return false;
-    await deps.log.update(sale);
-    return true;
+    let ok: boolean;
+    if (deps.log.updateIf) ok = await deps.log.updateIf(sale, cond);
+    else {
+      // A log without compare-and-set (test fakes): check, then write. Not atomic.
+      const cur = await deps.log.get(sale.id);
+      ok = !!cur && matchesCondition(cur, cond);
+      if (ok) await deps.log.update(sale);
+    }
+    // Never silent (stuck EUR 1 sale, 2026-12-15): a miss is normal in a race, and a bug otherwise.
+    if (!ok) console.warn("sale CAS miss", { saleId: sale.id, want: cond, next: sale.status });
+    return ok;
   }
   const staleClaimCutoff = () => new Date(now().getTime() - BOOKING_CLAIM_STALE_MS).toISOString();
   /** Lost a race: whatever the winner stored is the answer. */
