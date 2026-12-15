@@ -3,6 +3,8 @@
 import type { Lang } from "@/lib/i18n";
 import type { Theme } from "@/lib/host-prefs";
 import { BUILD_SHA, hardRefresh } from "./ServiceWorker";
+import { useEffect, useState } from "react";
+import { soloLight, type ReaderLive } from "@/lib/solo-light";
 
 const BUILD_TIME = process.env.NEXT_PUBLIC_BUILD_TIME;
 // Fixed time zone: server and iPad render the same text (no hydration error #418 on Amsterdam time).
@@ -46,7 +48,7 @@ export function AppFooter({ busy, onLogin, info }: { busy: "idle" | "cart" | "pa
  * version. Language and theme are remembered per host (see lib/host-prefs).
  * Large touch targets, bilingual, little text. Refresh keeps the cart/payment guard.
  */
-export function AppMenu(props: { readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void; onTestPayment?: () => void; lang: Lang; onLang: (l: Lang) => void; theme: Theme; onTheme: (t: Theme) => void }) {
+export function AppMenu(props: { readerId?: string | null; readerName: string | null; deviceName: string | null; busy: "idle" | "cart" | "payment"; onClose: () => void; onSolo: () => void; onHelp: () => void; onLogout: () => void; onTestPayment?: () => void; lang: Lang; onLang: (l: Lang) => void; theme: Theme; onTheme: (t: Theme) => void }) {
   const L = (nl: string, en: string) => (props.lang === "en" ? en : nl);
   const refresh = () => {
     if (props.busy === "payment") return window.alert(L("Niet tijdens het betalen", "Not during a payment"));
@@ -56,10 +58,7 @@ export function AppMenu(props: { readerName: string | null; deviceName: string |
   return (
     <div className="modal" role="dialog" aria-label="Menu" onClick={props.onClose}>
       <div className="panel appmenu" onClick={(e) => e.stopPropagation()}>
-        <button className="menuitem" onClick={props.onSolo}>
-          <b>{props.readerName ? `Solo: ${props.readerName}` : L("Solo koppelen", "Connect Solo")}</b>
-          {props.deviceName && <span>{props.deviceName}</span>}
-        </button>
+        <SoloRow readerId={props.readerId ?? null} readerName={props.readerName} deviceName={props.deviceName} L={L} onConnect={props.onSolo} />
         {/* EUR 1.00 on the Solo, refunded right after; never starts a sale (only when the server allows it). */}
         {props.onTestPayment && (
           <button className="menuitem" onClick={props.onTestPayment}>
@@ -94,17 +93,89 @@ export function AppMenu(props: { readerName: string | null; deviceName: string |
           <b>Refresh</b>
           <span>{L("Cache legen", "Clear cache")}</span>
         </button>
-        <button className="menuitem" onClick={props.onLogout}>
-          <b>{L("Uitloggen", "Log out")}</b>
-        </button>
         <p className="menuver">
           v {BUILD_SHA}
           {builtAt ? ` · ${builtAt}` : ""}
         </p>
-        <button className="ghost" onClick={props.onClose}>
-          {L("Sluiten", "Close")}
-        </button>
+        {/* Bottom bar (Rik, 2026-12-15): close and log out side by side; the only log-out entry in the menu. */}
+        <div className="menubar">
+          <button className="ghost" onClick={props.onClose}>
+            {L("Sluiten", "Close")}
+          </button>
+          <button className="go" onClick={props.onLogout}>
+            {L("Uitloggen", "Log out")}
+          </button>
+        </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The Solo row with a status light (Rik, 2026-12-15), read from SumUp each time the menu opens
+ * (GET /api/readers -> live status of this tablet's Solo). See lib/solo-light for the rules.
+ */
+function SoloRow(props: { readerId: string | null; readerName: string | null; deviceName: string | null; L: (nl: string, en: string) => string; onConnect: () => void }) {
+  const { L } = props;
+  const [live, setLive] = useState<ReaderLive | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const check = async () => {
+    if (!props.readerId) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/readers", { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      const d = (await res.json()) as { readers?: { id: string; live?: ReaderLive }[] };
+      setLive(d.readers?.find((r) => r.id === props.readerId)?.live ?? null);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    void check();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.readerId]);
+  const light = loading && live === undefined ? null : soloLight(!!props.readerId, live, failed);
+  const text =
+    light?.label === "connected"
+      ? L("Verbonden", "Connected")
+      : light?.label === "battery_low"
+        ? L("Batterij leeg", "Battery low")
+        : light?.label === "not_connected"
+          ? L("Niet verbonden", "Not connected")
+          : light?.label === "unknown"
+            ? L("Onbekend", "Unknown")
+            : L("Controleren…", "Checking…");
+  return (
+    <div className="menuitem solorow">
+      <div className="solohead">
+        <span className={`dot ${light?.color ?? "grey"}`} aria-hidden="true" />
+        <b>{props.readerName ? `Solo: ${props.readerName}` : "Solo"}</b>
+      </div>
+      <div className="solostate">
+        <span>{text}</span>
+        {light?.label === "battery_low" && <span>· {L("Opladen in houder", "Charge in the holder")}</span>}
+        {light?.label === "not_connected" && (
+          <button className="go small" onClick={props.onConnect}>
+            {L("Verbinden", "Connect")}
+          </button>
+        )}
+        {(light?.label === "unknown" || light?.label === "battery_low") && (
+          <button className="ghost small" disabled={loading} onClick={() => void check()}>
+            Refresh
+          </button>
+        )}
+        {light?.label === "connected" && (
+          <button className="linkbtn" onClick={props.onConnect}>
+            {L("Wijzig", "Change")}
+          </button>
+        )}
+      </div>
+      {props.deviceName && <span>{props.deviceName}</span>}
     </div>
   );
 }

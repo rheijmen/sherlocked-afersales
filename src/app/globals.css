@@ -321,3 +321,18 @@ input.codedisplay::placeholder{color:var(--line)}
 .tile.incart{border-color:var(--gold)}
 /* After a completed sale only "Klaar, uitloggen" leads on (Rik, 2026-12-11) */
 .rail.locked{pointer-events:none;opacity:.45}
+
+/* Menu (Rik, 2026-12-15): Settings button under the host name, Solo status light, close/log out bar. */
+.setbtn{display:inline-flex;align-items:center;gap:8px;margin-top:6px;min-height:44px;padding:0 14px;border-radius:12px;background:var(--tile);border:1px solid var(--line);color:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.setbtn svg{width:18px;height:18px}
+.setbtn:hover{border-color:var(--gold)}
+.whoname{font-size:18px;display:block}
+.solorow{cursor:default;gap:8px}
+.solohead{display:flex;align-items:center;gap:10px}
+.solostate{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:15px}
+.solostate span{font-size:15px;color:var(--ink)}
+.dot{width:12px;height:12px;border-radius:50%;flex:0 0 auto;background:#8a8f98}
+.dot.green{background:#3fb950}.dot.orange{background:#e8912d}.dot.red{background:#e5484d}.dot.grey{background:#8a8f98}
+.go.small,.ghost.small{min-height:40px;padding:0 14px;font-size:15px}
+.menubar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+.menubar button{min-height:56px}
