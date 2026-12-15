@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HOSTS } from "@/config/app";
 import { buildCatalogue } from "@/lib/catalogue/build";
 import { demoStock } from "@/lib/catalogue/demo";
-import { updateIfQuery } from "@/lib/order/os-log";
+import { STATE, updateIfQuery } from "@/lib/order/os-log";
 import { BOOKING_CLAIM_STALE_MS, createSaleService } from "@/lib/order/service";
 import { matchesCondition, type OrderBooker, type Sale, type SaleLog } from "@/lib/order/types";
 import type { PaymentProvider, PaymentResult } from "@/lib/payment/types";
@@ -120,12 +120,12 @@ describe("updateIfQuery (OS session store)", () => {
   it("one UPDATE ... RETURNING with the conditions in the WHERE", () => {
     const q = updateIfQuery(sale, { status: "paying", checkoutId: "co-1", notCancelled: true });
     expect(q.text).toBe(
-      "update aftersales_app_sessions set state = $2::jsonb, updated_at = now() where sale_id = $1 and state->>'status' = $3 and state->>'checkoutId' = $4 and coalesce(state->>'cancelRequested', 'false') <> 'true' returning sale_id",
+      `update aftersales_app_sessions set state = $2::text::jsonb, updated_at = now() where sale_id = $1 and ${STATE}->>'status' = $3 and ${STATE}->>'checkoutId' = $4 and coalesce(${STATE}->>'cancelRequested', 'false') <> 'true' returning sale_id`,
     );
     expect(q.params).toEqual(["s1", JSON.stringify(sale), "paying", "co-1"]);
   });
   it("claims: no claim or a stale one; an empty checkout", () => {
-    expect(updateIfQuery(sale, { status: "paid", unclaimedBefore: "2026-12-15T11:45:00.000Z" }).text).toContain("coalesce(state->>'bookingClaimAt', '') < $4");
-    expect(updateIfQuery(sale, { status: "paying", checkoutId: null }).text).toContain("state->>'checkoutId' is null");
+    expect(updateIfQuery(sale, { status: "paid", unclaimedBefore: "2026-12-15T11:45:00.000Z" }).text).toContain(`coalesce(${STATE}->>'bookingClaimAt', '') < $4`);
+    expect(updateIfQuery(sale, { status: "paying", checkoutId: null }).text).toContain(`${STATE}->>'checkoutId' is null`);
   });
 });

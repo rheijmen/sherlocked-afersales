@@ -57,8 +57,8 @@ function fakeSql(opts: { failInsertSale?: boolean; failUpdates?: number } = {}) 
         const st = s.state as Sale;
         const arg = (re: RegExp) => p[Number(q.match(re)![1]) - 1];
         let ok = st.status === p[2];
-        if (q.includes("state->>'checkoutId' is null")) ok &&= st.checkoutId == null;
-        if (/state->>'checkoutId' = \$(\d+)/.test(q)) ok &&= st.checkoutId === arg(/state->>'checkoutId' = \$(\d+)/);
+        if (q.includes("->>'checkoutId' is null")) ok &&= st.checkoutId == null;
+        if (/->>'checkoutId' = \$(\d+)/.test(q)) ok &&= st.checkoutId === arg(/->>'checkoutId' = \$(\d+)/);
         if (/'bookingClaimAt', ''\) < \$(\d+)/.test(q)) ok &&= (st.bookingClaimAt ?? "") < (arg(/'bookingClaimAt', ''\) < \$(\d+)/) as string);
         if (q.includes("'cancelRequested', 'false') <> 'true'")) ok &&= !st.cancelRequested;
         if (!ok) return [];
@@ -74,7 +74,7 @@ function fakeSql(opts: { failInsertSale?: boolean; failUpdates?: number } = {}) 
         const s = sessions.get(p[0] as string);
         return s ? [{ state: structuredClone(s.state) }] : [];
       }
-      if (q.startsWith("select state from aftersales_app_sessions where state->>'clientSaleId'")) {
+      if (q.startsWith("select state from aftersales_app_sessions where") && q.includes("->>'clientSaleId' = $1")) {
         const s = [...sessions.values()].find((x) => (x.state as Sale).clientSaleId === p[0]);
         return s ? [{ state: structuredClone(s.state) }] : [];
       }
