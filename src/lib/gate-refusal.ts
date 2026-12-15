@@ -19,7 +19,9 @@ export function gateInfoFrom(status: number, body: unknown): GateInfo | null {
   if (status === 503 && b.error === "device_gate_misconfigured") return { reason: "list_unavailable", ip, adminRoute: false };
   if (status !== 401) return null;
   const reason = b.reason === "ip_not_allowed" || b.reason === "no_code" ? b.reason : undefined;
-  return { reason, ip, adminRoute: b.adminRoute === true };
+  // Since the security review (2026-12-15) the server sends neither ip nor adminRoute. "no_code" is
+  // only sent when valid codes exist (no whitelist), so that reason alone offers the code route.
+  return { reason, ip, adminRoute: b.adminRoute === true || reason === "no_code" };
 }
 
 /** Prefer the refusal that carries an address. */
@@ -43,7 +45,7 @@ export function enrolView(info: GateInfo | null | undefined): EnrolView {
         "The list of allowed addresses cannot be read right now. Try again in a minute. | De lijst met toegestane adressen is nu niet te lezen. Probeer het over een minuut opnieuw.",
         "Still blocked? Tell a manager: the list is in Sherlocked OS (Beurs Settings). | Blijft het dicht? Meld het een manager: de lijst staat in Sherlocked OS (Beurs Settings).",
       ],
-      showIp: true,
+      showIp: !!info.ip,
       showCode: false,
       retry: true,
     };
@@ -54,7 +56,7 @@ export function enrolView(info: GateInfo | null | undefined): EnrolView {
       "The shop only opens on the Sherlocked network. An admin can add this address in Sherlocked OS (Beurs Settings). | De shop werkt alleen op het netwerk van Sherlocked. Een admin kan dit adres toevoegen in Sherlocked OS (Beurs Settings).",
       ...(showCode ? ["Admin? Enter your code. | Admin? Vul je code in."] : []),
     ],
-    showIp: true,
+    showIp: !!info?.ip,
     showCode,
     retry: true,
   };

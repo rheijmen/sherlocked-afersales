@@ -4,6 +4,11 @@
 
 export type LocationId = "beurs" | "alchemist";
 
+/** An untrusted location value -> a known location, or null (security review 2026-12-15). */
+export function parseLocation(v: unknown): LocationId | null {
+  return v === "beurs" || v === "alchemist" ? v : null;
+}
+
 export const LOCATIONS: Record<LocationId, { id: LocationId; name: string }> = {
   beurs: { id: "beurs", name: "Beurs" },
   alchemist: { id: "alchemist", name: "The Alchemist" },

@@ -2,6 +2,7 @@ import "server-only";
 import { SumUpApiError, SumUpClient } from "@/lib/sumup";
 import { sumUpApiKey } from "@/lib/sumup/api-key";
 import type { CheckoutRequest, CheckoutStarted, PaymentProvider, PaymentResult } from "./types";
+import { parseCapCents } from "./cap";
 
 // SumUp Solo via the Cloud API, built on src/lib/sumup (sumup stream). Proven live on the
 // Solo on 2026-12-08: checkout, terminate, guest cancel, auto re-send, READER_BUSY right
@@ -60,7 +61,8 @@ export const sumupProvider: PaymentProvider = {
   name: "sumup",
 
   async startCheckout(req: CheckoutRequest): Promise<CheckoutStarted> {
-    const cap = Number(process.env.SUMUP_MAX_AMOUNT_CENTS ?? 100);
+    const cap = parseCapCents(process.env.SUMUP_MAX_AMOUNT_CENTS);
+    if (cap == null) throw new Error("SUMUP_MAX_AMOUNT_CENTS is not a whole number of cents: refusing to charge");
     if (!Number.isInteger(req.amountCents) || req.amountCents < MIN_CARD_CENTS) {
       throw new Error(`amount ${req.amountCents} cents is below the card minimum of EUR 1.00`);
     }

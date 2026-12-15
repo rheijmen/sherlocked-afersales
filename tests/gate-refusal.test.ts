@@ -14,7 +14,7 @@ describe("gate refusal -> blocked screen", () => {
   });
 
   it("never shows a code field unless the server says adminRoute true", () => {
-    expect(enrolView(undefined)).toMatchObject({ title: "No access from here | Geen toegang vanaf hier", showCode: false, showIp: true });
+    expect(enrolView(undefined)).toMatchObject({ title: "No access from here | Geen toegang vanaf hier", showCode: false, showIp: false });
     expect(enrolView({ reason: "ip_not_allowed", ip: "1.2.3.4", adminRoute: false }).showCode).toBe(false);
     expect(enrolView({ reason: "ip_not_allowed", ip: "1.2.3.4" }).showCode).toBe(false);
     expect(enrolView({ reason: "no_code" }).showCode).toBe(false);
@@ -36,5 +36,20 @@ describe("gate refusal -> blocked screen", () => {
     expect(enrolView({ reason: "ip_not_allowed", ip: "1.2.3.4", adminRoute: false }).retry).toBe(true);
     expect(enrolView({ reason: "list_unavailable", ip: "1.2.3.4", adminRoute: false }).retry).toBe(true);
     expect(enrolView({ reason: "no_code", adminRoute: true }).retry).toBe(false);
+  });
+});
+
+describe("gate refusal without ip/adminRoute (security review 2026-12-15)", () => {
+  it("ip_not_allowed: no code field, no address line", () => {
+    const info = gateInfoFrom(401, { error: "device_not_enrolled", reason: "ip_not_allowed" });
+    expect(info).toEqual({ reason: "ip_not_allowed", ip: null, adminRoute: false });
+    expect(enrolView(info)).toMatchObject({ showCode: false, showIp: false, retry: true });
+  });
+  it("no_code: the code field (codes exist, no whitelist)", () => {
+    const info = gateInfoFrom(401, { error: "device_not_enrolled", reason: "no_code" });
+    expect(enrolView(info)).toMatchObject({ title: "Connect this iPad | Koppel deze iPad", showCode: true });
+  });
+  it("list_unavailable: retry, no address line", () => {
+    expect(enrolView(gateInfoFrom(503, { error: "device_gate_misconfigured", reason: "list_unavailable" }))).toMatchObject({ showCode: false, showIp: false, retry: true });
   });
 });

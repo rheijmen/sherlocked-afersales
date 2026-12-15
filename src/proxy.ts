@@ -49,16 +49,12 @@ export async function proxy(request: NextRequest) {
   if (cfg.misconfigured) {
     logGateProblems(cfg.problems);
     // No whitelist and no usable codes: closed, never open by accident.
-    if (!allow.ips.length) return NextResponse.json({ error: "device_gate_misconfigured", reason: "list_unavailable", ip, adminRoute: false }, { status: 503 });
+    if (!allow.ips.length) return NextResponse.json({ error: "device_gate_misconfigured", reason: "list_unavailable" }, { status: 503 });
   }
-  // With a whitelist the visitor is told their own address (as the cockpit's blocked page does), so
-  // an admin knows what to add in OS. adminRoute: whether a code can be entered at all.
-  return NextResponse.json(
-    allow.ips.length
-      ? { error: "device_not_enrolled", reason: "ip_not_allowed", ip, adminRoute: !cfg.misconfigured }
-      : { error: "device_not_enrolled", reason: "no_code", adminRoute: true },
-    { status: 401 },
-  );
+  // No IP address and no hint about the admin route in the body (security review 2026-12-15): the
+  // refused address goes to the server log, where an admin can find it to add it in OS.
+  if (allow.ips.length) console.info("gate refused", { ip, path: request.nextUrl.pathname });
+  return NextResponse.json({ error: "device_not_enrolled", reason: allow.ips.length ? "ip_not_allowed" : "no_code" }, { status: 401 });
 }
 
 export const config = { matcher: "/api/:path*" };

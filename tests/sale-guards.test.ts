@@ -10,9 +10,9 @@ afterEach(() => {
   start.mockReset();
 });
 
-const post = async () => {
+const post = async (extra: object = {}) => {
   const { POST } = await import("@/app/api/sales/route");
-  return POST(new Request("https://x/api/sales", { method: "POST", body: JSON.stringify({ clientSaleId: "c1", hostId: "test", lines: [] }) }));
+  return POST(new Request("https://x/api/sales", { method: "POST", body: JSON.stringify({ clientSaleId: "c1", hostId: "test", location: "beurs", lines: [], ...extra }) }));
 };
 
 describe("G-A: no sale without a durable log", () => {
@@ -43,6 +43,19 @@ describe("G-A: no sale without a durable log", () => {
     start.mockResolvedValue({ ok: false, error: "quote_failed", problems: [] });
     expect((await post()).status).toBe(422);
     expect(start).toHaveBeenCalledOnce();
+  });
+  it("an unknown location is refused before the sale service (review 2026-12-15)", async () => {
+    vi.stubEnv("ORDERS_ENABLED", "1");
+    vi.stubEnv("OS_SALES_LOG_ENABLED", "1");
+    vi.stubEnv("DATABASE_URL", "postgres://x");
+    vi.stubEnv("DEVICE_GATE", "off");
+    start.mockClear();
+    for (const location of ["elsewhere", "<script>", undefined, 1]) {
+      const res = await post({ location });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "bad_location" });
+    }
+    expect(start).not.toHaveBeenCalled();
   });
 });
 

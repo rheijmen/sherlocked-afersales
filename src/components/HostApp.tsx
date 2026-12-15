@@ -632,6 +632,7 @@ export default function HostApp() {
           return flash(L("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.", "Card reader not connected or not reachable. Choose the card reader again."));
         }
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
+        if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."));
         if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."));
         if (data?.error === "not_bookable")
           return flash(
