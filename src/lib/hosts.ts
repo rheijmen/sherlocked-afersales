@@ -51,7 +51,7 @@ export async function hostDirectory(location: LocationId = serverEnv().defaultLo
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.hosts;
   const people = await rosterPeople({ layerNames: L1NDA_HOST_LAYERS, todayLayers: L1NDA_LOCATION_LAYERS[location] });
   const hosts: Host[] = [
-    TEST_HOST,
+    ...(serverEnv().testHostEnabled ? [TEST_HOST] : []),
     ...people
       .filter((p) => mode === "recent" || p.today)
       .map((p) => ({ id: l1ndaHostId(p.id), name: p.name, ...(p.today ? { today: true } : {}) }))
@@ -64,7 +64,8 @@ export async function hostDirectory(location: LocationId = serverEnv().defaultLo
 /** The host with this id, or null. L1nda errors propagate (callers answer 503). */
 export async function findHost(id: unknown, location?: LocationId): Promise<Host | null> {
   if (typeof id !== "string" || !id) return null;
-  if (id === TEST_HOST.id) return TEST_HOST;
+  // Off (TEST_HOST_ENABLED unset in live mode): the test host does not exist for any route.
+  if (id === TEST_HOST.id) return serverEnv().testHostEnabled ? TEST_HOST : null;
   return (await hostDirectory(location)).find((h) => h.id === id) ?? null;
 }
 
