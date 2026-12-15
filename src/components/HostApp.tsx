@@ -1532,7 +1532,7 @@ function ProductsView(props: {
             return (
               <button key={v.itemId} className={`size ${n <= 0 ? "off" : ""}`} onClick={() => (n <= 0 ? props.onSoldOut(product, v) : props.onChoose(product, v))}>
                 {v.size}
-                {(n <= 0 || Number.isFinite(n)) && <small>{n <= 0 ? L("op", "sold out") : n === 1 ? L("1 stuk", "1 left") : L(`${n} stuks`, `${n} left`)}</small>}
+                {(n <= 0 || Number.isFinite(n)) && <small className="stock">{n <= 0 ? L("op", "sold out") : n === 1 ? L("1 stuk", "1 left") : L(`${n} stuks`, `${n} left`)}</small>}
                 <small className="isku">Code {v.sku}</small>
               </button>
             );
