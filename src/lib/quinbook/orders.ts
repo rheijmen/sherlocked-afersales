@@ -103,6 +103,8 @@ export async function recordPickupPayment(
 const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
 
 export const quinbookOrderBooker: OrderBooker = {
+  // Adding players by API is not built yet (quinbook stream): see book() below.
+  playersBookable: false,
   // Mirrors the throws in book() below, so the sale is refused before the card is charged.
   refusal({ hostIsTest, lines, guestCustomerId }) {
     if (lines.some((l) => l.kind === "players")) return "players_not_bookable";

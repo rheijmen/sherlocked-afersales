@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseLocation } from "@/config/app";
 import { deviceFromHeaders, DEVICE_READER_HEADER } from "@/lib/device-gate";
 import { fixedReaders } from "@/lib/device-binding";
 import { findHost } from "@/lib/hosts";
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
     const r = await (await testPayments()).start({
       hostId: host.id,
       hostName: host.name,
-      location: typeof body.location === "string" ? body.location.slice(0, 20) : "beurs",
+      location: parseLocation(body.location) ?? "beurs",
       device,
       readerId,
     });

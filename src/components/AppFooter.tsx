@@ -5,7 +5,8 @@ import type { Theme } from "@/lib/host-prefs";
 import { BUILD_SHA, hardRefresh } from "./ServiceWorker";
 
 const BUILD_TIME = process.env.NEXT_PUBLIC_BUILD_TIME;
-const builtAt = BUILD_TIME ? new Date(BUILD_TIME).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+// Fixed time zone: server and iPad render the same text (no hydration error #418 on Amsterdam time).
+const builtAt = BUILD_TIME ? new Date(BUILD_TIME).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" }) : "";
 
 /**
  * Small footer (Rik, 2026-12-10, "klein onderaan"): the deploy version, a real hard refresh and a link

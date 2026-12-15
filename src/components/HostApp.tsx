@@ -22,6 +22,7 @@ import { TEXT, type Lang } from "@/lib/i18n";
 import { pick, UiLangContext, useL, useUiLang, type Pick2 } from "@/lib/ui-lang";
 import { enrolView, gateInfoFrom, mergeGateInfo, type GateInfo } from "@/lib/gate-refusal";
 import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
+import { railLocked } from "@/lib/rail";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
@@ -637,6 +638,7 @@ export default function HostApp() {
           return flash(L("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.", "Card reader not connected or not reachable. Choose the card reader again."));
         }
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
+        if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."));
         if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."));
         if (data?.error === "not_bookable")
           return flash(
@@ -712,7 +714,7 @@ export default function HostApp() {
     const s = saleRef.current;
     if (s && config?.ordersEnabled) {
       try {
-        await fetch(`/api/sales/${s.id}/cancel`, { method: "POST" });
+        await fetch(`/api/sales/${s.id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       } catch {
         /* the poll shows the final state */
       }
@@ -1002,8 +1004,8 @@ export default function HostApp() {
       <LiveLoader active={guestLoading} label={L("Gasten ophalen", "Fetching guests")} onRetry={() => void loadGuests()} onClose={() => setGuestLoading(false)} />
       <LiveLoader active={!catalogue && loading} label={L("Producten ophalen", "Fetching products")} onRetry={() => void refresh()} />
       <div className="app">
-        {/* After a completed sale the only way on is "Klaar, uitloggen" (Rik: log out after every sale). */}
-        <nav className={`rail ${step === "done" ? "locked" : ""}`} aria-disabled={step === "done"}>
+        {/* Locked while paying (only Cancel leaves) and after a completed sale (only "Klaar, uitloggen"). */}
+        <nav className={`rail ${railLocked(step) ? "locked" : ""}`} aria-disabled={railLocked(step)}>
           {(catalogue?.source === "demo" || config?.dataMode === "demo") && <div className="demotag">DEMO</div>}
           {/* One menu behind the host name (Rik, 2026-12-10): Solo, Help, Refresh, Log out, version. */}
           <div className="who">
@@ -2492,7 +2494,7 @@ function PlayersView({
   useEffect(() => {
     if (!booking || !quoteKey) return;
     let live = true;
-    fetch("/api/players/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookingRef: booking.ref, add: k }) })
+    fetch("/api/players/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hostId, bookingRef: booking.ref, add: k }) })
       .then((r) => r.json())
       .then((q: PlayersQuote) => live && setPq({ key: quoteKey, q }))
       .catch(() => live && setPq({ key: quoteKey, q: { ok: false, reason: "unavailable", max: null, message: L("geen verbinding", "no connection") } }));

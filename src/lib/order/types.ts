@@ -50,6 +50,8 @@ export type Sale = {
   /** Host tapped Annuleer: a FAILED result after this is the cancel, never a decline to retry. */
   cancelRequested?: boolean;
   payment: { transactionCode: string; transactionId: string; tipCents: number } | null;
+  /** Set when one request claims the Quinbook booking of a paid sale (compare-and-set, see SaleLog.updateIf). */
+  bookingClaimAt?: string | null;
   /** When the payment was confirmed (OS sold_at). */
   paidAt?: string | null;
   order: { orderId: number; orderNumber: string | null } | null;
@@ -96,12 +98,39 @@ export interface OrderBooker {
   /** Known booking gaps for these lines and host (null = bookable). Optional: fakes in tests can leave it out. */
   refusal?(input: { hostIsTest: boolean; lines: QuotedLine[]; guestCustomerId?: number | null }): NotBookableReason | null;
   issuedVouchers(orderId: number): Promise<IssuedVoucher[]>;
+  /** false: players lines are refused before any pricing (each one would cost live Quinbook calls). */
+  playersBookable?: boolean;
 }
 
 /** Our own sales log: host, payment reference, tips. Not a second source of truth. */
+/**
+ * What the stored sale must still look like for a compare-and-set write (security review
+ * 2026-12-15: overlapping polls could book Quinbook twice or start two retries).
+ */
+export type SaleCondition = {
+  status: SaleStatus;
+  /** Stored checkoutId must equal this (null: must be empty). Omitted: not checked. */
+  checkoutId?: string | null;
+  /** No booking claim, or one older than this ISO time (a crashed instance). */
+  unclaimedBefore?: string;
+  /** Host has not tapped Annuleer. */
+  notCancelled?: boolean;
+};
+
+/** Pure check of a SaleCondition against the stored sale (memory log, fakes, tests). */
+export function matchesCondition(stored: Sale, c: SaleCondition): boolean {
+  if (stored.status !== c.status) return false;
+  if (c.checkoutId !== undefined && (stored.checkoutId ?? null) !== c.checkoutId) return false;
+  if (c.unclaimedBefore !== undefined && (stored.bookingClaimAt ?? "") >= c.unclaimedBefore) return false;
+  if (c.notCancelled && stored.cancelRequested) return false;
+  return true;
+}
+
 export interface SaleLog {
   create(sale: Sale): Promise<void>;
   update(sale: Sale): Promise<void>;
+  /** Writes the sale only if the stored one still matches; true when written. Atomic in the OS log. */
+  updateIf?(sale: Sale, cond: SaleCondition): Promise<boolean>;
   get(id: string): Promise<Sale | null>;
   findByClientSaleId(clientSaleId: string): Promise<Sale | null>;
 }
@@ -119,4 +148,5 @@ export type StartSaleResult =
   /** Booking would fail after payment (known gap): refused before anything is logged, charged or written. */
   | { ok: false; error: "not_bookable"; reason: NotBookableReason }
   /** Total above the SumUp safety cap (SUMUP_MAX_AMOUNT_CENTS): refused before anything is logged or written. */
-  | { ok: false; error: "above_cap"; capCents: number };
+  | { ok: false; error: "above_cap"; capCents: number }
+  | { ok: false; error: "payment_misconfigured" };
