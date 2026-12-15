@@ -88,3 +88,18 @@ describe("sale flow with R1 on", () => {
     vi.unstubAllEnvs();
   });
 });
+
+describe("R2 on: tip-only and mixed carts (orchestrator check, 2026-12-15)", () => {
+  it("a tip-only sale needs no customer at all: never refused", () => {
+    vi.stubEnv("WALKIN_SALES_ENABLED", "1");
+    vi.stubEnv("QUINBOOK_WALKIN_CUSTOMER_ID", "7000001");
+    expect(quinbookOrderBooker.refusal!({ hostIsTest: false, lines: [] })).toBeNull();
+    vi.unstubAllEnvs();
+  });
+  it("voucher + merch with R1 and R2 on: the voucher route wins, merch goes on the guest's order", () => {
+    const both = { ...R1, ...R2 };
+    expect(customerRoute({ hostIsTest: false, lines: [{ kind: "voucher" }, { kind: "merch" }], guestCustomerId: 42 }, both)).toEqual({ iCustomer: 42, silent: false, route: "booking" });
+    // merch alone with both on: walk-in, no mail
+    expect(customerRoute({ hostIsTest: false, lines: [{ kind: "merch" }] }, both)).toEqual({ iCustomer: 7000001, silent: true, route: "walkin" });
+  });
+});
