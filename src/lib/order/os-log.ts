@@ -1,5 +1,5 @@
 import type { ReportCategory } from "@/config/app";
-import { DuplicateSaleError, type Sale, type SaleLog } from "./types";
+import { DuplicateSaleError, type Sale, type SaleCondition, type SaleLog } from "./types";
 
 // Sale log in the Sherlocked OS database (commission reporting) + durable in-flight sale state.
 // Contract: docs/streams/os.md on stream/os ("Write contract", "Answers to the app stream",
@@ -173,6 +173,14 @@ export function createSessionStore(sql: SqlClient) {
     async update(sale: Sale) {
       await sql.query(`update aftersales_app_sessions set state = $2::jsonb, updated_at = now() where sale_id = $1`, [sale.id, JSON.stringify(sale)]);
     },
+    /**
+     * Compare-and-set on the existing state jsonb (no schema change): one UPDATE whose WHERE
+     * re-checks the stored state, so of two overlapping requests exactly one wins.
+     */
+    async updateIf(sale: Sale, cond: SaleCondition): Promise<boolean> {
+      const { text, params } = updateIfQuery(sale, cond);
+      return (await sql.query(text, params)).length > 0;
+    },
     async get(id: string) {
       return parse(await sql.query(`select state from aftersales_app_sessions where sale_id = $1`, [id]));
     },
@@ -231,6 +239,11 @@ export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: s
       await sessions.update(sale);
       await trySync(sale);
     },
+    async updateIf(sale, cond) {
+      const ok = await sessions.updateIf(sale, cond);
+      if (ok) await trySync(sale);
+      return ok;
+    },
     async get(id) {
       const sale = await sessions.get(id);
       if (sale) await trySync(sale);
@@ -238,4 +251,21 @@ export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: s
     },
     findByClientSaleId: (c) => sessions.findByClientSaleId(c),
   };
+}
+
+/** The compare-and-set UPDATE for SaleLog.updateIf (exported for tests). */
+export function updateIfQuery(sale: Sale, cond: SaleCondition): { text: string; params: unknown[] } {
+  const params: unknown[] = [sale.id, JSON.stringify(sale), cond.status];
+  const where = ["sale_id = $1", "state->>'status' = $3"];
+  const param = (v: unknown) => {
+    params.push(v);
+    return "$" + params.length;
+  };
+  if (cond.checkoutId !== undefined) {
+    where.push(cond.checkoutId === null ? "state->>'checkoutId' is null" : "state->>'checkoutId' = " + param(cond.checkoutId));
+  }
+  // ISO timestamps compare as text; no claim ('') sorts before any time.
+  if (cond.unclaimedBefore !== undefined) where.push("coalesce(state->>'bookingClaimAt', '') < " + param(cond.unclaimedBefore));
+  if (cond.notCancelled) where.push("coalesce(state->>'cancelRequested', 'false') <> 'true'");
+  return { text: "update aftersales_app_sessions set state = $2::jsonb, updated_at = now() where " + where.join(" and ") + " returning sale_id", params };
 }
