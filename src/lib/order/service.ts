@@ -272,14 +272,23 @@ export function createSaleService(deps: SaleServiceDeps) {
     }
   }
 
-  /** Advance a sale: read the payment result, auto-retry a decline, book after payment. */
+  /** Advance a sale and tell the caller what SumUp said on this poll (providerStatus, not stored). */
   async function poll(saleId: string): Promise<Sale | null> {
+    let seen: Sale["providerStatus"];
+    const out = await advance(saleId, (s) => (seen = s));
+    if (out && seen) out.providerStatus = seen;
+    return out;
+  }
+
+  /** Advance a sale: read the payment result, auto-retry a decline, book after payment. */
+  async function advance(saleId: string, onResult: (s: NonNullable<Sale["providerStatus"]>) => void): Promise<Sale | null> {
     const sale = await deps.log.get(saleId);
     if (!sale) return null;
 
     if (sale.status === "paying" && sale.checkoutId) {
       const checkoutId = sale.checkoutId;
       const result = await deps.payment.getResult(checkoutId);
+      onResult(result.status);
       // Every transition below only applies while the sale is still on this checkout.
       const onThisCheckout: SaleCondition = { status: "paying", checkoutId };
       if (result.status === "successful") {
@@ -294,7 +303,12 @@ export function createSaleService(deps: SaleServiceDeps) {
         }
         next.status = "paid";
         next.paidAt = now().toISOString();
-        if (!(await writeIf(next, onThisCheckout))) return stored(sale);
+        if (!(await writeIf(next, onThisCheckout))) {
+          const cur = await stored(sale);
+          // Another poll moved it on (normal), or the write is broken (the 2026-12-15 bug): say which.
+          if (cur.status === "paying" && cur.checkoutId === checkoutId) console.error("SumUp says paid but the sale could not be marked paid", { saleId: sale.id });
+          return cur;
+        }
         return claimAndBook(next);
       } else if (result.status === "failed") {
         const reason = sale.cancelRequested ? "cancelled" : result.reason;

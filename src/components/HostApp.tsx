@@ -60,7 +60,11 @@ type CartLine = {
 type GuestButton = { ref: string; shortName: string; maskedEmail: string; room: string; start: string; when: "done" | "now" | "next"; players?: number };
 type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email: string };
 type PaidVoucher = { code: string; creditCents: number; validUntil: string | null };
-type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null };
+type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null; provider?: "pending" | "successful" | "failed" | null };
+
+/** After this long without a final state, the pay screen offers "Controleer betaling". */
+const PAY_CHECK_AFTER_PAID_MS = 10_000;
+const PAY_CHECK_AFTER_MS = 120_000;
 
 type Step = null | "guest" | "pay" | "nopay" | "fail" | "done" | "repair" | "unknown";
 type GuestStage = "mode" | "room" | "pick" | "other" | "confirm";
@@ -175,6 +179,11 @@ export default function HostApp() {
   const [deviceName, setDeviceName] = useState<string | null>(null);
   const [readerModal, setReaderModal] = useState<null | "show" | "required">(null);
   // The Solo refused the amount (Rik's EUR 1 test, 2026-12-15): off/empty, or a payment still open on it.
+  // Pay screen vs SumUp: "paid" as soon as SumUp says paid (never "laat de gast pinnen" then), "check" when
+  // no final state follows in time; then the host gets "Controleer betaling" (re-reads SumUp now).
+  const [payCheck, setPayCheck] = useState<null | { kind: "paid" | "check"; paidSince?: number; at?: string }>(null);
+  const pollNow = useRef<(() => void) | null>(null);
+  const [stuckAt, setStuckAt] = useState<string | null>(null);
   const [soloProblem, setSoloProblem] = useState<null | { kind: "reader_offline" | "reader_busy"; retry: () => void }>(null);
   useEffect(() => setReader(readStoredReader()), []);
   // Device gate on: the server's binding for this iPad is the truth; the local copy only holds the name.
@@ -608,6 +617,8 @@ export default function HostApp() {
 
   // ---- payment ----
   function startPayment() {
+    setPayCheck(null);
+    setStuckAt(null);
     setAttempt(1);
     setStep("pay");
     saleRef.current = null;
@@ -663,8 +674,12 @@ export default function HostApp() {
 
   function pollSale(id: string) {
     let missing = 0;
+    const startedAt = Date.now();
+    let paidSince: number | null = null;
+    let timer: number | undefined;
     const tick = async () => {
       if (saleRef.current?.id !== id) return;
+      window.clearTimeout(timer);
       try {
         const res = await fetch(`/api/sales/${id}`, { cache: "no-store" });
         if (res.status === 404) {
@@ -675,14 +690,21 @@ export default function HostApp() {
         if (!sale) throw new Error("no sale");
         setAttempt(sale.attempt);
         if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient);
+        // SumUp says paid while the sale is not booked yet: show that, and offer a check if it lasts.
+        if (sale.provider === "successful" || sale.status === "paid") paidSince ??= Date.now();
+        const now = Date.now();
+        const at = new Date().toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        if (paidSince != null) setPayCheck({ kind: now - paidSince > PAY_CHECK_AFTER_PAID_MS ? "check" : "paid", paidSince, at });
+        else if (now - startedAt > PAY_CHECK_AFTER_MS) setPayCheck({ kind: "check", at });
         if (sale.status === "failed") return setStep("fail");
         if (sale.status === "needs_repair") return setStep("repair");
       } catch {
         /* keep polling */
       }
-      window.setTimeout(tick, 2000);
+      timer = window.setTimeout(tick, 2000);
     };
-    window.setTimeout(tick, 1500);
+    pollNow.current = () => void tick();
+    timer = window.setTimeout(tick, 1500);
   }
 
   function finishPaid(vouchers: PaidVoucher[], to: string | null) {
@@ -875,10 +897,19 @@ export default function HostApp() {
         // EUR 1.00 test on this tablet's Solo, refunded automatically (server: /api/test-payment). In
         // simulation the button only confirms that nothing goes to the Solo.
         onTestPayment={config?.testPayment ? startTestPayment : config?.ordersEnabled ? undefined : () => flash(L("Simulatie: er gaat geen € 1 naar de Solo", "Simulation: no €1 is sent to the Solo"))}
+        check={config?.ordersEnabled ? payCheck : null}
+        onCheck={() => pollNow.current?.()}
+        onGiveUp={() => {
+          const s = saleRef.current;
+          if (s) console.error("pay screen closed while SumUp said paid", { saleId: s.id });
+          saleRef.current = null;
+          setStuckAt(new Date().toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }));
+          setStep("repair");
+        }}
       />
     );
   else if (step === "fail") body = <FailStep onRetry={startPayment} onBack={cancelPayment} />;
-  else if (step === "repair") body = <RepairStep onDone={reset} />;
+  else if (step === "repair") body = <RepairStep onDone={reset} stuck={stuckAt} />;
   else if (step === "unknown") body = <UnknownStep onDone={reset} />;
   else if (step === "nopay")
     body = (
@@ -1969,8 +2000,14 @@ function PayStep(props: {
   onCancel: () => void;
   /** EUR 1.00 test on the Solo. Only offered where the server allows it (simulation: simulated). */
   onTestPayment?: () => void;
+  /** What SumUp said (live only): "paid" -> processing text, "check" -> Controleer betaling. */
+  check?: null | { kind: "paid" | "check"; paidSince?: number; at?: string };
+  onCheck?: () => void;
+  /** Paid at SumUp but not finished by the app: leave as "paid, needs a manager" (RepairStep). */
+  onGiveUp?: () => void;
 }) {
   const retry = props.attempt > 1;
+  const sumupPaid = props.check?.paidSince != null;
   const L = useL();
   const ul = useUiLang();
   return (
@@ -1989,8 +2026,27 @@ function PayStep(props: {
               {L(`Geweigerd. Poging ${props.attempt} van ${MAX_PAYMENT_ATTEMPTS}`, `Declined. Attempt ${props.attempt} of ${MAX_PAYMENT_ATTEMPTS}`)}
             </div>
           )}
-          <h1>{retry ? L("Probeer het nog een keer", "Try once more") : L("Laat de gast pinnen", "Let the guest pay by card")}</h1>
-          {retry && <p className="note">{L("Pas in de chipsleuf en pincode, of een andere pas.", "Card in the chip slot with PIN, or another card.")}</p>}
+          <h1>
+            {sumupPaid
+              ? L("Betaald. Even verwerken…", "Paid. Processing…")
+              : retry
+                ? L("Probeer het nog een keer", "Try once more")
+                : L("Laat de gast pinnen", "Let the guest pay by card")}
+          </h1>
+          {retry && !sumupPaid && <p className="note">{L("Pas in de chipsleuf en pincode, of een andere pas.", "Card in the chip slot with PIN, or another card.")}</p>}
+          {props.check?.kind === "check" && (
+            <div className="paycheck">
+              <p className="note">
+                {sumupPaid
+                  ? L("SumUp meldt de betaling als gelukt, maar de app rondt hem nog niet af. Niet opnieuw laten pinnen.", "SumUp reports the payment as successful, but the app has not finished it yet. Do not let the guest pay again.")
+                  : L("Nog geen uitslag van de Solo. Kijk wat de Solo laat zien.", "No result from the Solo yet. Check what the Solo shows.")}
+              </p>
+              <button className="go" onClick={props.onCheck}>
+                {L("Controleer betaling", "Check payment")}
+              </button>
+              {props.check.at && <p className="note">{L(`Laatst gecontroleerd ${props.check.at}`, `Last checked ${props.check.at}`)}</p>}
+            </div>
+          )}
           <p className="actions">
             {props.simulate && (
               <>
@@ -2002,14 +2058,22 @@ function PayStep(props: {
                 </button>
               </>
             )}
-            {props.onTestPayment && (
+            {/* Once SumUp says paid there is nothing to cancel or test any more. */}
+            {props.onTestPayment && !sumupPaid && (
               <button className="ghost" onClick={props.onTestPayment}>
                 {L("Testbetaling € 1", "Test payment €1")}
               </button>
             )}
-            <button className="ghost" onClick={props.onCancel}>
-              {L("Annuleer", "Cancel")}
-            </button>
+            {!sumupPaid && (
+              <button className="ghost" onClick={props.onCancel}>
+                {L("Annuleer", "Cancel")}
+              </button>
+            )}
+            {sumupPaid && props.check?.kind === "check" && props.onGiveUp && (
+              <button className="ghost" onClick={props.onGiveUp}>
+                {L("Afsluiten: manager regelt de rest", "Close: a manager handles the rest")}
+              </button>
+            )}
           </p>
           {props.simulate && <p className="note">{L("Simulatie: betalen staat uit.", "Simulation: payments are off.")}</p>}
         </div>
@@ -2056,14 +2120,24 @@ function UnknownStep({ onDone }: { onDone: () => void }) {
   );
 }
 
-function RepairStep({ onDone }: { onDone: () => void }) {
+function RepairStep({ onDone, stuck }: { onDone: () => void; stuck?: string | null }) {
   const L = useL();
   return (
     <div className="center">
       <div>
         <h1 className="bad">{L("Betaald, maar niet geboekt", "Paid, but not booked")}</h1>
-        <p className="note">{L("De gast heeft betaald, maar Quinbook nam de bestelling niet aan. Niet opnieuw laten betalen.", "The guest paid, but Quinbook did not accept the order. Do not let the guest pay again.")}</p>
-        <p className="note">{L("De verkoop staat gemarkeerd voor de manager, die hem handmatig afmaakt.", "The sale is flagged for the manager, who will finish it by hand.")}</p>
+        {stuck ? (
+          <>
+            {/* Host closed the pay screen after SumUp said paid: the app could not finish the sale. */}
+            <p className="note">{L("SumUp meldt de betaling als gelukt, maar de app kon de verkoop niet afronden. Niet opnieuw laten betalen.", "SumUp reports the payment as successful, but the app could not finish the sale. Do not let the guest pay again.")}</p>
+            <p className="note">{L(`Meld het de manager, met de tijd: ${stuck}.`, `Tell the manager, with the time: ${stuck}.`)}</p>
+          </>
+        ) : (
+          <>
+            <p className="note">{L("De gast heeft betaald, maar Quinbook nam de bestelling niet aan. Niet opnieuw laten betalen.", "The guest paid, but Quinbook did not accept the order. Do not let the guest pay again.")}</p>
+            <p className="note">{L("De verkoop staat gemarkeerd voor de manager, die hem handmatig afmaakt.", "The sale is flagged for the manager, who will finish it by hand.")}</p>
+          </>
+        )}
         <p className="actions">
           <button className="go" onClick={onDone}>
             {L("Begrepen, uitloggen", "Understood, log out")}

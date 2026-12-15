@@ -129,3 +129,44 @@ describe("updateIfQuery (OS session store)", () => {
     expect(updateIfQuery(sale, { status: "paying", checkoutId: null }).text).toContain(`${STATE}->>'checkoutId' is null`);
   });
 });
+
+describe("providerStatus: the tablet sees what SumUp said (2026-12-15)", () => {
+  it("each poll carries SumUp's answer on the returned sale, never in the log", async () => {
+    let r: PaymentResult = { status: "pending" };
+    const { svc, store, start } = setup(() => r);
+    await start();
+    expect((await svc.poll("sale-1"))!.providerStatus).toBe("pending");
+    r = ok;
+    const s = await svc.poll("sale-1");
+    expect(s).toMatchObject({ status: "booked", providerStatus: "successful" });
+    expect(store.get("sale-1")!.providerStatus).toBeUndefined();
+  });
+
+  it("SumUp paid but the sale cannot be marked paid: an error in the log, provider still 'successful'", async () => {
+    const { svc, store, start } = setup(() => ok);
+    await start();
+    // Simulate a write that never matches (the jsonb-string bug): updateIf always false.
+    const err: unknown[] = [];
+    const e0 = console.error;
+    const w0 = console.warn;
+    console.error = (...a: unknown[]) => void err.push(a[0]);
+    console.warn = () => {};
+    const s0 = store.get("sale-1")!;
+    store.set("sale-1", { ...s0 });
+    const broken = createSaleService({
+      freshCatalogue: async () => catalogue,
+      payment: { name: "demo", startCheckout: async () => ({ checkoutId: "co-1" }), getResult: async () => ok, cancel: async () => {} },
+      orders: { book: async () => ({ orderId: 1, orderNumber: null }), issuedVouchers: async () => [] },
+      log: { create: async () => {}, update: async () => {}, updateIf: async () => false, get: async () => structuredClone(store.get("sale-1")!), findByClientSaleId: async () => null },
+      guests: { emailFor: async () => null },
+      bookings: async () => null,
+      newId: () => "x",
+    });
+    const s = await broken.poll("sale-1");
+    console.error = e0;
+    console.warn = w0;
+    expect(s).toMatchObject({ status: "paying", providerStatus: "successful" });
+    expect(err).toContain("SumUp says paid but the sale could not be marked paid");
+    expect(svc).toBeTruthy();
+  });
+});
