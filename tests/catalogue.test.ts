@@ -112,10 +112,11 @@ describe("buildRoomPrices", () => {
 });
 
 describe("demo catalogue", () => {
-  it("has the six voucher amounts from Rik's decision of 2026-12-08", () => {
+  it("shows four of the six voucher items at the desk (Rik, 2026-12-15); 125/225 are switched off in Quinbook", () => {
     const c = buildCatalogue(demoStock(), { source: "demo" });
     const v = c.products.filter((p) => p.category === "vouchers").map((p) => [p.variants[0].creditCents! / 100, p.variants[0].priceCents / 100]);
-    expect(v).toEqual([[100, 85], [125, 106.25], [150, 127.5], [200, 170], [225, 191.25], [250, 212.5]]);
+    // visibleOffline=false hides an item from the desk: the app follows Quinbook, no list of its own.
+    expect(v).toEqual([[100, 85], [150, 127.5], [200, 170], [250, 212.5]]);
     expect(c.warnings).toEqual([]);
     expect(c.roomPrices.length).toBeGreaterThan(10);
   });
@@ -241,5 +242,15 @@ describe("OS vat_rate_bps per line kind (os stream, 2026-12-10)", () => {
       lines: [l("voucher", 9), l("merch", 21), l("free", 21), { ...l("giveaway", 21, 0), key: "g" }],
     } as never;
     expect(toOsRows(sale).lines.map((x) => x.vat_rate_bps)).toEqual([900, 2100, 2100, 0]);
+  });
+});
+
+describe("voucher cards (Rik, 2026-12-15)", () => {
+  it("coverage text and 'most chosen' are keyed by credit, one per shown card", async () => {
+    const { VOUCHER_CARDS } = await import("@/config/app");
+    const c = buildCatalogue(demoStock(), { source: "demo" });
+    const credits = c.products.filter((p) => p.category === "vouchers").map((p) => p.variants[0].creditCents!);
+    for (const cr of credits) expect(VOUCHER_CARDS[cr]?.coverage[0]).toBeTruthy();
+    expect(Object.entries(VOUCHER_CARDS).filter(([, v]) => v.mostChosen).map(([k]) => Number(k))).toEqual([20000]);
   });
 });
