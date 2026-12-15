@@ -6,6 +6,7 @@ import { lineLimitProblem, sanitizeLines } from "@/lib/order/lines";
 import { playersQuotesFor, resolveBookings } from "@/lib/order/pricing";
 import { lineKey, pickupOrderIds, quoteCart, type QuoteProblem } from "@/lib/order/quote";
 import { pickupPayEnabled, pickupPayInfos } from "@/lib/pickup-server";
+import { quoteWithTip } from "@/lib/order/tip";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
     const host = await findHost(body.hostId);
     const ids = pickupOrderIds(lines);
     const [catalogue, bookings, playersQuotes, pickupOrders] = await Promise.all([getFreshCatalogue(), resolveBookings(lines), playersQuotesFor(lines), ids.length ? pickupPayInfos(ids) : {}]);
-    const quote = quoteCart(catalogue, lines, host, bookings, playersQuotes, pickupOrders, pickupPayEnabled());
+    const quote = quoteWithTip(lines, (rest) => quoteCart(catalogue, rest, host, bookings, playersQuotes, pickupOrders, pickupPayEnabled()), { enabled: serverEnv().tipsEnabled, host });
     return NextResponse.json(refused.length ? { ...quote, ok: false, problems: [...refused, ...quote.problems] } : quote);
   } catch (e) {
     console.error("quote failed", e instanceof Error ? e.message : e);

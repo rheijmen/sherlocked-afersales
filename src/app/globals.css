@@ -359,3 +359,11 @@ input.codedisplay::placeholder{color:var(--line)}
 .vcov{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);color:var(--mut);font-size:14px;font-weight:500;line-height:1.35}
 .vcard4.chosen{border-color:var(--gold)}
 .vpill{position:absolute;top:-11px;left:16px;background:var(--gold);color:var(--ongold);border-radius:999px;padding:2px 10px;font-size:13px;font-weight:800;line-height:18px}
+
+/* Tip screen (Rik, 2026-12-15) */
+.tipview{max-width:520px;width:100%}
+.tipform{display:flex;gap:12px;align-items:stretch;margin-top:18px}
+.tipfield{flex:1;display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--line);border-radius:14px;padding:0 16px;font-size:28px;font-weight:800}
+.tipfield input{flex:1;min-width:0;background:none;border:0;color:var(--ink);font:inherit;min-height:64px;outline:none}
+.tipform .go{min-width:150px}
+.tipline{margin:14px 0 0;font-size:17px}

@@ -23,7 +23,9 @@ export type FreeLineInput = { type: "free"; id: string; amountCents: number; vat
  * other line; after the card payment that part is booked as a payment on that order.
  */
 export type PickupLineInput = { type: "pickup"; iOrder: number; priceCents: number };
-export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput | PickupLineInput;
+/** A tip for the logged-in host (src/lib/order/tip.ts): never quoted from the catalogue, never sent to Quinbook. */
+export type TipLineInput = { type: "tip"; amountCents: number };
+export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput | PickupLineInput | TipLineInput;
 
 /** Fresh state of an order for a pickup payment, read server-side from Quinbook right before paying. */
 export type PickupPayInfo = { iOrder: number; openCents: number; changed?: boolean };
@@ -34,7 +36,7 @@ export const FREE_NOTE_MIN = 3;
 
 /** Stable key of a cart line, shared by the tablet and the server. */
 export const lineKey = (l: CartLineInput) =>
-  l.type === "pickup" ? `pickup:${l.iOrder}` : l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
+  l.type === "tip" ? "tip" : l.type === "pickup" ? `pickup:${l.iOrder}` : l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
 
 /** Key for a precomputed players quote (server-side Quinbook calculate). */
 export const playersQuoteKey = (bookingRef: string, add: number) => `${bookingRef}:${add}`;
@@ -64,6 +66,7 @@ export type QuoteProblem = { key: string } & (
   | { reason: "pickup_below_card_minimum"; priceCents: number }
   /** Pickup payments are switched off on the server (PICKUP_PAY_ENABLED). */
   | { reason: "pickup_pay_off" }
+  | { reason: "tip_invalid" }
 );
 
 export type QuotedLine = {
@@ -102,7 +105,7 @@ export type Quote = {
 
 export function quoteCart(
   catalogue: Catalogue,
-  input: CartLineInput[],
+  rawInput: CartLineInput[],
   host: Host | null,
   bookings: Record<string, BookingInfo | null> = {},
   /** Live players prices from Quinbook (cart calculate), keyed by playersQuoteKey. Missing = price table. */
@@ -112,12 +115,14 @@ export function quoteCart(
   /** PICKUP_PAY_ENABLED: until the OS release that accepts pickup rows is live, pickup lines are refused. */
   pickupPay = true,
 ): Quote {
+  // Tip lines are never quoted from the catalogue (quoteWithTip in ./tip adds them to the total).
+  const input = rawInput.filter((l): l is Exclude<CartLineInput, TipLineInput> => l.type !== "tip");
   const problems: QuoteProblem[] = [];
   const lines: QuotedLine[] = [];
   const errors: Quote["errors"] = [];
 
   // Merge duplicate lines so stock (or player count) is checked on the total.
-  const merged = new Map<string, CartLineInput>();
+  const merged = new Map<string, Exclude<CartLineInput, TipLineInput>>();
   for (const l of input) {
     const key = lineKey(l);
     const prev = merged.get(key);
