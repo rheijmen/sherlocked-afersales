@@ -231,3 +231,10 @@ describe("quoteCart: test host limits (security review 2026-12-15)", () => {
     expect(q.problems.filter((p) => p.reason === "not_allowed")).toEqual([]);
   });
 });
+
+describe("quoteCart: test host and pickup (stream/app)", () => {
+  it("the test host cannot pay an online order", () => {
+    const q = quoteCart(cat, [{ type: "pickup", iOrder: 11906599, priceCents: 100 }], testHost, {}, {}, { 11906599: { openCents: 100 } as never }, true);
+    expect(q.problems[0].reason).toBe("not_allowed");
+  });
+});

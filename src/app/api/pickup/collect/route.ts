@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { deviceFromHeaders } from "@/lib/device-gate";
 import { findHost } from "@/lib/hosts";
+import { MAX_LINES } from "@/lib/order/lines";
 import { collect, pickupRefusal } from "@/lib/pickup-server";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export async function POST(req: Request) {
   const host = await findHost(b.hostId).catch(() => null);
   if (!host) return NextResponse.json({ error: "unknown_host" }, { status: 400 });
   const lines = Array.isArray(b.lines) ? b.lines.map((l) => ({ iOrderItem: Number((l as { iOrderItem?: unknown }).iOrderItem), qty: Number((l as { qty?: unknown }).qty) })) : [];
-  if (typeof b.collectId !== "string" || !/^[0-9a-f-]{36}$/.test(b.collectId) || !Number.isInteger(Number(b.iOrder)) || !lines.length)
+  if (typeof b.collectId !== "string" || !/^[0-9a-f-]{36}$/.test(b.collectId) || !Number.isInteger(Number(b.iOrder)) || !lines.length || lines.length > MAX_LINES)
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   try {
     const r = await collect({ collectId: b.collectId, iOrder: Number(b.iOrder), lines, hostId: host.id, hostName: host.name, device: deviceFromHeaders(req.headers) });

@@ -609,3 +609,21 @@ Rik: "Ja uitloggen na elke verkoop, en 9 minuten". Commission is tied to the log
 
 One deploy owner: the orchestrator. The app stream never deploys and never changes Vercel settings or env variables. Production is built from `release/test-payment` only, and only the orchestrator pushes to it. The app stream sends single commits that cherry-pick cleanly onto its head, plus what was tested. A deploy, push-to-release or settings OK that Rik gives in this session is passed to the orchestrator verbatim, not acted on.
 Sherlocked OS (SherlockedTeam/sherlocked-crm-portal) has one deploy owner too: the OS orchestrator (session_01TywKbXKTeVfFFM6sQtRb4F). Nobody else merges to its main or runs its migration or deploy workflows. A schema change the app needs in the shared database goes through an OS migration via that session, handed over by the orchestrator. Normal reads and writes from the app are unaffected.
+
+## Security fixes round (2026-12-15, Rik: "Bouw snelle fixes")
+
+Follow-up to docs/reviews/2026-12-15-security-e2e.md (production 2f80d2a). Built on fix/test-payment
+(base = release/test-payment 2f80d2a) as single commits, merged into stream/app.
+
+| # | Commit | What |
+|---|---|---|
+| 1 | b0dee69 | Rail locked on the pay step as on Done: Cancel is the only way out of a running payment. |
+| 2 | 54d405e | Proxy refuses non-GET /api with 403 unless same-origin (Sec-Fetch-Site, or Origin = host where that header is missing) and Content-Type application/json. Cancel now sends JSON. |
+| 3 | 2aed4c2 | Players quote/commit: known host + booking on today's list only (guardPlayers). Max 30 lines, 1 players line. Players lines refused before pricing while not bookable. |
+| 4 | 3018db5 | Test Account only with TEST_HOST_ENABLED=1 in live mode (off by default); then only test items and giveaways. |
+| 5 | e6df379 | Compare-and-set on aftersales_app_sessions.state (no schema change) for paid/failed/retry/cancel and a booking claim (bookingClaimAt, stale after 15 min). |
+| 6 | f70c12d | Strict SUMUP_MAX_AMOUNT_CENTS, location allowlist, no ip/adminRoute in gate bodies, footer time in Europe/Amsterdam, error codes only in API responses. |
+
+stream/app only: the test host cannot pay a pickup order; pickup collect is capped at 30 lines.
+
+Not built in this round (orchestrator): host PIN, device codes, CSP, os-health, preview secrets.

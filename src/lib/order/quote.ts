@@ -137,6 +137,11 @@ export function quoteCart(
   let freeSeen = 0;
   for (const [key, l] of merged) {
     if (l.type === "pickup") {
+      // The test host never pays real online orders (security review 2026-12-15).
+      if (host?.test) {
+        problems.push({ key, reason: "not_allowed" });
+        continue;
+      }
       if (!pickupPay) {
         problems.push({ key, reason: "pickup_pay_off" });
         continue;
