@@ -1,4 +1,4 @@
-import { CATEGORIES, MIN_CARD_AMOUNT_CENTS, reportCategoryFor, type Host, type ReportCategory } from "@/config/app";
+import { CATEGORIES, MIN_CARD_AMOUNT_CENTS, reportCategoryFor, TEST_SKUS, type Host, type ReportCategory } from "@/config/app";
 import { availableStock, findVariant, type Catalogue } from "@/lib/catalogue/types";
 import { quotePlayers, type BookingInfo, type PlayersQuote } from "@/lib/players";
 
@@ -117,6 +117,11 @@ export function quoteCart(
       continue;
     }
     if (l.type === "free") {
+      // The test host sells test items and giveaways only (security review 2026-12-15).
+      if (host?.test) {
+        problems.push({ key, reason: "not_allowed" });
+        continue;
+      }
       const amountOk = Number.isInteger(l.amountCents) && l.amountCents >= FREE_MIN_CENTS && l.amountCents <= FREE_MAX_CENTS;
       const note = (l.note ?? "").trim();
       if (!amountOk) problems.push({ key, reason: "free_invalid", field: "amount" });
@@ -140,6 +145,10 @@ export function quoteCart(
       continue;
     }
     if (l.type === "players") {
+      if (host?.test) {
+        problems.push({ key, reason: "not_allowed" });
+        continue;
+      }
       const b = bookings[l.bookingRef];
       if (!b) {
         problems.push({ key, reason: "booking_not_found" });
@@ -199,6 +208,11 @@ export function quoteCart(
     // categories is allowed when any of them is a non-test category.
     const isTest = (p: { category: string }) => CATEGORIES.find((c) => c.id === p.category)?.visibility === "test";
     if (!host?.test && !findVariant(catalogue, l.itemId, (p) => !isTest(p))) {
+      problems.push({ key, reason: "not_allowed" });
+      continue;
+    }
+    // The test host: test items (TEST_SKUS or the Test tab) and giveaways only.
+    if (host?.test && !giveaway && !TEST_SKUS.includes(variant.sku) && !findVariant(catalogue, l.itemId, isTest)) {
       problems.push({ key, reason: "not_allowed" });
       continue;
     }

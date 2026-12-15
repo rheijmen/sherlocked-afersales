@@ -39,7 +39,7 @@ export const L1NDA_LOCATION_LAYERS: Record<LocationId, string[]> = {
   alchemist: ["Alchemist"],
 };
 
-/** The test host: always present (EUR 1 tests), also in live mode. */
+/** The test host (EUR 1 tests). Live mode: only with TEST_HOST_ENABLED=1, and only test items and giveaways. */
 export const TEST_HOST: Host = { id: "test", name: "Test Account", test: true };
 
 // Demo mode only: PLACEHOLDER names (same fake names as the prototype). Live mode reads L1nda.

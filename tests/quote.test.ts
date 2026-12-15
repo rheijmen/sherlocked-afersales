@@ -214,3 +214,20 @@ describe("Tote bag reports under the tab it was sold from (Rik, 2026-12-10)", ()
     expect(q.lines[0].category).toBe(expected);
   });
 });
+
+describe("quoteCart: test host limits (security review 2026-12-15)", () => {
+  const merch = cat.products.find((p) => p.kind === "merch" && p.category !== "test")!.variants[0];
+  const voucher = cat.products.find((p) => p.kind === "voucher" && p.category !== "test")!.variants[0];
+  it("refuses real merch, real vouchers, free amounts and players for the test host", () => {
+    expect(quoteCart(cat, [{ itemId: merch.itemId, qty: 1, priceCents: merch.priceCents }], testHost).problems[0].reason).toBe("not_allowed");
+    expect(quoteCart(cat, [{ itemId: voucher.itemId, qty: 1, priceCents: voucher.priceCents }], testHost).problems[0].reason).toBe("not_allowed");
+    expect(quoteCart(cat, [{ type: "free", id: "f", amountCents: 500, vat: 21, note: "test test" }], testHost).problems[0].reason).toBe("not_allowed");
+    expect(quoteCart(cat, [{ type: "players", bookingRef: "b1", add: 1, priceCents: 100 }], testHost).problems[0].reason).toBe("not_allowed");
+  });
+  it("still lets the test host give away a giveaway item", () => {
+    const g = cat.products.find((p) => p.giveaway)?.variants[0];
+    if (!g) return;
+    const q = quoteCart(cat, [{ itemId: g.itemId, qty: 1, priceCents: 0, giveaway: true }], testHost);
+    expect(q.problems.filter((p) => p.reason === "not_allowed")).toEqual([]);
+  });
+});
