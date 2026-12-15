@@ -23,3 +23,4 @@ One deploy owner (Rik, 2026-12-11): the orchestrator session. Nobody else deploy
 | 2026-12-10 23:46 | ffdff64 | Same code, ordering and test payment switched on | dpl_EHY8kLwkmi7ZthJLU3yKN2xzL3Lj |
 | 2026-12-15 03:12 | 010e87b | Quick security fixes (cherry-picks of b0dee69, 54d405e, 2aed4c2, 3018db5, e6df379, f70c12d): payment rail lock, CSRF check, Players guards, Test Account behind TEST_HOST_ENABLED, atomic claim, small hardening | READY, dpl_9vzMvy6FdK1ExtZKJjFVA1ioAtw5; rollback target 2f80d2a |
 | 2026-12-15 03:22 | 010e87b | Redeploy after Rik set TEST_HOST_ENABLED for Production (Test Account back) | READY, dpl_BTevjAiw12pHk3jjhmdkRGgjL6UE |
+| 2026-12-15 03:31 | 2f80d2a | ROLLBACK: Rik's EUR 1 test on 010e87b stayed on "laat de gast pinnen" after the Solo approved (suspected compare-and-set miss). release/test-payment still points at 010e87b; production runs 2f80d2a until the fix | READY, dpl_7XTriasmjcQKMji2JsacJaenk7CZ |
