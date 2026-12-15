@@ -105,6 +105,9 @@ export function createSaleService(deps: SaleServiceDeps) {
       const host = deps.findHost ? await deps.findHost(req.hostId) : (HOSTS.find((h) => h.id === req.hostId) ?? null);
       if (!host) return { ok: false, error: "unknown_host" };
 
+      // Players lines that can never be booked are refused before pricing: no Quinbook calls for them.
+      if (deps.orders.playersBookable === false && req.lines.some((l) => l.type === "players")) return { ok: false, error: "not_bookable", reason: "players_not_bookable" };
+
       const refs = bookingRefs(req.lines);
       const bookings = Object.fromEntries(await Promise.all(refs.map(async (r) => [r, await deps.bookings(r)] as const)));
       const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};

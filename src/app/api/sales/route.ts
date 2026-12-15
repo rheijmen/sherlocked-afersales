@@ -4,7 +4,7 @@ import { deviceFromHeaders, DEVICE_READER_HEADER, gateConfig } from "@/lib/devic
 import { fixedReaders } from "@/lib/device-binding";
 import { saleService } from "@/lib/order/runtime";
 import { osDbEnabled } from "@/lib/os-db";
-import { sanitizeLines } from "@/lib/order/lines";
+import { lineLimitProblem, sanitizeLines } from "@/lib/order/lines";
 import type { SaleRequest } from "@/lib/order/types";
 import { publicSale } from "./view";
 
@@ -27,6 +27,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "bad_json" }, { status: 400 });
   }
   if (!body?.clientSaleId || !body.hostId || !Array.isArray(body.lines)) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const limit = lineLimitProblem(body.lines);
+  if (limit) return NextResponse.json({ error: limit }, { status: 400 });
   body = { ...body, lines: sanitizeLines(body.lines) };
   // With the device gate on, the server decides the reader: the enrolled iPad's bound Solo (fixed
   // binding or the one in its signed cookie). Whatever reader the browser sent is ignored.

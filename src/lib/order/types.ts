@@ -96,6 +96,8 @@ export interface OrderBooker {
   /** Known booking gaps for these lines and host (null = bookable). Optional: fakes in tests can leave it out. */
   refusal?(input: { hostIsTest: boolean; lines: QuotedLine[]; guestCustomerId?: number | null }): NotBookableReason | null;
   issuedVouchers(orderId: number): Promise<IssuedVoucher[]>;
+  /** false: players lines are refused before any pricing (each one would cost live Quinbook calls). */
+  playersBookable?: boolean;
 }
 
 /** Our own sales log: host, payment reference, tips. Not a second source of truth. */
