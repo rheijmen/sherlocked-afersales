@@ -54,6 +54,8 @@ Rik: "API-route is prima".
   - a checkout carries `valid_until` (fits the 2-hour window) and `checkout_reference` (the token);
   - the webhook is unsigned, so the server always verifies the payment status through the SumUp API before booking in Quinbook.
 - Still open:
-  - Rik's choice of payment provider (SumUp online or another);
   - the accountant's OK on booking these payments in Quinbook as "transfer".
 - Nothing built.
+
+## Provider chosen (Rik, 2026-12-15)
+SumUp online ("dat zit gekoppeld aan beurs verkopen"). Rik: "akkoord" on the plan. Remaining: the accountant's OK on booking these payments as "transfer" in Quinbook. Build only when the orchestrator schedules it, with Rik's go.
