@@ -824,6 +824,16 @@ export default function HostApp() {
     <ReaderModal
       current={reader}
       required={readerModal === "required"}
+      hostId={host?.id ?? null}
+      onUnpaired={(id) => {
+        if (reader?.id !== id) return;
+        try {
+          localStorage.removeItem(READER_KEY);
+        } catch {
+          /* nothing stored */
+        }
+        setReader(null);
+      }}
       onClose={() => setReaderModal(null)}
       onChoose={(r) => {
         try {
@@ -2226,27 +2236,87 @@ function SoloArt({ online }: { online: boolean | null }) {
 function ReaderModal({
   current,
   required,
+  hostId,
+  onUnpaired,
   onClose,
   onChoose,
 }: {
   current: ChosenReader | null;
   required: boolean;
+  /** Logged with pair/unpair (who did it). */
+  hostId: string | null;
+  onUnpaired: (id: string) => void;
   onClose: () => void;
   onChoose: (r: ChosenReader) => void;
 }) {
+  const L = useL();
   const [picking, setPicking] = useState(!current);
   const [readers, setReaders] = useState<PairedReader[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ reader: PairedReader; usedBy: string } | null>(null);
+  // Solo management (Rik, 2026-12-15): pair a new Solo step by step, unpair one.
+  const [wizard, setWizard] = useState(false);
+  const [unpairAsk, setUnpairAsk] = useState<PairedReader | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [listKey, setListKey] = useState(0);
   useEffect(() => {
     if (!picking) return;
+    setReaders(null);
     fetch("/api/readers", { cache: "no-store" })
       .then(async (r) => {
         if (!r.ok) throw new Error(String(r.status));
         setReaders(((await r.json()) as { readers: PairedReader[] }).readers);
       })
       .catch(() => setError("The card readers could not be loaded. | Pinapparaten konden niet geladen worden."));
-  }, [picking]);
+  }, [picking, listKey]);
+
+  async function doUnpair(r: PairedReader) {
+    setError(null);
+    const res = await fetch(`/api/readers/${encodeURIComponent(r.id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hostId }) }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    setUnpairAsk(null);
+    if (!res?.ok)
+      return setError(
+        data.error === "checkout_open"
+          ? L("Er loopt een betaling op deze Solo. Eerst afronden of annuleren.", "A payment is running on this Solo. Finish or cancel it first.")
+          : L("Ontkoppelen lukt niet. Probeer opnieuw.", "Could not unpair. Try again."),
+      );
+    onUnpaired(r.id);
+    setNotice(L(`${r.name} ontkoppeld. Op de Solo: Connections › API › Disconnect.`, `${r.name} unpaired. On the Solo: Connections › API › Disconnect.`));
+    setListKey((k) => k + 1);
+  }
+
+  if (wizard)
+    return (
+      <PairWizard
+        hostId={hostId}
+        onUse={(r) => {
+          setWizard(false);
+          void choose({ id: r.id, name: r.name, status: "paired", model: "solo" });
+        }}
+        onDone={() => {
+          setWizard(false);
+          setListKey((k) => k + 1);
+        }}
+      />
+    );
+  if (unpairAsk)
+    return (
+      <div className="modal" role="dialog" aria-label="Solo">
+        <div className="panel codepanel readerpanel">
+          <h2>{L(`${unpairAsk.name} ontkoppelen?`, `Unpair ${unpairAsk.name}?`)}</h2>
+          <p>{L("Betalen op deze Solo stopt direct.", "Payments on this Solo stop right away.")}</p>
+          <div className="row">
+            <button className="ghost" onClick={() => setUnpairAsk(null)}>
+              {L("Terug", "Back")}
+            </button>
+            <button className="go danger" onClick={() => void doUnpair(unpairAsk)}>
+              {L("Ontkoppelen", "Unpair")}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
 
   // Bind on the server (device gate); 409 when the other iPad uses this Solo, unless confirmed.
   async function choose(r: PairedReader, force = false) {
@@ -2303,6 +2373,7 @@ function ReaderModal({
             {required && <p>Pick the SumUp Solo at this desk. | Kies de SumUp Solo bij deze balie.</p>}
             {error && <p className="bad">{error}</p>}
             {!error && readers === null && <p>Loading… | Laden…</p>}
+            {notice && <p className="note">{notice}</p>}
             {readers && !readers.length && <p className="bad">No paired card reader found. | Geen gekoppeld pinapparaat gevonden.</p>}
             <div className={`readercards ${readers?.length === 1 ? "one" : ""}`}>
               {readers?.map((r) => {
@@ -2323,13 +2394,37 @@ function ReaderModal({
                         In use by | In gebruik door {r.usedBy}
                       </small>
                     )}
+                    {current?.id === r.id && <small>{L("Op deze iPad", "On this iPad")}</small>}
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      className="linkbtn unpair"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setNotice(null);
+                        setUnpairAsk(r);
+                      }}
+                    >
+                      {L("Ontkoppelen", "Unpair")}
+                    </span>
                   </button>
                 );
               })}
             </div>
-            <button className="linkbtn" onClick={onClose}>
-              Cancel | Annuleren
-            </button>
+            <div className="row">
+              <button className="ghost" onClick={onClose}>
+                {L("Sluiten", "Close")}
+              </button>
+              <button
+                className="ghost"
+                onClick={() => {
+                  setNotice(null);
+                  setWizard(true);
+                }}
+              >
+                {L("Nieuwe Solo koppelen", "Pair a new Solo")}
+              </button>
+            </div>
           </>
         )}
       </div>
@@ -3258,5 +3353,102 @@ function TipIcon() {
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12 21s-7-4.4-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2.5 4.6-9.5 9-9.5 9z" />
     </svg>
+  );
+}
+
+/**
+ * Pair a new Solo, one step per screen (Rik, 2026-12-15). Steps from SumUp's Cloud API guide:
+ * log out on the Solo, venue Wi-Fi, Connections > API > Connect, then type the code it shows
+ * (8-9 characters, case-sensitive, valid 5 minutes) and a name.
+ */
+function PairWizard({ hostId, onUse, onDone }: { hostId: string | null; onUse: (r: { id: string; name: string }) => void; onDone: () => void }) {
+  const L = useL();
+  const [step, setStep] = useState(0);
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [paired, setPaired] = useState<{ id: string; name: string } | null>(null);
+  const steps = [
+    L("Op de Solo: Settings › About › Log out.", "On the Solo: Settings › About › Log out."),
+    L("Connections › Wi-Fi: kies de wifi van deze locatie.", "Connections › Wi-Fi: pick this venue's Wi-Fi."),
+    L("Connections › API › Connect. De Solo toont een code.", "Connections › API › Connect. The Solo shows a code."),
+  ];
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch("/api/readers/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: code.trim(), name: name.trim(), hostId }) }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    setBusy(false);
+    if (res?.ok && data.reader) {
+      setPaired(data.reader);
+      return setStep(4);
+    }
+    setError(
+      data.error === "bad_code"
+        ? L("De code heeft 8 of 9 tekens, precies zoals op de Solo.", "The code has 8 or 9 characters, exactly as on the Solo.")
+        : data.error === "bad_name"
+          ? L("Geef de Solo een naam.", "Give the Solo a name.")
+          : data.error === "code_unknown"
+            ? L("Code onbekend of verlopen (5 minuten). Staat de Solo op API › Connect? Vraag een nieuwe code.", "Code unknown or expired (5 minutes). Is the Solo on API › Connect? Get a new code.")
+            : data.error === "refused"
+              ? L("SumUp weigert. Is de Solo uitgelogd (Settings › About › Log out)?", "SumUp refused. Is the Solo logged out (Settings › About › Log out)?")
+              : L("SumUp niet bereikbaar. Probeer opnieuw.", "SumUp not reachable. Try again."),
+    );
+  }
+  return (
+    <div className="modal" role="dialog" aria-label={L("Nieuwe Solo koppelen", "Pair a new Solo")}>
+      <div className="panel codepanel readerpanel pairwizard">
+        <p className="pairstep">{step < 4 ? L(`Stap ${step + 1} van 4`, `Step ${step + 1} of 4`) : L("Klaar", "Done")}</p>
+        {step < 3 && (
+          <>
+            <h2>{steps[step]}</h2>
+            <div className="row">
+              <button className="ghost" onClick={() => (step === 0 ? onDone() : setStep(step - 1))}>
+                {step === 0 ? L("Annuleren", "Cancel") : L("Terug", "Back")}
+              </button>
+              <button className="go" onClick={() => setStep(step + 1)}>
+                {L("Volgende", "Next")}
+              </button>
+            </div>
+          </>
+        )}
+        {step === 3 && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy) void submit();
+            }}
+          >
+            <h2>{L("Typ de code van de Solo", "Type the code from the Solo")}</h2>
+            <input type="text" className="paircode" value={code} onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))} placeholder="AB12cd34" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={9} aria-label={L("Code", "Code")} />
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder={L("Naam, bijv. Alchemist", "Name, e.g. Alchemist")} maxLength={40} aria-label={L("Naam", "Name")} />
+            <p className="note">{L("Hoofdletters tellen. De code is 5 minuten geldig.", "Case matters. The code is valid for 5 minutes.")}</p>
+            {error && <p className="bad">{error}</p>}
+            <div className="row">
+              <button type="button" className="ghost" onClick={() => setStep(2)}>
+                {L("Terug", "Back")}
+              </button>
+              <button className="go" disabled={busy || code.trim().length < 8 || !name.trim()}>
+                {busy ? L("Koppelen…", "Pairing…") : L("Koppelen", "Pair")}
+              </button>
+            </div>
+          </form>
+        )}
+        {step === 4 && paired && (
+          <>
+            <h2>{L(`${paired.name} is gekoppeld`, `${paired.name} is paired`)}</h2>
+            <div className="row">
+              <button className="ghost" onClick={onDone}>
+                {L("Klaar", "Done")}
+              </button>
+              <button className="go" onClick={() => onUse(paired)}>
+                {L("Gebruik op deze iPad", "Use on this iPad")}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
