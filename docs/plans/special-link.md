@@ -1,6 +1,6 @@
 # Plan: "Special link", the desk voucher price online for 2 hours (Rik, 2026-12-15)
 
-Status: PLAN ONLY. Nothing built. Open questions for Rik at the bottom. Quinbook research requested (see "Research").
+Status: PLAN ONLY. Nothing built. Rik's choices of 2026-12-15 and the two remaining questions are at the bottom. Quinbook research requested (see "Research").
 
 ## Why
 Some guests have too little time at the desk to buy a voucher. The host can send them a personal link. Through it, the guest buys online at the desk price within a short window, and the sale still counts for that host's commission.
@@ -35,9 +35,12 @@ Quinbook, read docs and API only, TEST- data only:
 3. Does Quinbook give a paid event (webhook or pollable status), so we can log the sale with the host?
 4. Can Quinbook itself send the guest a mail with a custom link?
 
-## Open questions for Rik
-1. Which products: only the six vouchers at the desk price (85%), or merch too?
-2. Validity: exactly 2 hours after sending, or until midnight?
-3. Use: one purchase per link, or several vouchers in one go?
-4. Who can receive one: only guests in today's booking, or may the host type any e-mail?
-5. Sender: is a mail from our system fine, or must it come from Quinbook?
+## Decided (Rik, 2026-12-15)
+- Products: only vouchers (the six fixed items, desk price).
+- Validity: 2 hours after sending.
+- Sender: our own system (not Quinbook).
+- Payment: preferably through a Quinbook shop/checkout (option A); option B only if Quinbook cannot.
+
+## Still open for Rik
+1. Use: one purchase per link, or several vouchers in one go?
+2. Recipients: only guests in today's booking, or may the host type any e-mail?
