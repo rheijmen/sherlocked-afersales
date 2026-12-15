@@ -180,3 +180,16 @@ export function surname(name: string): string {
   const parts = name.split(" ").filter((w) => !/^(de|van|der|den|het|ter|te)$/i.test(w));
   return parts.slice(1).join(" ") || name;
 }
+
+/**
+ * Voucher cards at the desk (Rik, 2026-12-15: four cards, 100/150/200/250). Keyed by CREDIT in cents,
+ * not by Quinbook item, so a swapped item keeps its text. Which vouchers show is decided in Quinbook
+ * (visibleOffline); a credit missing here simply shows no coverage line.
+ * coverage: [nl, en], one muted line at the bottom of the card. mostChosen: gold border + pill.
+ */
+export const VOUCHER_CARDS: Record<number, { coverage: [string, string]; mostChosen?: boolean }> = {
+  10000: { coverage: ["Sherlock's Brain Fog, 2 spelers", "Sherlock's Brain Fog, 2 players"] },
+  15000: { coverage: ["Brain Fog tot 5 spelers · The Architect 2-3 (doordeweeks)", "Brain Fog up to 5 players · The Architect 2-3 (weekdays)"] },
+  20000: { coverage: ["The Architect, elke groep · The Vault 4 spelers (doordeweeks)", "The Architect, any group · The Vault 4 players (weekdays)"], mostChosen: true },
+  25000: { coverage: ["The Vault, elke groep · The Alchemist bijna altijd", "The Vault, any group · The Alchemist almost always"] },
+};

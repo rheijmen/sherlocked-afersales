@@ -11,6 +11,7 @@ import {
   type AppCategoryId,
   type Host,
   type LocationId,
+  VOUCHER_CARDS,
 } from "@/config/app";
 import type { Catalogue, Product, Variant } from "@/lib/catalogue/types";
 import { availableStock, findVariantBySku, productInStock } from "@/lib/catalogue/types";
@@ -1392,19 +1393,23 @@ function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang:
         )}
       </div>
       {!items.length && <Empty category={props.category} warnings={catalogue.warnings} />}
-      <div className="grid vgrid">
+      {/* Four cards in two columns (Rik, 2026-12-15), each with a coverage line; texts in VOUCHER_CARDS. */}
+      <div className={`grid vgrid ${test ? "" : "vgrid2"}`}>
         {items.map((p) => {
           const v = p.variants[0];
           const credit = v.creditCents ?? 0;
           const pct = credit > 0 ? Math.round((1 - v.priceCents / credit) * 100) : 0;
+          const card = test ? undefined : VOUCHER_CARDS[credit];
           return (
-            <button key={p.id} className="tile vt" onClick={() => props.onChoose(p)}>
+            <button key={p.id} className={`tile vt ${card ? "vcard4" : ""} ${card?.mostChosen ? "chosen" : ""}`} onClick={() => props.onChoose(p)}>
+              {card?.mostChosen && <span className="vpill">{lang === "en" ? "Most chosen" : "Meest gekozen"}</span>}
               {test ? <span className="badge">TEST</span> : pct > 0 && <span className="badge">−{pct}%</span>}
               <span className="sub">{test ? `${p.name} · ${T.credit.toLowerCase()}` : T.credit}</span>
               <span className="amt">{eurShort(credit, lang)}</span>
               <span className="price">
                 {T.pay} {eur(v.priceCents, lang)}
               </span>
+              {card && <span className="vcov">{card.coverage[lang === "en" ? 1 : 0]}</span>}
             </button>
           );
         })}
