@@ -148,3 +148,4 @@
 - 2026-12-16: Guest required for every sale is live (Rik: "Deploy gast kiezen"): release ed68ec6, CART_GUEST_REQUIRED=1. Not yet exercised live: merch on a guest's account and the possible double mail (confirmation plus invoice).
 - 2026-12-16: Cancel fix live (Rik: "Deploy annuleren fix"): release 4e0891d. Open: an X on the Solo itself may still count as a decline; a EUR 1 test with X on the Solo settles it.
 - 2026-12-16: The app refreshes itself when a new version is live (Rik: "Ja, laat de app zelf verversen bij een nieuwe versie"), only at a safe moment, never during a payment. Reason: after a deploy an iPad with the old client got "Afrekenen lukt niet". Rik confirmed the cancel fix works ("Annuleren lukte deze keer").
+- 2026-12-16: Self-update live (Rik: "Deploy zelf verversen"): release 8cf901a. Each iPad needs one manual Refresh to get it; not yet tried on a real iPad mini.
