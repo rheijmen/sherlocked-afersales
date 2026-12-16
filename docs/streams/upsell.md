@@ -11,7 +11,7 @@ Contents: 0 Rik's decisions, 1 Quinbook research, 1b Staffing check (L1NDA), 2 B
 - **No commission on a new round.** Only vouchers earn commission (EUR 10).
 - **Book first, then pay** (option B in section 2): checkout holds the slot, then the Solo; the app cancels the booking when the payment fails.
 - **Only offer a round when there are enough hosts**: a slot is offered only when a host is rostered in L1NDA for that room for the whole slot (section 1b).
-- **Not only today: "come back tomorrow" happens more often than "play again now".** The offer covers today and the coming days, so the host can also book the group's next visit on the spot.
+- **Not only today: "come back tomorrow" happens more often than "play again now".** The offer covers today and the **coming week** (today + 6 days), so the host can also book the group's next visit on the spot.
 
 ## 1. Quinbook: reading open slots and prices
 
@@ -142,11 +142,11 @@ Taps for a sale: Players -> "Nog een ronde?" -> (day) -> slot -> "Book" -> card 
 
 ## 5. Open questions for Rik
 
-Answered on 2026-12-16: commission (none), order of steps (book first), staffing (only with a host). See section 0.
+Answered on 2026-12-16: commission (none), order of steps (book first), staffing (only with a host), how far ahead (one week). See section 0.
 
 1. **Brain Fog staffing**: on 19 Dec Brain Fog has bookings but no "Sherlock's Brain Fog" shift in L1NDA. Who runs Brain Fog, and how do we see in the roster that a Brain Fog slot has a host?
 2. **What is "enough hosts"**: is one shift on that room enough, or must there also be a reset/floor host (the "Reset Shifts" layer)? Can one host run two rooms at the same time?
-3. **How far ahead**: today plus how many days? Proposal: today + 6 (one week). Today only from 10 minutes from now.
+3. ~~How far ahead~~ **Decided (Rik, 2026-12-16): one week ahead** (today + 6 days). Today only from 10 minutes from now.
 4. **Which bookings get the button**: only "Net klaar", or also "Speelt nu" (so the host can prepare)? And still offered to a group that played an hour ago?
 5. **Price**: always the Quinbook price for the slot (including the 15% slot discount when present), or a fixed "second round" discount? (A fixed discount needs a Quinbook price adjustment or code; not researched.)
 6. **Confirmation mail**: Quinbook's normal booking confirmation to the booker (`silent:false`), or none (`silent:true`) because they are standing there?
