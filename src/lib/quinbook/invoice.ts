@@ -18,10 +18,13 @@ export type InvoiceSender = {
 
 const codeOf = (e: unknown) => quinbookErrorCode(e) ?? (e instanceof QuinbookError ? (e.status === 0 ? "disabled" : `http_${e.status}`) : "error");
 
-/** 409 ERR_9999 whose message says the invoice document is not there yet. Pure. */
+/**
+ * 409 ERR_9999 on resend-invoice: proven live as "Invoice document is not yet available". The body's
+ * exact shape is not pinned down, so any 409 ERR_9999 here counts as "still waiting" (bounded: the
+ * round fails after ~65 s and the host can retry). Pure.
+ */
 export function isNotReady(e: unknown): boolean {
-  if (!(e instanceof QuinbookError) || e.status !== 409 || quinbookErrorCode(e) !== "ERR_9999") return false;
-  return /not yet available/i.test(JSON.stringify(e.body ?? ""));
+  return e instanceof QuinbookError && e.status === 409 && quinbookErrorCode(e) === "ERR_9999";
 }
 
 export const quinbookInvoiceSender: InvoiceSender = {

@@ -6,7 +6,8 @@ import { createSaleService } from "@/lib/order/service";
 import { matchesCondition, type Sale, type SaleLog } from "@/lib/order/types";
 import { afterAttempt, INVOICE_ROUND_MS, invoiceDue, newInvoiceState, parseInvoiceRequest, publicInvoice, retryRound } from "@/lib/order/invoice";
 import { updateIfQuery } from "@/lib/order/os-log";
-import type { InvoiceSender } from "@/lib/quinbook/invoice";
+import { isNotReady, type InvoiceSender } from "@/lib/quinbook/invoice";
+import { QuinbookError } from "@/lib/quinbook/client";
 import type { ResendOutcome } from "@/lib/order/invoice";
 
 // "Factuur mailen naar..." (Rik, 2026-12-16, INVOICE_EMAIL_ENABLED). Quinbook mocked: never called live.
@@ -118,6 +119,15 @@ function setup(opts: { enabled?: boolean; resend?: ResendOutcome[]; patch?: ({ o
   const start = (invoice?: unknown) => svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c1", lines: [{ itemId: v.itemId, qty: 1, priceCents: v.priceCents }], readerId: "r", invoice: invoice as never });
   return { svc, store, calls, host, start, tick: (s: number) => (clock = new Date(clock.getTime() + s * 1000)) };
 }
+
+describe("Quinbook answers", () => {
+  it("409 ERR_9999 on resend = not ready yet; anything else is an error", () => {
+    expect(isNotReady(new QuinbookError("x", 409, "r", { code: "ERR_9999", message: "Invoice document is not yet available" }))).toBe(true);
+    expect(isNotReady(new QuinbookError("x", 409, "r", { error: { code: "ERR_9999" } }))).toBe(true);
+    expect(isNotReady(new QuinbookError("x", 409, "r", { code: "V2_ORDER_CHANGED" }))).toBe(false);
+    expect(isNotReady(new QuinbookError("x", 500, "r", { code: "ERR_9999" }))).toBe(false);
+  });
+});
 
 describe("sale flow", () => {
   it("switch off: a sale with an invoice address is refused before anything happens", async () => {

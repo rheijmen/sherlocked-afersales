@@ -176,7 +176,7 @@ index 21cd180..e26e437 100644
 2.43.0
 
 
-From 511c74c4dae671983c1a5a48324f0f7d7f449788 Mon Sep 17 00:00:00 2001
+From 3b36f0b14541be2265782d2daca674f3bab4d3d0 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 16 Dec 2026 16:39:16 +0000
 Subject: [PATCH 2/2] Factuur mailen naar...: invoice to any address after the
@@ -206,17 +206,17 @@ Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
  src/app/api/sales/view.ts               |   2 +
  src/app/globals.css                     |  14 ++
  src/components/HostApp.tsx              |  44 +++++-
- src/components/Invoice.tsx              | 155 +++++++++++++++++++
+ src/components/Invoice.tsx              | 155 ++++++++++++++++++
  src/lib/env.ts                          |   2 +
- src/lib/order/invoice.ts                | 131 ++++++++++++++++
+ src/lib/order/invoice.ts                | 131 +++++++++++++++
  src/lib/order/os-log.ts                 |  14 ++
  src/lib/order/runtime.ts                |   7 +
  src/lib/order/service.ts                |  72 +++++++++
  src/lib/order/types.ts                  |  15 ++
- src/lib/quinbook/invoice.ts             |  45 ++++++
- tests/invoice.test.ts                   | 192 ++++++++++++++++++++++++
+ src/lib/quinbook/invoice.ts             |  48 ++++++
+ tests/invoice.test.ts                   | 202 ++++++++++++++++++++++++
  tests/os-log.pg.test.ts                 |  32 ++++
- 16 files changed, 774 insertions(+), 7 deletions(-)
+ 16 files changed, 787 insertions(+), 7 deletions(-)
  create mode 100644 src/app/api/invoices/open/route.ts
  create mode 100644 src/app/api/sales/[id]/invoice/route.ts
  create mode 100644 src/components/Invoice.tsx
@@ -1089,10 +1089,10 @@ index c4d08ce..a5ad6f4 100644
    | { ok: false; error: "reader_offline" | "reader_busy" };
 diff --git a/src/lib/quinbook/invoice.ts b/src/lib/quinbook/invoice.ts
 new file mode 100644
-index 0000000..b94e03d
+index 0000000..700c074
 --- /dev/null
 +++ b/src/lib/quinbook/invoice.ts
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,48 @@
 +import "server-only";
 +import { QuinbookError, quinbookWrite } from "./client";
 +import { quinbookErrorCode } from "./players";
@@ -1113,10 +1113,13 @@ index 0000000..b94e03d
 +
 +const codeOf = (e: unknown) => quinbookErrorCode(e) ?? (e instanceof QuinbookError ? (e.status === 0 ? "disabled" : `http_${e.status}`) : "error");
 +
-+/** 409 ERR_9999 whose message says the invoice document is not there yet. Pure. */
++/**
++ * 409 ERR_9999 on resend-invoice: proven live as "Invoice document is not yet available". The body's
++ * exact shape is not pinned down, so any 409 ERR_9999 here counts as "still waiting" (bounded: the
++ * round fails after ~65 s and the host can retry). Pure.
++ */
 +export function isNotReady(e: unknown): boolean {
-+  if (!(e instanceof QuinbookError) || e.status !== 409 || quinbookErrorCode(e) !== "ERR_9999") return false;
-+  return /not yet available/i.test(JSON.stringify(e.body ?? ""));
++  return e instanceof QuinbookError && e.status === 409 && quinbookErrorCode(e) === "ERR_9999";
 +}
 +
 +export const quinbookInvoiceSender: InvoiceSender = {
@@ -1140,10 +1143,10 @@ index 0000000..b94e03d
 +};
 diff --git a/tests/invoice.test.ts b/tests/invoice.test.ts
 new file mode 100644
-index 0000000..5e9c4be
+index 0000000..1d0108c
 --- /dev/null
 +++ b/tests/invoice.test.ts
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,202 @@
 +import { describe, expect, it } from "vitest";
 +import { HOSTS } from "@/config/app";
 +import { buildCatalogue } from "@/lib/catalogue/build";
@@ -1152,7 +1155,8 @@ index 0000000..5e9c4be
 +import { matchesCondition, type Sale, type SaleLog } from "@/lib/order/types";
 +import { afterAttempt, INVOICE_ROUND_MS, invoiceDue, newInvoiceState, parseInvoiceRequest, publicInvoice, retryRound } from "@/lib/order/invoice";
 +import { updateIfQuery } from "@/lib/order/os-log";
-+import type { InvoiceSender } from "@/lib/quinbook/invoice";
++import { isNotReady, type InvoiceSender } from "@/lib/quinbook/invoice";
++import { QuinbookError } from "@/lib/quinbook/client";
 +import type { ResendOutcome } from "@/lib/order/invoice";
 +
 +// "Factuur mailen naar..." (Rik, 2026-12-16, INVOICE_EMAIL_ENABLED). Quinbook mocked: never called live.
@@ -1264,6 +1268,15 @@ index 0000000..5e9c4be
 +  const start = (invoice?: unknown) => svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c1", lines: [{ itemId: v.itemId, qty: 1, priceCents: v.priceCents }], readerId: "r", invoice: invoice as never });
 +  return { svc, store, calls, host, start, tick: (s: number) => (clock = new Date(clock.getTime() + s * 1000)) };
 +}
++
++describe("Quinbook answers", () => {
++  it("409 ERR_9999 on resend = not ready yet; anything else is an error", () => {
++    expect(isNotReady(new QuinbookError("x", 409, "r", { code: "ERR_9999", message: "Invoice document is not yet available" }))).toBe(true);
++    expect(isNotReady(new QuinbookError("x", 409, "r", { error: { code: "ERR_9999" } }))).toBe(true);
++    expect(isNotReady(new QuinbookError("x", 409, "r", { code: "V2_ORDER_CHANGED" }))).toBe(false);
++    expect(isNotReady(new QuinbookError("x", 500, "r", { code: "ERR_9999" }))).toBe(false);
++  });
++});
 +
 +describe("sale flow", () => {
 +  it("switch off: a sale with an invoice address is refused before anything happens", async () => {
