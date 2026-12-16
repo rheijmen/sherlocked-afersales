@@ -137,3 +137,4 @@
 - 2026-12-16: Players live in production (Rik: "Deploy Players"): release 909a6fb, PLAYERS_ENABLED=1. Not exercised live: the 409/ERR_9999 retry and idempotency replay.
 - 2026-12-16: New stream "upsell" (branch stream/upsell, session_01TywKbVnQLAYUpQkGCwAYgs): after a played slot, offer the group an open following slot from the tablet, plus a host training for selling a new round. Research and design only until January; Rik picks it up around 10 January 2027 (reminder scheduled).
 - 2026-12-16: Settings > Solo shows the Solo drawing from the pay step; all On Call references removed from Help ("meld het de manager" instead). Live as efd63d5 (Rik: "Deploy Solo en Help").
+- 2026-12-16: Instruction video approved (Rik: "Helemaal top zo"): v3, 4 min 21 s, English voice-over and subtitles; final MP4 kept outside git, sources merged from stream/video. The invoice-by-email line stays out until that feature exists.
