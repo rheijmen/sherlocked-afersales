@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { commissionText, linkPhones, paidCommission, type CommissionLine, type OnCall } from "@/lib/help";
+import { commissionText, paidCommission, type CommissionLine } from "@/lib/help";
 
 // Host help for problems (Rik, 2026-12-15), behind Help in the menu. Short tap-to-open questions with
-// 2-3 steps. Two answers are live from OS (/api/help): commission per category and the On Call list.
+// 2-3 steps. One answer is live from OS (/api/help): commission per category. On Call removed (Rik, 2026-12-16).
 // The guest chat ("Vragen?") on the voucher screen is separate and unchanged.
 
 type L = (nl: string, en: string) => string;
-type HelpData = { commission: CommissionLine[] | null; onCall: OnCall | null; onCallSet: boolean | null };
+type HelpData = { commission: CommissionLine[] | null };
 
 const CATEGORY_NAME: Record<string, [string, string]> = {
   players: ["Players", "Players"],
@@ -18,7 +18,6 @@ const CATEGORY_NAME: Record<string, [string, string]> = {
   specials: ["Specials", "Specials"],
   free_amount: ["Vrij bedrag", "Free amount"],
 };
-const ROOM_NAME: Record<string, string> = { vault: "The Vault", architect: "The Architect", alchemist: "The Alchemist", "brain-fog": "Sherlock's Brain Fog" };
 
 function Steps({ items }: { items: string[] }) {
   return (
@@ -27,22 +26,6 @@ function Steps({ items }: { items: string[] }) {
         <li key={s}>{s}</li>
       ))}
     </ol>
-  );
-}
-
-function PhoneText({ text }: { text: string }) {
-  return (
-    <p className="helptext">
-      {linkPhones(text).map((p, i) =>
-        p.kind === "tel" ? (
-          <a key={i} href={p.href}>
-            {p.value}
-          </a>
-        ) : (
-          <span key={i}>{p.value}</span>
-        ),
-      )}
-    </p>
   );
 }
 
@@ -59,29 +42,6 @@ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () =>
       .finally(() => setLoaded(true));
   }, []);
 
-  const onCall = (
-    <>
-      {data?.onCall ? (
-        <>
-          {data.onCall.text && <PhoneText text={data.onCall.text} />}
-          {data.onCall.captains.length > 0 && (
-            <ul className="helplist">
-              {data.onCall.captains.map((c) => (
-                <li key={c.room}>
-                  {ROOM_NAME[c.room]}: <b>{c.name}</b>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      ) : (
-        <p className="note">
-          {!loaded ? L("Laden…", "Loading…") : data?.onCallSet === false ? L("On Call-lijst nog niet ingevuld in OS.", "On Call list not filled in yet in OS.") : L("On Call-lijst nu niet te laden. Vraag het een collega.", "On Call list cannot be loaded now. Ask a colleague.")}
-        </p>
-      )}
-    </>
-  );
-
   const items: { q: string; body: React.ReactNode }[] = [
     {
       q: L("Solo verbindt niet", "Solo does not connect"),
@@ -97,7 +57,7 @@ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () =>
     },
     {
       q: L("Gast betaalde, app zegt van niet", "Guest paid, the app says no"),
-      body: <Steps items={[L("Tik “Controleer betaling”.", "Tap “Check payment”."), L("Nog steeds niet: noteer tijd en bedrag en meld het bij On Call.", "Still not: note the time and amount and tell On Call.")]} />,
+      body: <Steps items={[L("Tik “Controleer betaling”.", "Tap “Check payment”."), L("Nog steeds niet: noteer tijd en bedrag en meld het de manager.", "Still not: note the time and amount and tell the manager.")]} />,
     },
     {
       q: L("Artikel of maat op", "Item or size sold out"),
@@ -154,7 +114,6 @@ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () =>
       q: L("“No access”", "“No access”"),
       body: <Steps items={[L("Zet de iPad op de Beurs-wifi.", "Put the iPad on the Beurs wifi."), L("Tik Refresh.", "Tap Refresh.")]} />,
     },
-    { q: L("Ander probleem: bel On Call", "Other problem: call On Call"), body: onCall },
   ];
 
   return (

@@ -1,5 +1,6 @@
 "use client";
 
+import { SoloArt } from "./SoloArt";
 import type { Lang } from "@/lib/i18n";
 import type { Theme } from "@/lib/host-prefs";
 import { BUILD_SHA, hardRefresh } from "./ServiceWorker";
@@ -165,8 +166,12 @@ function SoloRow(props: { readerId: string | null; readerName: string | null; de
             : L("Controleren…", "Checking…");
   return (
     <div className="menuitem solorow">
+      {/* The same drawn Solo as on the pay step (Rik, 2026-12-16), with the status light on its corner. */}
+      <span className="soloicon" aria-hidden="true">
+        <SoloArt online={light?.label === "not_connected" ? false : null} />
+        <span className={`dot ${light?.color ?? "grey"}`} />
+      </span>
       <div className="solohead">
-        <span className={`dot ${light?.color ?? "grey"}`} aria-hidden="true" />
         <b>{props.readerName ? `Solo: ${props.readerName}` : "Solo"}</b>
       </div>
       <div className="solostate">
@@ -188,7 +193,7 @@ function SoloRow(props: { readerId: string | null; readerName: string | null; de
           </button>
         )}
       </div>
-      {props.deviceName && <span>{props.deviceName}</span>}
+      {props.deviceName && <span className="solodevice">{props.deviceName}</span>}
     </div>
   );
 }

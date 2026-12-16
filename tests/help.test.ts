@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commissionLines, commissionText, linkPhones, paidCommission, parseOnCall } from "@/lib/help";
+import { commissionLines, commissionText, paidCommission } from "@/lib/help";
 
 describe("commission per category (OS aftersales_commission_rules)", () => {
   const rows = [
@@ -32,31 +32,6 @@ describe("commission per category (OS aftersales_commission_rules)", () => {
   });
   it("all six categories, always", () => {
     expect(commissionLines([], "2026-12-15").map((l) => l.category)).toEqual(["players", "vouchers", "clothing", "shop", "specials", "free_amount"]);
-  });
-});
-
-describe("On Call (OS app_settings 'cockpit_on_call')", () => {
-  it("text and filled captains; never updatedBy", () => {
-    const r = parseOnCall({ text: "Rik 06 1234 5678\nNa 22:00 Sanne", captains: { vault: "Sanne", architect: " ", alchemist: "Joris", "brain-fog": "" }, updatedAt: "x", updatedBy: "someone@example.com", cockpitVersion: 3 });
-    expect(r).toEqual({ text: "Rik 06 1234 5678\nNa 22:00 Sanne", captains: [{ room: "vault", name: "Sanne" }, { room: "alchemist", name: "Joris" }] });
-    expect(JSON.stringify(r)).not.toContain("example.com");
-  });
-  it("accepts a JSON string; nothing to show is null", () => {
-    expect(parseOnCall(JSON.stringify({ text: "Bel Rik" }))?.text).toBe("Bel Rik");
-    expect(parseOnCall(null)).toBeNull();
-    expect(parseOnCall({ text: "  ", captains: {} })).toBeNull();
-    expect(parseOnCall("not json")).toBeNull();
-  });
-});
-
-describe("phone numbers as tel: links", () => {
-  it("finds Dutch and international numbers, keeps the rest", () => {
-    const parts = linkPhones("Rik 06 1234 5678\nAlchemist: +31 20 123 4567, om 22:00");
-    expect(parts.filter((p) => p.kind === "tel").map((p) => p.href)).toEqual(["tel:0612345678", "tel:+31201234567"]);
-    expect(parts.map((p) => p.value).join("")).toBe("Rik 06 1234 5678\nAlchemist: +31 20 123 4567, om 22:00");
-  });
-  it("leaves times and short numbers alone", () => {
-    expect(linkPhones("Na 22:00 tot 23:30, kamer 12").every((p) => p.kind === "text")).toBe(true);
   });
 });
 

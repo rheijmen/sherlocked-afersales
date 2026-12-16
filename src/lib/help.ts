@@ -1,10 +1,9 @@
-// Host help (Rik, 2026-12-15): pure helpers for the two live answers in the menu's Help.
+// Host help (Rik, 2026-12-15): pure helpers for the live commission answer in the menu's Help.
 // - Commission per category from OS aftersales_commission_rules (read-only): the latest rule with
 //   valid_from <= today per category; no rule = no commission. Rule shape as OS writes it
 //   (crm-portal src/lib/aftersales-model.ts): type "amount" (value in cents per item) or "percent"
 //   (value in basis points, basis "gross" incl. VAT or "net" excl. VAT).
-// - On Call from OS app_settings key 'cockpit_on_call': { text, captains{vault,architect,alchemist,
-//   "brain-fog"}, updatedAt, updatedBy, cockpitVersion }. updatedBy (an email) is never passed on.
+// On Call was removed from the Help (Rik, 2026-12-16).
 
 export const COMMISSION_CATEGORIES = ["players", "vouchers", "clothing", "shop", "specials", "free_amount"] as const;
 export type CommissionCategory = (typeof COMMISSION_CATEGORIES)[number];
@@ -49,46 +48,4 @@ export function commissionText(line: CommissionLine, lang: "nl" | "en"): string 
   const pct = String(r.bps / 100).replace(".", lang === "en" ? "." : ",");
   if (lang === "en") return `${pct}% of the price ${r.basis === "net" ? "excl." : "incl."} VAT`;
   return `${pct}% van de prijs ${r.basis === "net" ? "excl." : "incl."} btw`;
-}
-
-export const CAPTAIN_ROOMS = ["vault", "architect", "alchemist", "brain-fog"] as const;
-export type OnCall = { text: string; captains: { room: (typeof CAPTAIN_ROOMS)[number]; name: string }[] };
-
-/** The On Call setting as the host may see it, or null when there is none to show. Never updatedBy. */
-export function parseOnCall(json: unknown): OnCall | null {
-  const raw = typeof json === "string" ? safeJson(json) : json;
-  if (!raw || typeof raw !== "object") return null;
-  const o = raw as Record<string, unknown>;
-  const text = typeof o.text === "string" ? o.text.trim() : "";
-  const c = (o.captains && typeof o.captains === "object" ? o.captains : {}) as Record<string, unknown>;
-  const captains = CAPTAIN_ROOMS.flatMap((room) => {
-    const name = typeof c[room] === "string" ? (c[room] as string).trim() : "";
-    return name ? [{ room, name: name.slice(0, 80) }] : [];
-  });
-  if (!text && !captains.length) return null;
-  return { text: text.slice(0, 2000), captains };
-}
-
-function safeJson(s: string): unknown {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return null;
-  }
-}
-
-/** Text split into plain parts and phone numbers (for tel: links). Keeps newlines in the text parts. */
-export function linkPhones(text: string): { kind: "text" | "tel"; value: string; href?: string }[] {
-  const out: { kind: "text" | "tel"; value: string; href?: string }[] = [];
-  const re = /\+?\d[\d \-()]{6,}\d/g;
-  let last = 0;
-  for (const m of text.matchAll(re)) {
-    const digits = m[0].replace(/[^\d+]/g, "");
-    if (digits.replace("+", "").length < 8) continue;
-    if (m.index! > last) out.push({ kind: "text", value: text.slice(last, m.index) });
-    out.push({ kind: "tel", value: m[0], href: `tel:${digits}` });
-    last = m.index! + m[0].length;
-  }
-  if (last < text.length) out.push({ kind: "text", value: text.slice(last) });
-  return out;
 }
