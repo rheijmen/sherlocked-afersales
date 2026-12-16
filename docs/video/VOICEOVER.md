@@ -1,4 +1,4 @@
-# Voice-over script (v2, English)
+# Voice-over script (v3, English)
 
 One block per cue; the cue id is the file name of the audio (`audio/<id>.mp3`). Voice: ElevenLabs "Harriet - British Actress".
 
@@ -15,7 +15,7 @@ One sweater. Sold and paid in under twenty seconds. Here is how it works.
 ## 1 · Open the shop
 
 **c1-why**  
-Your guests step out of the room, happy and full of stories. That is the moment. And the iPad is right there on the desk.
+Your guests are finished, happy and full of stories. This is the moment to share the Sherlocked shop. And the iPad is right there to pick up.
 
 **c1-home**  
 Press the home button.
@@ -29,7 +29,7 @@ Then tap the crossed keys.
 First, pick your own name. Tap the first letter of your last name.
 
 **c2-name**  
-Then tap your name. Every sale you make now counts for you, and so does your commission.
+Then tap your name. Every sale you make will be registered in your name, and you'll automatically receive your commission on all voucher sales.
 
 ## 3 · Share the screen
 
@@ -42,7 +42,10 @@ Dutch or English for your guest? One tap.
 ## 4 · The voucher
 
 **c4-cards**  
-Start with the voucher. Four cards. Your guest gets credit for a next visit and pays fifteen percent less. The line under each card shows what it covers.
+The shop opens on the voucher page: four different credit values. Your guests can buy credit for their next visit, for fifteen percent less. So they buy one euro for eighty-five cents.
+
+**c4-line**  
+The line under each card suggests what the value will cover, but the exact price of a room can differ. If the room's price is higher, they may need to pay a little extra at checkout.
 
 **c4-terms**  
 Tap a card and walk your guest through three short points: what it is worth, where it is valid, and what happens with the rest of the balance.
@@ -57,13 +60,13 @@ Now choose the guest. The list comes straight from Quinbook, so give it a few se
 Pick the room they just played, and there they are. No typing.
 
 **c4-pay**  
-Check, and tap Checkout. The amount appears on the Solo, and your guest taps their card.
+Check, and tap Checkout. The amount appears on the Solo, the SumUp card reader, and your guest taps their card.
 
 **c4-done**  
 Paid. The voucher goes to your guest by email. And you just earned ten euros commission.
 
 **c4-card**  
-Would your guest like something to hold? The code is on the screen. Write the code, the value and the date on a gift card.
+Would your guests like something physical to take home with them? Write down the code, the value and the date on the gift card, and put it in an envelope.
 
 **c4-logout**  
 Tap Done, log out. The app goes back to the names, so the next sale lands on the right host.
@@ -74,13 +77,13 @@ Tap Done, log out. The app goes back to the names, so the next sale lands on the
 Everything else is even quicker. Clothing: tap the item, tap the size. You see the stock for every size.
 
 **c5-shop**  
-Shop: games and books. One tap, and it is in the cart.
+Shop. Games, books and other items.
 
 **c5-tip**  
 A guest who wants to thank you? Tip. Every tip goes straight to the hosts.
 
 **c5-pay**  
-Open the cart, tap Checkout, and your guest pays on the Solo.
+Open the cart and tap Checkout. Your guest pays on the Solo, the SumUp card reader.
 
 ## 6 · Extra players
 
@@ -91,12 +94,12 @@ One more player joins at the last minute? Tap Players and find the group. The bo
 Add the extra player. The app works out the right price for that room and that group size.
 
 **c6-pay**  
-Checkout, and it is paid on the Solo right away. The booking is updated.
+Checkout, and it is paid on the Solo, the SumUp card reader, right away. The booking is updated.
 
 ## 7 · The Solo
 
 **c7-solo**  
-The Solo next to the iPad takes the card. Under Settings you see its light. Green means ready.
+The Solo is the SumUp card reader that takes the customer's card. You see its light. Green means it's ready. If it lights up red, first reconnect the Solo, just by tapping the correct one.
 
 ## 8 · Settings
 
@@ -104,7 +107,7 @@ The Solo next to the iPad takes the card. Under Settings you see its light. Gree
 Settings sits right under your name. Language: Dutch or English. Theme: dark or light.
 
 **c8-help**  
-And Help. Short answers for when something goes wrong, and who to call.
+Questions? Open Help in the app. Short answers for when something goes wrong, or if you have any other questions.
 
 **c8-logout**  
 Finished? Log out. The app also logs you out after every sale, and after nine minutes without a touch.
@@ -112,4 +115,4 @@ Finished? Log out. The app also logs you out after every sale, and after nine mi
 ## Title / end card
 
 **c9-end**  
-Fast for you, clear for your guest. Questions? Open Help in the app.
+Fast for you, clear for your guest.

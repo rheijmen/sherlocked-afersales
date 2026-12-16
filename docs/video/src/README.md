@@ -23,6 +23,7 @@ browser, which makes the client follow its live code path:
 | `/api/catalogue` | the live catalogue, read once (see below), without the Test category | the real clothing and shop items, prices, stock and photos |
 | `/api/checkout/quote` | accepts the cart as it is | the demo server does not know the live items |
 | `/api/readers` | two paired Solos (Vault-Architect, Alchemist), online | green Solo light, "Connected" |
+| `POST /api/device/reader` | ok | choosing a Solo from the list works |
 | `POST /api/sales`, `GET /api/sales/:id` | a fake sale: pending, then paid, then booked | "Let the guest pay by card" with only Cancel, "Paid. Processing…", then "Paid" |
 | `/api/guests`, `/api/bookings` | the demo's made-up guests, answered about 3 seconds late; one group set to "playing now" | the "Fetching guests / bookings" spinner, as when Quinbook answers |
 
@@ -36,9 +37,8 @@ saved as JSON, instance stopped. Pass the file as `LIVE_CATALOGUE`. It is not in
 
 ## Known differences from the live app
 - Hosts and guests are made-up names; the footer shows "v dev" instead of a deploy version.
-- Extra players: the video shows adding a player and paying for it. In stream/app 29a8355 the live app still
-  refuses a paid players line (`playersBookable: false`, "Adding players in the app is not available yet").
-  The video is ahead of the live app on this point, as it is for clothing and shop sales (walk-in route).
+- Recorded from release/test-payment efd63d5 (v3). Walk-in sales and Extra players are live since 2026-12-16
+  (orchestrator); a players line is always a sale of its own, as in the video.
 - The clothing screen still shows the "Enter code" button and the codes under the sizes; the video does not
   use them (Rik: leave the codes out).
 

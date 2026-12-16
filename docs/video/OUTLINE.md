@@ -90,7 +90,20 @@ Rik's feedback on v1 (2026-12-16) and what was done:
 
 To know: in stream/app 29a8355 the live app still refuses a paid players line ("Adding players in the app is not available yet"), and clothing and shop sales wait for the walk-in route. The video shows both as working.
 
+## Third cut v3 (2026-12-16)
+4 min 21 s, recorded from the app at efd63d5 (release/test-payment: the new Settings with the Solo drawing and status light; Help without On Call). The MP4 (19.7 MB) is sent to Rik as a file. Script: `VOICEOVER.md`; subtitles: `subtitles-v3.srt`.
+
+Rik's feedback on v2 and what was done:
+- New voice-over lines, Rik's wording with the English tidied: the opening of chapter 1 ("Your guests are finished ... share the Sherlocked shop ... right there to pick up"), "registered in your name ... commission on all voucher sales", the voucher page ("four different credit values ... one euro for eighty-five cents"), a new cue on the line under each card ("the exact price of a room can differ ... a little extra at checkout"), the gift card ("something physical to take home ... put it in an envelope"), "Shop. Games, books and other items.", Help ("Short answers for when something goes wrong, or if you have any other questions"; no On Call).
+- "View room prices" is highlighted and opened during the line-under-the-card cue.
+- Always "the Solo, the SumUp card reader": in the voucher, quick sales, extra players and Solo cues.
+- The Solo chapter: "Green means it's ready. If it lights up red, first reconnect the Solo, just by tapping the correct one", shown as Settings > Change > Change | Wijzigen > tap the Solo.
+- Twelve cues generated again (about 730 credits).
+
+Not done, to decide by Rik: "The guest receives the invoice via email" for the quick sales. In the app (efd63d5, `src/lib/quinbook/orders.ts`) clothing, shop and free-amount sales are booked on the "Beurs walk-in" contact with `silent: true`: nobody gets mail. Only a voucher sale mails the guest. The line is left out so the video does not promise a mail that is not sent.
+
 ## Still open
-- Rik's feedback on the second cut (picture and voice).
+- Rik's feedback on the third cut.
+- The invoice-by-email line (see above).
 - A new photo of a gift card filled in with 200 and the matching date would replace the digitally rewritten one.
 - The name of the ElevenLabs voice, and Rik's OK before any speech is generated. The first cut has subtitles and no voice.

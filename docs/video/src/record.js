@@ -135,6 +135,8 @@ function chunksOf(text, seconds) {
       { id: "rdr_VIDEO_ALCH", name: "Alchemist", status: "paired", model: "solo", live, usedBy: null },
     ] } }));
   await ctx.route("**/api/readers/rdr_*", (route) => route.fulfill({ json: { ok: true, reader: { id: "rdr_VIDEO_BEURS", name: "Vault-Architect", status: "paired", model: "solo", live }, live } }));
+  // Choosing a Solo binds it to this iPad on the server; the demo server does not know these Solos.
+  await ctx.route("**/api/device/reader", (route) => route.fulfill({ json: { ok: true } }));
   // The fake sale. `sale.phase` is moved on by the script: pending -> paid -> booked.
   const sale = { n: 0, phase: "pending", vouchers: [], recipient: null };
   const saleJson = () => ({ id: "video-" + sale.n, attempt: 1, lastError: null, recipient: sale.recipient,
@@ -181,7 +183,7 @@ function chunksOf(text, seconds) {
   async function payOnSolo({ cardAfter = 2400, onPaid } = {}) {
     await app.getByText("Let the guest pay by card").waitFor();
     await V("fingerAway");
-    await V("note", "On the Solo", "Your guest taps their card.");
+    await V("note", "Solo · SumUp card reader", "Your guest taps their card.");
     await wait(cardAfter); sale.phase = "paid";
     await app.getByText("Paid. Processing").waitFor({ timeout: 8000 });
     sale.phase = "booked";
@@ -280,8 +282,17 @@ function chunksOf(text, seconds) {
 
       // ===== 4. the voucher =====
       await say("c4-cards", async () => {
-        await wait(1900); await hl(has("Most chosen")); await wait(3300); await V("hl", null);
-        await wait(1200); await hl(app.getByText("The Architect, any group", { exact: false }).first()); await wait(2600); await V("hl", null);
+        await wait(2600); await hl(app.locator("button").filter({ hasText: "Credit" }).first().locator("xpath=..")); await wait(1800); await V("hl", null);
+        await wait(700); await hl(has("Most chosen")); await wait(3600); await V("hl", null);
+        await wait(600); await hl(app.getByText("Pay €170.00").first()); await wait(2400); await V("hl", null);
+      });
+      await say("c4-line", async () => {
+        await wait(400); await hl(app.getByText("The Architect, any group", { exact: false }).first()); await wait(3600); await V("hl", null);
+        // the exact price per room and group size is one tap away
+        await hl(btn("View room prices")); await V("note", "View room prices", "The exact price per room and group size."); await wait(1700); await V("hl", null);
+        await tap("View room prices", { after: 3600 });
+        await tap(app.getByRole("button", { name: "Close", exact: true }).last(), { after: 500 });
+        await V("note", null); await V("fingerAway");
       });
       await say("c4-terms", async () => {
         await tap(has("Most chosen"), { after: 1900 });
@@ -389,11 +400,17 @@ function chunksOf(text, seconds) {
       await V("chapter", "7 · The Solo");
       await login();
       await say("c7-solo", async () => {
-        await wait(1500);
+        await wait(1300);
         await tap("Settings", { after: 900 });
         await hl(app.getByText(/^Solo:/).first().locator("xpath=../.."));
-        await V("fingerAway"); await wait(2500); await V("hl", null);
+        await V("fingerAway"); await wait(3900); await V("hl", null);
+        // "If it lights up red, first reconnect the Solo": Change opens the list of Solos, tap the right one
+        await tap(app.getByText("Change", { exact: true }).first(), { after: 1100 });
+        await tap(has("Change | Wijzigen"), { after: 1300 });
+        await tap(app.getByText("Vault-Architect", { exact: true }).last(), { after: 1200 });
+        await V("fingerAway");
       });
+      if (!(await btn("Log out").isVisible().catch(() => false))) await tap("Settings", { after: 800 });
       await say("c8-settings", async () => {
         await wait(1700);
         await tap(app.getByRole("button", { name: "NL", exact: true }).last(), { after: 900 });
