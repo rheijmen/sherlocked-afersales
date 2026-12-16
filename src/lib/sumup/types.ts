@@ -120,4 +120,8 @@ export interface VerifiedTransaction {
   currency: string;
   foreignTransactionId?: string;
   clientTransactionId?: string;
+  /** How the card was read (e.g. "contactless"); absent when no card was presented. Diagnostics only. */
+  entryMode?: string;
+  /** A card was presented (the transaction carries card details). Diagnostics only; no digits kept. */
+  cardSeen?: boolean;
 }
