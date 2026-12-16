@@ -27,7 +27,7 @@ import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
 import { railLocked } from "@/lib/rail";
 import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
 import { HelpModal } from "./HelpModal";
-import { invoiceBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
+import { CompanyFields, emptyInvoice, invoiceBody, invoiceCompanyBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
@@ -76,6 +76,8 @@ const PAY_CHECK_AFTER_MS = 120_000;
 
 type Step = null | "guest" | "pay" | "nopay" | "fail" | "done" | "repair" | "unknown";
 type GuestStage = "mode" | "room" | "pick" | "other" | "confirm";
+/** Cart lines that create a Quinbook order, so need a guest with CART_GUEST_REQUIRED (not Players, not a tip). */
+const GUEST_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
 type Terms = { itemId: number; creditCents: number; priceCents: number; label: string; step: number };
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -117,6 +119,8 @@ type Config = {
   tips?: boolean;
   /** "Factuur mailen naar..." in the cart (INVOICE_EMAIL_ENABLED). */
   invoiceEmail?: boolean;
+  /** Every product sale tied to a guest (CART_GUEST_REQUIRED): the guest picker before checkout. */
+  cartGuest?: boolean;
   /** The location the host list is for. */
   location?: LocationId;
   scanEnabled?: boolean;
@@ -313,6 +317,8 @@ export default function HostApp() {
   const [paid, setPaid] = useState<Paid | null>(null);
   // "Factuur mailen naar..." (null: closed). Sent with the sale; the invoice itself follows after booking.
   const [invoice, setInvoice] = useState<InvoiceForm | null>(null);
+  // Guest mode: the quote said EUR 0.00 (giveaways only); after the guest is chosen, confirm without the Solo.
+  const noPayAfterGuest = useRef(false);
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
@@ -622,14 +628,17 @@ export default function HostApp() {
       const quote = (await res.json()) as Quote;
       if (!quote.ok) return setQuoteProblems({ quote });
       setQuoteProblems(null);
+      // CART_GUEST_REQUIRED: every product sale is tied to a guest, chosen before checkout (Rik, 2026-12-16).
+      const needGuest = hasVoucher || (!!config?.cartGuest && cart.some((l) => GUEST_KINDS.has(l.kind)));
+      noPayAfterGuest.current = !!quote.noPayment;
       // Giveaway only: EUR 0.00, confirmed without the card reader.
-      if (quote.noPayment) {
+      if (quote.noPayment && !needGuest) {
         saleRef.current = null;
         return setStep("nopay");
       }
       // Something to pay: this tablet must have its own reader.
-      if (!reader) return setReaderModal("required");
-      if (hasVoucher) {
+      if (!quote.noPayment && !reader) return setReaderModal("required");
+      if (needGuest) {
         setGs("mode");
         setGmode(null);
         setGroom(null);
@@ -681,7 +690,8 @@ export default function HostApp() {
       lines: cart.map(toInput),
       readerId: reader?.id,
       recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email, name: recipient.name }) : undefined,
-      invoice: config?.invoiceEmail && invoice && cart.some((l) => l.kind !== "tip") ? invoiceBody(invoice) : undefined,
+      // Guest mode: only the company fields (the email is the guest's); otherwise the typed address.
+      invoice: !config?.invoiceEmail || !invoice || !cart.some((l) => l.kind !== "tip") ? undefined : config.cartGuest ? invoiceCompanyBody(invoice) : invoiceBody(invoice),
     };
     try {
       const res = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -696,6 +706,7 @@ export default function HostApp() {
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
         if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => startPayment() });
         if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."), "error");
+        if (data?.error === "recipient_required") return flash(L("Kies eerst de gast.", "Choose the guest first."), "error");
         if (data?.error === "invalid_name") return flash(L("Vul de naam van de gast in.", "Enter the guest's name."), "error");
         if (typeof data?.error === "string" && data.error.startsWith("invoice_"))
           return flash(
@@ -718,7 +729,7 @@ export default function HostApp() {
               : data.reason === "players_mixed"
                 ? L("Spelers bijboeken reken je apart af: één boeking per keer, zonder andere producten.", "Check out added players on their own: one booking at a time, without other products.")
                 : data.reason === "voucher_needs_booked_guest"
-                ? L("Voucher naar een ander e-mailadres kan nog niet. Kies de gast uit de lijst.", "Voucher to another email address is not available yet. Pick the guest from the list.")
+                ? L("Ander e-mailadres kan nog niet. Kies de gast uit de lijst.", "Another email address is not available yet. Pick the guest from the list.")
                 : data.reason === "walkin_not_configured"
                   ? L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager.")
                   : L("Afrekenen kan nog niet voor deze host: alleen het testaccount. Meld het de manager.", "Checkout is not available for this host yet: test account only. Tell the manager."),
@@ -964,7 +975,13 @@ export default function HostApp() {
           setStep(null);
           setView("cart");
         }}
-        onPay={startPayment}
+        onPay={() => {
+          if (!noPayAfterGuest.current) return startPayment();
+          saleRef.current = null;
+          setStep("nopay");
+        }}
+        guestMode={!!config?.cartGuest}
+        invoiceDetails={config?.cartGuest && config.invoiceEmail ? { value: invoice, onChange: setInvoice } : null}
       />
     );
   else if (step === "pay")
@@ -1092,7 +1109,8 @@ export default function HostApp() {
         onFree={() => setFreeOpen(true)}
         checking={checking}
         goVouchers={() => setView("vouchers")}
-        invoice={config?.invoiceEmail && cart.some((l) => l.kind !== "tip") ? { value: invoice, onChange: setInvoice } : null}
+        invoice={config?.invoiceEmail && cart.some((l) => l.kind !== "tip") ? { value: invoice, onChange: setInvoice, companyOnly: !!config.cartGuest } : null}
+        guestFirst={hasVoucher || (!!config?.cartGuest && cart.some((l) => GUEST_KINDS.has(l.kind)))}
       />
     );
   else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
@@ -1836,8 +1854,10 @@ function CartView(props: {
   checking: boolean;
   goVouchers: () => void;
   onFree: () => void;
-  /** "Factuur mailen naar..." (null: switched off or nothing to invoice). */
-  invoice?: { value: InvoiceForm | null; onChange: (v: InvoiceForm | null) => void } | null;
+  /** "Factuur mailen naar..." (null: switched off or nothing to invoice). companyOnly: guest mode. */
+  invoice?: { value: InvoiceForm | null; onChange: (v: InvoiceForm | null) => void; companyOnly?: boolean } | null;
+  /** The guest is chosen next (vouchers; every product sale with CART_GUEST_REQUIRED). */
+  guestFirst?: boolean;
 }) {
   const { cart, setCart, problems } = props;
   const L = useL();
@@ -1916,14 +1936,23 @@ function CartView(props: {
             </button>
           </div>
         ))}
-        {props.invoice && <InvoiceFields value={props.invoice.value} onChange={props.invoice.onChange} />}
+        {props.invoice && !props.invoice.companyOnly && <InvoiceFields value={props.invoice.value} onChange={props.invoice.onChange} />}
+        {/* Guest mode, Players (the booker is known): only company details; product sales get them on the guest screen. */}
+        {props.invoice?.companyOnly && !props.guestFirst && cart.some((l) => l.kind === "players") &&
+          (props.invoice.value ? (
+            <CompanyFields value={props.invoice.value} onChange={props.invoice.onChange} to={L("de boeker", "the booker")} />
+          ) : (
+            <button className="ghost invoiceopen" onClick={() => props.invoice!.onChange(emptyInvoice())}>
+              {L("Afrekenen + factuurgegevens", "Checkout + invoice details")}
+            </button>
+          ))}
         <div className="tot">
           <div>
             <span className="note">{L("Totaal", "Total")}</span>
             <div className="amt">{eur(props.total, ul)}</div>
           </div>
           <button className="go" onClick={props.onCheckout} disabled={props.checking}>
-            {props.checking ? L("Controleren…", "Checking…") : props.hasVoucher ? L("Gast kiezen", "Choose guest") : L("Afrekenen", "Checkout")}
+            {props.checking ? L("Controleren…", "Checking…") : props.guestFirst ? L("Gast kiezen", "Choose guest") : L("Afrekenen", "Checkout")}
           </button>
         </div>
       </div>
@@ -1947,8 +1976,13 @@ function GuestStep(props: {
   total: number;
   onBack: () => void;
   onPay: () => void;
+  /** CART_GUEST_REQUIRED: every product sale, not only vouchers. */
+  guestMode?: boolean;
+  /** Guest mode with invoices on: "Afrekenen + factuurgegevens" (company fields; email = the guest's). */
+  invoiceDetails?: { value: InvoiceForm | null; onChange: (v: InvoiceForm | null) => void } | null;
 }) {
   const { stage, mode, room, guests, recipient } = props;
+  const forVoucher = props.cart.some((l) => l.kind === "voucher");
   const L = useL();
   const [otherName, setOtherName] = useState(props.recipient?.type === "email" ? props.recipient.name : "");
   const ul = useUiLang();
@@ -1973,16 +2007,21 @@ function GuestStep(props: {
   };
 
   let body: React.ReactNode = null;
+  // No bookings today (list loaded and empty): only "Ander e-mailadres" (Rik, 2026-12-16).
+  const noBookings = guests !== null && guests.length === 0;
   if (stage === "mode")
     body = (
+      <>
+      {noBookings && <p className="note">{L("Vandaag geen boekingen in de lijst. Vul de gegevens van de gast in.", "No bookings in today's list. Enter the guest's details.")}</p>}
       <div className="choices four">
-        {(Object.keys(MODES) as (keyof typeof MODES)[]).map((k) => (
+        {(Object.keys(MODES) as (keyof typeof MODES)[]).filter((k) => !noBookings || k === "other").map((k) => (
           <button key={k} className="tile choice" onClick={() => pickMode(k)}>
             <b>{MODES[k][0]}</b>
             <span className="sub">{MODES[k][1]}</span>
           </button>
         ))}
       </div>
+      </>
     );
   if (stage === "room")
     body = (
@@ -2095,7 +2134,7 @@ function GuestStep(props: {
   if (stage === "confirm" && recipient) {
     body = (
       <div className="panel" style={{ maxWidth: 620 }}>
-        <span className="note">{L("Voucher gaat naar", "Voucher goes to")}</span>
+        <span className="note">{forVoucher ? L("Voucher gaat naar", "Voucher goes to") : L("Op naam van", "In the name of")}</span>
         <h2 style={{ margin: "6px 0" }}>{recipient.type === "guest" ? recipient.guest.shortName : recipient.name || L("Nieuw adres", "New address")}</h2>
         <p className="e" style={{ margin: "0 0 14px" }}>
           {recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)}
@@ -2108,15 +2147,24 @@ function GuestStep(props: {
             <b>{eur(l.qty * l.priceCents, ul)}</b>
           </div>
         ))}
+        {props.invoiceDetails?.value && <CompanyFields value={props.invoiceDetails.value} onChange={props.invoiceDetails.onChange} to={recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)} />}
         <div className="tot">
           <div>
             <span className="note">{L("Te betalen", "To pay")}</span>
             <div className="amt">{eur(props.total, ul)}</div>
           </div>
-          <button className="go" onClick={props.onPay}>
-            {L("Afrekenen", "Checkout")}
-          </button>
+          <span className="paybtns">
+            {props.invoiceDetails && !props.invoiceDetails.value && (
+              <button className="ghost" onClick={() => props.invoiceDetails!.onChange(emptyInvoice())}>
+                {L("Afrekenen + factuurgegevens", "Checkout + invoice details")}
+              </button>
+            )}
+            <button className="go" onClick={props.onPay}>
+              {L("Afrekenen", "Checkout")}
+            </button>
+          </span>
         </div>
+        {props.guestMode && props.invoiceDetails && !props.invoiceDetails.value && <p className="note">{L("De factuur gaat naar het e-mailadres van de gast.", "The invoice goes to the guest's email address.")}</p>}
       </div>
     );
   }
@@ -2127,7 +2175,7 @@ function GuestStep(props: {
           <button className="back" onClick={back}>
             {L("‹ Terug", "‹ Back")}
           </button>
-          <h1 style={{ marginTop: 16 }}>{stage === "confirm" ? L("Klopt dit?", "Is this correct?") : L("Wie krijgt de voucher?", "Who gets the voucher?")}</h1>
+          <h1 style={{ marginTop: 16 }}>{stage === "confirm" ? L("Klopt dit?", "Is this correct?") : forVoucher ? L("Wie krijgt de voucher?", "Who gets the voucher?") : L("Wie is de gast?", "Who is the guest?")}</h1>
           {crumbs && <p className="note">{crumbs}</p>}
         </div>
       </div>

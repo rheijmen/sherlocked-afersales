@@ -53,6 +53,8 @@ export function serverEnv() {
     tipsEnabled: flag("TIPS_ENABLED"),
     /** "Factuur mailen naar..." in the cart (Rik, 2026-12-16). Off by default. Needs ORDERS_ENABLED. */
     invoiceEmailEnabled: flag("INVOICE_EMAIL_ENABLED"),
+    /** Every product sale tied to a guest; R2 walk-in no longer reached (Rik, 2026-12-16). Off by default. */
+    cartGuestRequired: flag("CART_GUEST_REQUIRED"),
     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
   };
 }

@@ -21,6 +21,9 @@ import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, typ
 
 export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+/** Lines that create a NEW Quinbook order (mirrors src/lib/quinbook/orders.ts). */
+const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
+
 export type SaleServiceDeps = {
   freshCatalogue: () => Promise<Catalogue>;
   payment: PaymentProvider;
@@ -55,6 +58,8 @@ export type SaleServiceDeps = {
   invoiceEnabled?: () => boolean;
   /** Sends the invoice after booking (Quinbook PATCH recipient + resend-invoice). */
   invoices?: InvoiceSender;
+  /** CART_GUEST_REQUIRED: every new-order sale needs a guest (R1 booking or R3 email). */
+  cartGuestRequired?: () => boolean;
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
   findHost?: (id: string, location?: LocationId) => Promise<Host | null>;
 };
@@ -225,17 +230,6 @@ export function createSaleService(deps: SaleServiceDeps) {
       }
       if (!quote.noPayment && deps.maxAmountCents != null && quote.totalCents > deps.maxAmountCents) return { ok: false, error: "above_cap", capCents: deps.maxAmountCents };
 
-      // "Factuur mailen naar...": checked before anything is logged or charged.
-      let invoice: InvoiceState | null = null;
-      if (req.invoice !== undefined && req.invoice !== null) {
-        if (!deps.invoiceEnabled?.() || !deps.invoices) return { ok: false, error: "invoice_disabled" };
-        // Tip only: no Quinbook order, so no invoice.
-        if (!quote.lines.length) return { ok: false, error: "invoice_not_possible" };
-        const parsed = parseInvoiceRequest(req.invoice);
-        if (!parsed.ok) return { ok: false, error: parsed.problem };
-        invoice = newInvoiceState(parsed.email, parsed.recipient);
-      }
-
       // Something to pay: it goes to this tablet's own reader, which must be a paired one.
       let readerId: string | null = null;
       if (!quote.noPayment) {
@@ -250,7 +244,11 @@ export function createSaleService(deps: SaleServiceDeps) {
       let recipientEmail: string | null = null;
       let recipientCustomerId: number | null = null;
       let recipientName: string | null = null;
-      if (quote.hasVoucher) {
+      // CART_GUEST_REQUIRED (Rik 2026-12-16): every sale that creates a Quinbook order is tied to a guest
+      // (a booking of today, or "Ander e-mailadres"), not only voucher sales. Players and tip-only are not.
+      const guestMode = !!deps.cartGuestRequired?.();
+      const newOrder = quote.lines.some((l) => NEW_ORDER_KINDS.has(l.kind));
+      if (quote.hasVoucher || (guestMode && newOrder)) {
         if (!req.recipient) return { ok: false, error: "recipient_required" };
         if (req.recipient.type === "email") {
           if (!EMAIL_RE.test(req.recipient.email)) return { ok: false, error: "invalid_email" };
@@ -264,6 +262,35 @@ export function createSaleService(deps: SaleServiceDeps) {
           if (!recipientEmail) return { ok: false, error: "unknown_guest" };
           recipientCustomerId = (await deps.guests.customerFor?.(req.recipient.guestRef)) ?? null;
         }
+      }
+
+      // The invoice step, checked before anything is logged or charged.
+      let invoice: InvoiceState | null = null;
+      const invoiceOn = !!deps.invoiceEnabled?.() && !!deps.invoices;
+      const wantsInvoice = req.invoice !== undefined && req.invoice !== null;
+      if (wantsInvoice && !invoiceOn) return { ok: false, error: "invoice_disabled" };
+      // Tip only: no Quinbook order, so no invoice.
+      if (wantsInvoice && !quote.lines.length) return { ok: false, error: "invoice_not_possible" };
+      if (guestMode && invoiceOn && quote.lines.length) {
+        // Guest mode: the invoice always goes to the chosen guest's own email ("Afrekenen"); company
+        // fields only with "Afrekenen + factuurgegevens". Players: the booker's email, only with company fields.
+        let to: string | null = null;
+        if (newOrder) to = recipientEmail;
+        else if (wantsInvoice) {
+          const players = quote.lines.find((l) => l.kind === "players");
+          to = players?.booking ? await deps.guests.emailFor(players.booking.ref) : null;
+          if (!to) return { ok: false, error: "invoice_email" };
+        }
+        if (to) {
+          const parsed = parseInvoiceRequest({ ...(wantsInvoice ? (req.invoice as object) : {}), email: to });
+          if (!parsed.ok) return { ok: false, error: parsed.problem };
+          invoice = newInvoiceState(parsed.email, parsed.recipient);
+        }
+      } else if (wantsInvoice) {
+        // "Factuur mailen naar..." with a typed address (guest mode off).
+        const parsed = parseInvoiceRequest(req.invoice);
+        if (!parsed.ok) return { ok: false, error: parsed.problem };
+        invoice = newInvoiceState(parsed.email, parsed.recipient);
       }
 
       // A booking that is known to fail (no customer route, players not built yet) is refused BEFORE
