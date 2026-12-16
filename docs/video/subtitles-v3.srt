@@ -1,0 +1,220 @@
+1
+00:00:00,780 --> 00:00:05,378
+Sales should be easy. We tried to make that happen.
+
+2
+00:00:06,994 --> 00:00:13,420
+One sweater. Sold and paid in under twenty seconds. Here is how it works.
+
+3
+00:00:22,739 --> 00:00:26,169
+Your guests are finished, happy and full of stories.
+
+4
+00:00:26,169 --> 00:00:29,335
+This is the moment to share the Sherlocked shop.
+
+5
+00:00:29,335 --> 00:00:31,908
+And the iPad is right there to pick up.
+
+6
+00:00:32,494 --> 00:00:34,087
+Press the home button.
+
+7
+00:00:34,698 --> 00:00:36,527
+Then tap the crossed keys.
+
+8
+00:00:37,145 --> 00:00:42,343
+First, pick your own name. Tap the first letter of your last name.
+
+9
+00:00:42,946 --> 00:00:47,463
+Then tap your name. Every sale you make will be registered in your name,
+
+10
+00:00:47,463 --> 00:00:51,854
+and you'll automatically receive your commission on all voucher sales.
+
+11
+00:00:52,454 --> 00:00:56,658
+The screen is made to share. Turn the iPad towards your guest.
+
+12
+00:00:56,658 --> 00:01:01,675
+They may see everything you see, so let the screen do part of the selling.
+
+13
+00:01:02,275 --> 00:01:05,645
+Dutch or English for your guest? One tap.
+
+14
+00:01:06,254 --> 00:01:10,667
+The shop opens on the voucher page: four different credit values.
+
+15
+00:01:10,667 --> 00:01:15,691
+Your guests can buy credit for their next visit, for fifteen percent less.
+
+16
+00:01:15,691 --> 00:01:18,610
+So they buy one euro for eighty-five cents.
+
+17
+00:01:19,209 --> 00:01:22,927
+The line under each card suggests what the value will cover,
+
+18
+00:01:22,927 --> 00:01:25,468
+but the exact price of a room can differ.
+
+19
+00:01:25,468 --> 00:01:30,363
+If the room's price is higher, they may need to pay a little extra at checkout.
+
+20
+00:01:31,154 --> 00:01:34,797
+Tap a card and walk your guest through three short points:
+
+21
+00:01:34,797 --> 00:01:40,010
+what it is worth, where it is valid, and what happens with the rest of the balance.
+
+22
+00:01:40,595 --> 00:01:43,495
+Your guest agrees, and the voucher is in the cart.
+
+23
+00:01:44,076 --> 00:01:45,360
+Now choose the guest.
+
+24
+00:01:45,360 --> 00:01:49,274
+The list comes straight from Quinbook, so give it a few seconds.
+
+25
+00:01:50,775 --> 00:01:55,242
+Pick the room they just played, and there they are. No typing.
+
+26
+00:01:55,840 --> 00:02:01,731
+Check, and tap Checkout. The amount appears on the Solo, the SumUp card reader,
+
+27
+00:02:01,731 --> 00:02:04,042
+and your guest taps their card.
+
+28
+00:02:04,628 --> 00:02:07,846
+Paid. The voucher goes to your guest by email.
+
+29
+00:02:07,846 --> 00:02:10,715
+And you just earned ten euros commission.
+
+30
+00:02:11,318 --> 00:02:15,094
+Would your guests like something physical to take home with them?
+
+31
+00:02:15,094 --> 00:02:18,637
+Write down the code, the value and the date on the gift card,
+
+32
+00:02:18,637 --> 00:02:20,147
+and put it in an envelope.
+
+33
+00:02:21,472 --> 00:02:22,712
+Tap Done, log out.
+
+34
+00:02:22,712 --> 00:02:27,741
+The app goes back to the names, so the next sale lands on the right host.
+
+35
+00:02:31,108 --> 00:02:36,505
+Everything else is even quicker. Clothing: tap the item, tap the size.
+
+36
+00:02:36,505 --> 00:02:39,049
+You see the stock for every size.
+
+37
+00:02:39,634 --> 00:02:43,265
+Shop. Games, books and other items.
+
+38
+00:02:43,885 --> 00:02:48,953
+A guest who wants to thank you? Tip. Every tip goes straight to the hosts.
+
+39
+00:02:49,539 --> 00:02:55,730
+Open the cart and tap Checkout. Your guest pays on the Solo, the SumUp card reader.
+
+40
+00:03:03,820 --> 00:03:08,962
+One more player joins at the last minute? Tap Players and find the group.
+
+41
+00:03:08,962 --> 00:03:13,329
+The bookings also come from Quinbook, so again: a few seconds.
+
+42
+00:03:13,931 --> 00:03:15,225
+Add the extra player.
+
+43
+00:03:15,225 --> 00:03:19,417
+The app works out the right price for that room and that group size.
+
+44
+00:03:20,803 --> 00:03:25,812
+Checkout, and it is paid on the Solo, the SumUp card reader, right away.
+
+45
+00:03:25,812 --> 00:03:27,412
+The booking is updated.
+
+46
+00:03:34,899 --> 00:03:40,479
+The Solo is the SumUp card reader that takes the customer's card. You see its light.
+
+47
+00:03:40,479 --> 00:03:42,007
+Green means it's ready.
+
+48
+00:03:42,007 --> 00:03:47,255
+If it lights up red, first reconnect the Solo, just by tapping the correct one.
+
+49
+00:03:49,807 --> 00:03:55,472
+Settings sits right under your name. Language: Dutch or English.
+
+50
+00:03:55,472 --> 00:03:57,330
+Theme: dark or light.
+
+51
+00:03:58,701 --> 00:04:00,933
+Questions? Open Help in the app.
+
+52
+00:04:00,933 --> 00:04:06,512
+Short answers for when something goes wrong, or if you have any other questions.
+
+53
+00:04:07,097 --> 00:04:08,438
+Finished? Log out.
+
+54
+00:04:08,438 --> 00:04:14,620
+The app also logs you out after every sale, and after nine minutes without a touch.
+
+55
+00:04:15,713 --> 00:04:18,639
+Fast for you, clear for your guest.
+
