@@ -54,6 +54,11 @@ Hosts get enthusiastic about the app: how fast a sale is (under 20 seconds), and
 - Clothing and shop sales: show them ("Ja, laten zien").
 - Alchemist: one video for both iPads ("Een video voor beide"), with the Vault & Architect backgrounds.
 
+## Addition by Rik (2026-12-16): the paper gift card
+- After the voucher is sold the app shows the voucher code. The host can, optionally, write it on the paper Gift Card: the code, the voucher value (the credit, e.g. 150, not the amount paid) and the "valid until" date. Rik: "nadat de voucher is verkocht zie je het nummer staan, die schrijf je optioneel op de kaart".
+- In the video: at the end of chapter 4, after the payment, hold on the screen with the code, then a still of the card (assets/giftcard-front.jpg, assets/giftcard-inside.jpg; Rik's photos with the dummy code ABC123YM) with the three fields highlighted. Voice-over gist: "The guest gets the voucher by email. Want to hand over something nice? Write the code, the value and the date on a gift card." Then "Klaar, uitloggen".
+- To check while recording: that the demo build shows the code and the valid-until date on the done screen.
+
 ## Still open
 - Rik's approval of this outline as a whole.
 - The name of the ElevenLabs voice, and Rik's OK before any speech is generated.
