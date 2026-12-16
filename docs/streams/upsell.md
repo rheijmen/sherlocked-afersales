@@ -4,7 +4,13 @@ Goal (Rik, 2026-12-16): after a group has played, the host can offer another rou
 
 Status 2026-12-16: **research and design only**. Rik picks this up around 10 January 2027. No production code, no Quinbook writes, no deploy. Everything below is read-only evidence, a clickable prototype and drafts.
 
-Contents: 1 Quinbook research, 2 Booking route, 3 UX proposal, 4 Host training draft, 5 Open questions, 6 January build plan, 7 What was touched.
+Contents: 0 Rik's decisions, 1 Quinbook research, 1b Staffing check (L1NDA), 2 Booking route, 3 UX proposal, 4 Host training draft, 5 Open questions, 6 January build plan, 7 What was touched.
+
+## 0. Rik's decisions (2026-12-16)
+
+- **No commission on a new round.** Only vouchers earn commission (EUR 10).
+- **Book first, then pay** (option B in section 2): checkout holds the slot, then the Solo; the app cancels the booking when the payment fails.
+- **Only offer a round when there are enough hosts**: a slot is offered only when a host is rostered in L1NDA for that room for the whole slot (section 1b).
 
 ## 1. Quinbook: reading open slots and prices
 
@@ -24,6 +30,20 @@ Host `api.quinbook.com` (production). GET calls only, via `scripts/upsell/u1-ope
 
 Not found / not checked: a Quinbook "hold slot" or reservation call for an API user (none seen in the earlier doc reads; the quinbook stream noted "whether the slot stays held during the edit" as unknown). Whether a cart line on a slot blocks it for online buyers is unproven.
 
+## 1b. Staffing check: is there a host for that slot? (L1NDA, 2026-12-16, read-only)
+
+Rik: only offer a new round when there are enough hosts. L1NDA (the roster, `docs/integrations/l1nda.md`) has shifts per room: the shift `layer` is the room. GET calls only via the proxy; output printed room, times and counts, no names.
+
+| # | Question | What was tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|---|
+| H1 | Does the roster say which room a host runs, and when? | `GET /api/metrics/affiliates/1/employees/?from=2026-12-16&to=2026-12-16&include_shifts=true` | HTTP 200. 6 employees with shifts. Each shift has `layer.name` (= room), `datetime_from`, `datetime_to`, `planned`, `confirmed`. Today: Alchemist, Architect and Vault each have 09:15-18:00 and 17:30-00:00 | live call (L1NDA returns no request id) | Yes: per room, per time. The check can be automatic |
+| H2 | A busier day | Same for 2026-12-19 (Saturday) | Alchemist 09:15-18:00, 17:30-02:00; Architect 08:15-16:45, 16:15-01:45; Vault 08:15-16:45, 16:15-01:45; plus 2 "Reset Shifts" and 1 "Holidays" entry. **No "Sherlock's Brain Fog" shift**, while Quinbook has 4 Brain Fog bookings that day (10:00-17:15) | live call | Brain Fog is staffed some other way (by a Reset or room host?). The rule cannot simply be "a Brain Fog shift exists" (question 1) |
+| H3 | Which layers exist? | `GET /api/layers/` | Agenda, Beschikbaar, Onbeschikbaar, Holidays, Alchemist, Architect, Vault, Parlay, Reset Shifts, Sherlock's Brain Fog | live call | Room layers have the room names; map them in config (Quinbook event id -> L1NDA layer name) |
+
+**Proposed rule:** show an open slot only when an L1NDA shift on that room's layer runs from at least 10 minutes before the slot start until the slot end (covering the reset as well). Shifts in "Holidays", "Onbeschikbaar" or "Beschikbaar" never count. If L1NDA cannot be reached, show no slots ("Rooster niet bereikbaar") rather than offering a slot with no host. On the sample days every room slot was covered, so in practice the check mainly blocks rooms with no host that evening, and Brain Fog until question 1 is answered.
+
+Not checked: whether one host can run two rooms at once (then a room shift is not needed per room), and whether the "Reset Shifts" host must also be there (question 2).
+
 ## 2. Booking the new round
 
 A new round is a **new booking on a different slot**, so a **new order**, not a change of the played one. The Players adopt flow (`to-cart` on the old order, `checkout {iOrder}`) changes an existing booking and creates a successor order; using it to add a second room would reissue the paid booking's invoice for no gain. Not recommended.
@@ -38,9 +58,9 @@ The new-booking sequence is already proven live on TEST data (quinbook.md, "Play
 
 **Customer.** Default: **R1, the booker of the played booking** (`iCustomer` from the source order; switched on by Rik 2026-12-11 for vouchers). Quinbook then mails the booker a normal booking confirmation if `silent:false`. R3 (another email, order search first) stays available when someone else in the group pays. Not the walk-in contact (7375849): a booking on it would send confirmations and reminders to beurs@.
 
-**Order of steps: two options.**
+**Order of steps: B, book first (Rik, 2026-12-16).** The two options considered:
 
-| | A. Pay first, then book (like the voucher sale) | B. Book first, then pay (recommended) |
+| | A. Pay first, then book (like the voucher sale) | B. Book first, then pay (**chosen**) |
 |---|---|---|
 | Flow | Solo -> checkout -> payment | checkout (order exists, slot taken) -> Solo -> payment |
 | Risk | An online guest books the slot between Solo and checkout: the guest has paid for nothing, host must refund on the Solo | Card declined or guest walks away: the app cancels the order (`refundMethod none`), slot is free again |
@@ -50,7 +70,7 @@ B leaves an unpaid booking for the minute the Solo takes; Quinbook shows it as o
 
 **Re-check before "Book".** Read the calendar again for that one slot (U3 rule) right before step 1. If it is no longer open: "Net weg" and back to the list.
 
-**Sale log and commission.** A new sale-line kind in the OS log, e.g. `round` (next to `voucher`, `merch`, `players`, `free`), with the source order and the new order id, so OS can count upsold rounds per host. Commission: today **only vouchers** earn EUR 10 (decided). Whether a new round earns commission is Rik's call (question 1); OS After Sales > Settings can hold a rule per category, so it needs no app change either way.
+**Sale log and commission.** A new sale-line kind in the OS log, e.g. `round` (next to `voucher`, `merch`, `players`, `free`), with the source order and the new order id, so OS can count upsold rounds per host. **No commission on a new round** (Rik, 2026-12-16); the OS rule for `round` is EUR 0, like merch. The line is still logged per host so OS can count upsold rounds.
 
 **VAT.** Room bookings are on the 9% pool, as any online booking. No new VAT question.
 
@@ -64,7 +84,7 @@ Prototype: `docs/prototype/upsell.html` (open in a browser; demo data, same styl
 
 ![Players with "Nog een ronde?"](upsell-screens/1-players.png)
 
-**Host screen: pick a slot.** Booking summary with a player stepper (starts at the booked group size; room bounds from `ROOM_BOUNDS`). One tile per room in the decided room order (Architect, Vault, Alchemist, Brain Fog). Each tile lists today's open slots after now + 10 minutes: time, "over 25 min", price for this group size, "-15%" when the slot carries a discount. A room that does not fit the group size or has nothing left is dimmed with one short reason.
+**Host screen: pick a slot.** Booking summary with a player stepper (starts at the booked group size; room bounds from `ROOM_BOUNDS`). One tile per room in the decided room order (Architect, Vault, Alchemist, Brain Fog). Each tile lists today's open slots after now + 10 minutes that have a host rostered (section 1b): time, "over 25 min", price for this group size, "-15%" when the slot carries a discount. A room that does not fit the group size, has nothing left, or has no host for its open slots is dimmed with one short reason ("Niet voor 7 spelers", "Vol vandaag", "Geen host").
 
 ![Pick a slot](upsell-screens/2-pick.png)
 
@@ -114,28 +134,31 @@ Taps for a sale: Players -> "Nog een ronde?" -> slot -> "Book" -> card -> "Klaar
 
 ## 5. Open questions for Rik
 
-1. **Commission on a new round?** Today only vouchers earn EUR 10 (decided). A new round: none, a fixed amount, or a percentage? (OS Settings can hold it per category.)
-2. **Order of steps**: book first and cancel on a failed payment (B, recommended), or pay first like the voucher sale (A)?
+Answered on 2026-12-16: commission (none), order of steps (book first), staffing (only with a host). See section 0.
+
+1. **Brain Fog staffing**: on 19 Dec Brain Fog has bookings but no "Sherlock's Brain Fog" shift in L1NDA. Who runs Brain Fog, and how do we see in the roster that a Brain Fog slot has a host?
+2. **What is "enough hosts"**: is one shift on that room enough, or must there also be a reset/floor host (the "Reset Shifts" layer)? Can one host run two rooms at the same time?
 3. **Time window**: only slots starting at least 10 minutes from now? Up to closing, or only the next 2-3 hours?
 4. **Which bookings get the button**: only "Net klaar", or also "Speelt nu" (so the host can prepare)? And still offered to a group that played an hour ago?
 5. **Price**: always the Quinbook price for the slot (including the 15% slot discount when present), or a fixed "second round" discount? (A fixed discount needs a Quinbook price adjustment or code; not researched.)
 6. **Confirmation mail**: Quinbook's normal booking confirmation to the booker (`silent:false`), or none (`silent:true`) because they are standing there?
 7. **Strange slots**: the 23:55 slots on Vault and Architect (19 Dec) are open in Quinbook. Real, or placeholders we should always filter out?
-8. **Brain Fog**: offer it as a next round like the rooms, also to groups of 2-3?
+8. **Brain Fog as a next round**: offer it like the rooms, also to groups of 2-3?
 9. **Paying with a voucher**: out of scope for v1 (guest pays by card). OK?
 10. **Language of the guest screen**: English only (like the voucher texts), or follow the host's NL/EN switch?
 11. **Training**: who gives it, and is it part of the existing host briefing?
 
 ## 6. January build plan (from about 10 January 2027)
 
-1. Rik answers the questions above.
+1. Rik answers the open questions above (commission, order of steps and staffing are decided).
 2. Quinbook TEST run, with Rik's OK: one far-future open slot, Rik's test contact 6736797, `internalInfo: TEST-UPSELL`. Prove: cart on a slot with a `priceAdjustment` (does `calculate` apply the 15%?), checkout first, a EUR 1 SumUp test or fake `transfer` payment, then cancel and check the slot is open again.
-3. App (stream/app): `GET /api/rounds?order=<id>` (server-side calendar read, U3 rule, prices from pools, no personal data to the tablet), the "Nog een ronde?" button in Players, the two screens, checkout-first booking with cancel on every failure path, sale-line kind `round`.
-4. OS: count `round` lines per host; commission rule only if Rik says so.
+3. App (stream/app): `GET /api/rounds?order=<id>` (server-side calendar read, U3 rule, L1NDA host check per slot, prices from pools, no personal data to the tablet), the "Nog een ronde?" button in Players, the two screens, checkout-first booking with cancel on every failure path, sale-line kind `round`.
+4. OS: count `round` lines per host; commission rule EUR 0 (no commission).
 5. Training page into the host briefing.
 
 ## 7. What was touched
 
 - Quinbook: GET calls only (request ids above). **Nothing created, changed or deleted.** No carts.
-- SumUp, L1nda, Vercel: not touched.
+- L1NDA: GET calls only (shifts for 16 and 19 Dec, layers); nothing changed.
+- SumUp, Vercel: not touched.
 - Repo: `docs/streams/upsell.md`, `docs/streams/upsell-screens/*.png`, `docs/prototype/upsell.html`, `scripts/upsell/u1-open-slots.mjs` (read-only probe).

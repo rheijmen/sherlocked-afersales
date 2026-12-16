@@ -83,7 +83,7 @@ const OPEN = { // open slots today after "now" (16:05), per room, in the decided
   "The Architect": [{t:"17:30",inMin:85},{t:"22:00",inMin:355,disc:15}],
   "The Vault": [{t:"22:00",inMin:355,disc:15}],
   "The Alchemist": [],
-  "Sherlock's Brain Fog": [{t:"17:00",inMin:55}]
+  "Sherlock's Brain Fog": [{t:"17:00",inMin:55,noHost:true}] // open in Quinbook, but no host rostered in L1NDA
 };
 const BOOKINGS = [
   {t:"15:00",room:"The Vault",n:5,name:"Sanne",mail:"s***@g***.com",state:"Net klaar"},
@@ -94,7 +94,8 @@ const S = {view:"players", bk:null, n:0, room:null, slot:null};
 const eur = (v) => "€ " + v.toFixed(2).replace(".", ",");
 const price = (room, n, disc) => { const p = PRICES[room][n]; return p == null ? null : (disc ? Math.round(p * (100 - disc)) / 100 : p); };
 const fits = (room, n) => PRICES[room][n] != null;
-const options = (n) => Object.keys(OPEN).some((r) => fits(r, n) && OPEN[r].length);
+const staffed = (r) => OPEN[r].map((s, j) => ({...s, j})).filter((s) => !s.noHost); // Rik 2026-12-16: only with a host
+const options = (n) => Object.keys(OPEN).some((r) => fits(r, n) && staffed(r).length);
 const when = (m) => m < 60 ? `over ${m} min` : `over ${Math.floor(m / 60)}u${String(m % 60).padStart(2, "0")}`;
 const whenEn = (m) => m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 
@@ -117,10 +118,10 @@ function pick() {
   <div class="sum"><div><b>${b.room}</b> · ${b.t} · ${b.name}</div>
     <div class="step"><button class="qb" data-n="-1">−</button><b>${S.n}</b><button class="qb" data-n="1">+</button><span class="mut">spelers</span></div></div>
   <div class="rooms">${Object.keys(OPEN).map((r) => {
-    const ok = fits(r, S.n), list = OPEN[r];
-    const why = !ok ? `Niet voor ${S.n} spelers` : !list.length ? "Vol vandaag" : "";
+    const ok = fits(r, S.n), list = staffed(r);
+    const why = !ok ? `Niet voor ${S.n} spelers` : !OPEN[r].length ? "Vol vandaag" : !list.length ? "Geen host" : "";
     return `<div class="room ${why ? "off" : ""}"><h2>${r}</h2>${why ? `<div class="why">${why}</div>` :
-      list.map((s, j) => `<button class="slot" data-slot="${r}|${j}"><span>${s.t}<small>${when(s.inMin)}</small></span>
+      list.map((s) => `<button class="slot" data-slot="${r}|${s.j}"><span>${s.t}<small>${when(s.inMin)}</small></span>
         <span class="p">${eur(price(r, S.n, s.disc))}${s.disc ? `<span class="disc">-${s.disc}%</span>` : ""}</span></button>`).join("")}</div>`;
   }).join("")}</div>
   <p class="note">Prijs = Quinbook-prijs voor dit aantal spelers in dit slot (incl. slotkorting). Bij boeken rekent Quinbook de prijs opnieuw uit.</p>`;
