@@ -154,3 +154,4 @@
 - 2026-12-16: An X pressed on the Solo itself counts as a cancel, not a decline (Rik: "8: Annuleren"). App stream to build; open: whether SumUp reports the two differently.
 - 2026-12-16: The "Ust-Id" label on the Quinbook invoice stays as it is (Rik: no way to change it, forget it). Invoice details offered for every chosen guest is fine. The old voucher items are already out of the POS view (Rik).
 - 2026-12-16: Order 11943883 (Rik's own account, Tote bag EUR 10) cancelled and refunded on Rik's request. SumUp refund cf92cf40-3f99-436b-a4ea-864d49413f5e (201, transaction TAAA74FCNNU); Quinbook `POST /v2/order/11943883/cancel {refundMethod:"onsite"}` 200 (request 227693538c9041acb68cae2a457d9daa), order status 8, paid 0. Evidence that a cancel puts stock back: sku 193116 totalStock 25 before, 26 after.
+- 2026-12-16: Measuring build for X-on-the-Solo live (Rik: "Deploy meetversie"); test payment temporarily on in production, to be switched off after the proof.
