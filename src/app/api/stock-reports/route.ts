@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseLocation } from "@/config/app";
 import { findHost } from "@/lib/hosts";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,9 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "hosts_unavailable" }, { status: 503 });
   }
-  if (!b.name || !host) return NextResponse.json({ error: "bad_request" }, { status: 400 });
-  console.info("stock report", { at: new Date().toISOString(), hostId: b.hostId, location: b.location, itemId: b.itemId, name: b.name, variant: b.variant ?? null });
+  const location = parseLocation(b.location);
+  if (!b.name || !host || !location) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const text = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : null);
+  console.info("stock report", { at: new Date().toISOString(), hostId: host.id, location, itemId: Number(b.itemId) || null, name: text(b.name, 80), variant: text(b.variant, 40) });
   return NextResponse.json({ ok: true, delivered: false }, { status: 202 });
 }

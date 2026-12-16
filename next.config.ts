@@ -1,7 +1,12 @@
 import type { NextConfig } from "next";
 
+// Build identity for the footer and the service worker cache name (no secrets).
+const BUILD_SHA = (process.env.VERCEL_GIT_COMMIT_SHA ?? "").slice(0, 7) || "dev";
+const BUILD_TIME = new Date().toISOString();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  env: { NEXT_PUBLIC_BUILD_SHA: BUILD_SHA, NEXT_PUBLIC_BUILD_TIME: BUILD_TIME },
   poweredByHeader: false,
   async headers() {
     return [

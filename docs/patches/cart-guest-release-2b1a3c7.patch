@@ -1,0 +1,565 @@
+From 03fa0ff3ff1e3377a6d6caae371d4dd4eb714880 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 17:37:21 +0000
+Subject: [PATCH] Every product sale tied to a guest (CART_GUEST_REQUIRED,
+ default off)
+
+Rik 2026-12-16. With the switch on:
+- Cart: any cart with a voucher, merch, Vrij bedrag or giveaway goes to the guest picker first
+  ('Gast kiezen'); no bookings today -> only 'Ander e-mailadres'. One guest per cart.
+- Confirm screen: 'Afrekenen' (invoice to the guest's email as is) and 'Afrekenen + factuurgegevens'
+  (company, VAT id, address; PATCH recipient, then resend-invoice to the guest's email). The typed
+  'Factuur mailen naar...' field is not shown in this mode; a typed email is ignored by the server.
+- Server: such sales need a recipient (recipient_required); customerRoute sends them to R1 (booking's
+  customer) or R3 (email), silent:false, as vouchers today; R2 walk-in is not reached (code and
+  switch kept). The invoice step runs for every such sale (INVOICE_EMAIL_ENABLED).
+- Players: no guest; invoice only with 'Afrekenen + factuurgegevens', to the booker's email.
+- Tip-only unchanged.
+- Tests: tests/cart-guest.test.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/app/api/config/route.ts |  2 +
+ src/app/globals.css         |  1 +
+ src/components/HostApp.tsx  | 84 ++++++++++++++++++++++++++--------
+ src/components/Invoice.tsx  | 33 ++++++++++++++
+ src/lib/env.ts              |  2 +
+ src/lib/order/runtime.ts    |  1 +
+ src/lib/order/service.ts    | 51 ++++++++++++++++-----
+ src/lib/quinbook/orders.ts  |  4 +-
+ tests/cart-guest.test.ts    | 91 +++++++++++++++++++++++++++++++++++++
+ 9 files changed, 238 insertions(+), 31 deletions(-)
+ create mode 100644 tests/cart-guest.test.ts
+
+diff --git a/src/app/api/config/route.ts b/src/app/api/config/route.ts
+index 2a6fb8e..0ba4a70 100644
+--- a/src/app/api/config/route.ts
++++ b/src/app/api/config/route.ts
+@@ -35,6 +35,8 @@ export async function GET(req: Request) {
+     tips: env.tipsEnabled,
+     // "Factuur mailen naar..." in the cart (INVOICE_EMAIL_ENABLED).
+     invoiceEmail: env.ordersEnabled && env.invoiceEmailEnabled,
++    // Every product sale tied to a guest (CART_GUEST_REQUIRED); the guest picker comes before checkout.
++    cartGuest: env.ordersEnabled && env.cartGuestRequired,
+     testPayment: env.ordersEnabled && /^(1|true|on|yes)$/i.test((process.env.TEST_PAYMENT_ENABLED ?? "").trim()),
+     scanEnabled: env.scanEnabled,
+     // Log out after this many minutes without a touch (Rik, 2026-12-11: 9). Env now; later an OS setting.
+diff --git a/src/app/globals.css b/src/app/globals.css
+index 22d5449..7439549 100644
+--- a/src/app/globals.css
++++ b/src/app/globals.css
+@@ -393,3 +393,4 @@ input.codedisplay::placeholder{color:var(--line)}
+ .openinvoices{margin-bottom:16px;display:grid;gap:8px}
+ .openinvoice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+ .openinvoice .invoiceline{margin:0;justify-content:flex-end}
++.paybtns{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
+index fbc564e..9696e89 100644
+--- a/src/components/HostApp.tsx
++++ b/src/components/HostApp.tsx
+@@ -27,7 +27,7 @@ import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
+ import { railLocked } from "@/lib/rail";
+ import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
+ import { HelpModal } from "./HelpModal";
+-import { invoiceBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
++import { CompanyFields, emptyInvoice, invoiceBody, invoiceCompanyBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
+ import type { Quote, QuoteProblem } from "@/lib/order/quote";
+ import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
+ import { useCatalogue } from "./useCatalogue";
+@@ -74,6 +74,8 @@ const PAY_CHECK_AFTER_MS = 120_000;
+ 
+ type Step = null | "guest" | "pay" | "nopay" | "fail" | "done" | "repair" | "unknown";
+ type GuestStage = "mode" | "room" | "pick" | "other" | "confirm";
++/** Cart lines that create a Quinbook order, so need a guest with CART_GUEST_REQUIRED (not Players, not a tip). */
++const GUEST_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
+ type Terms = { itemId: number; creditCents: number; priceCents: number; label: string; step: number };
+ 
+ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+@@ -111,6 +113,8 @@ type Config = {
+   tips?: boolean;
+   /** "Factuur mailen naar..." in the cart (INVOICE_EMAIL_ENABLED). */
+   invoiceEmail?: boolean;
++  /** Every product sale tied to a guest (CART_GUEST_REQUIRED): the guest picker before checkout. */
++  cartGuest?: boolean;
+   /** The location the host list is for. */
+   location?: LocationId;
+   scanEnabled?: boolean;
+@@ -307,6 +311,8 @@ export default function HostApp() {
+   const [paid, setPaid] = useState<Paid | null>(null);
+   // "Factuur mailen naar..." (null: closed). Sent with the sale; the invoice itself follows after booking.
+   const [invoice, setInvoice] = useState<InvoiceForm | null>(null);
++  // Guest mode: the quote said EUR 0.00 (giveaways only); after the guest is chosen, confirm without the Solo.
++  const noPayAfterGuest = useRef(false);
+   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
+ 
+   useEffect(() => {
+@@ -616,14 +622,17 @@ export default function HostApp() {
+       const quote = (await res.json()) as Quote;
+       if (!quote.ok) return setQuoteProblems({ quote });
+       setQuoteProblems(null);
++      // CART_GUEST_REQUIRED: every product sale is tied to a guest, chosen before checkout (Rik, 2026-12-16).
++      const needGuest = hasVoucher || (!!config?.cartGuest && cart.some((l) => GUEST_KINDS.has(l.kind)));
++      noPayAfterGuest.current = !!quote.noPayment;
+       // Giveaway only: EUR 0.00, confirmed without the card reader.
+-      if (quote.noPayment) {
++      if (quote.noPayment && !needGuest) {
+         saleRef.current = null;
+         return setStep("nopay");
+       }
+       // Something to pay: this tablet must have its own reader.
+-      if (!reader) return setReaderModal("required");
+-      if (hasVoucher) {
++      if (!quote.noPayment && !reader) return setReaderModal("required");
++      if (needGuest) {
+         setGs("mode");
+         setGmode(null);
+         setGroom(null);
+@@ -675,7 +684,8 @@ export default function HostApp() {
+       lines: cart.map(toInput),
+       readerId: reader?.id,
+       recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email, name: recipient.name }) : undefined,
+-      invoice: config?.invoiceEmail && invoice && cart.some((l) => l.kind !== "tip") ? invoiceBody(invoice) : undefined,
++      // Guest mode: only the company fields (the email is the guest's); otherwise the typed address.
++      invoice: !config?.invoiceEmail || !invoice || !cart.some((l) => l.kind !== "tip") ? undefined : config.cartGuest ? invoiceCompanyBody(invoice) : invoiceBody(invoice),
+     };
+     try {
+       const res = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+@@ -690,6 +700,7 @@ export default function HostApp() {
+         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
+         if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => startPayment() });
+         if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."), "error");
++        if (data?.error === "recipient_required") return flash(L("Kies eerst de gast.", "Choose the guest first."), "error");
+         if (data?.error === "invalid_name") return flash(L("Vul de naam van de gast in.", "Enter the guest's name."), "error");
+         if (typeof data?.error === "string" && data.error.startsWith("invoice_"))
+           return flash(
+@@ -712,7 +723,7 @@ export default function HostApp() {
+               : data.reason === "players_mixed"
+                 ? L("Spelers bijboeken reken je apart af: één boeking per keer, zonder andere producten.", "Check out added players on their own: one booking at a time, without other products.")
+                 : data.reason === "voucher_needs_booked_guest"
+-                ? L("Voucher naar een ander e-mailadres kan nog niet. Kies de gast uit de lijst.", "Voucher to another email address is not available yet. Pick the guest from the list.")
++                ? L("Ander e-mailadres kan nog niet. Kies de gast uit de lijst.", "Another email address is not available yet. Pick the guest from the list.")
+                 : data.reason === "walkin_not_configured"
+                   ? L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager.")
+                   : L("Afrekenen kan nog niet voor deze host: alleen het testaccount. Meld het de manager.", "Checkout is not available for this host yet: test account only. Tell the manager."),
+@@ -954,7 +965,13 @@ export default function HostApp() {
+           setStep(null);
+           setView("cart");
+         }}
+-        onPay={startPayment}
++        onPay={() => {
++          if (!noPayAfterGuest.current) return startPayment();
++          saleRef.current = null;
++          setStep("nopay");
++        }}
++        guestMode={!!config?.cartGuest}
++        invoiceDetails={config?.cartGuest && config.invoiceEmail ? { value: invoice, onChange: setInvoice } : null}
+       />
+     );
+   else if (step === "pay")
+@@ -1043,7 +1060,8 @@ export default function HostApp() {
+         onFree={() => setFreeOpen(true)}
+         checking={checking}
+         goVouchers={() => setView("vouchers")}
+-        invoice={config?.invoiceEmail && cart.some((l) => l.kind !== "tip") ? { value: invoice, onChange: setInvoice } : null}
++        invoice={config?.invoiceEmail && cart.some((l) => l.kind !== "tip") ? { value: invoice, onChange: setInvoice, companyOnly: !!config.cartGuest } : null}
++        guestFirst={hasVoucher || (!!config?.cartGuest && cart.some((l) => GUEST_KINDS.has(l.kind)))}
+       />
+     );
+   else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
+@@ -1779,8 +1797,10 @@ function CartView(props: {
+   checking: boolean;
+   goVouchers: () => void;
+   onFree: () => void;
+-  /** "Factuur mailen naar..." (null: switched off or nothing to invoice). */
+-  invoice?: { value: InvoiceForm | null; onChange: (v: InvoiceForm | null) => void } | null;
++  /** "Factuur mailen naar..." (null: switched off or nothing to invoice). companyOnly: guest mode. */
++  invoice?: { value: InvoiceForm | null; onChange: (v: InvoiceForm | null) => void; companyOnly?: boolean } | null;
++  /** The guest is chosen next (vouchers; every product sale with CART_GUEST_REQUIRED). */
++  guestFirst?: boolean;
+ }) {
+   const { cart, setCart, problems } = props;
+   const L = useL();
+@@ -1859,14 +1879,23 @@ function CartView(props: {
+             </button>
+           </div>
+         ))}
+-        {props.invoice && <InvoiceFields value={props.invoice.value} onChange={props.invoice.onChange} />}
++        {props.invoice && !props.invoice.companyOnly && <InvoiceFields value={props.invoice.value} onChange={props.invoice.onChange} />}
++        {/* Guest mode, Players (the booker is known): only company details; product sales get them on the guest screen. */}
++        {props.invoice?.companyOnly && !props.guestFirst && cart.some((l) => l.kind === "players") &&
++          (props.invoice.value ? (
++            <CompanyFields value={props.invoice.value} onChange={props.invoice.onChange} to={L("de boeker", "the booker")} />
++          ) : (
++            <button className="ghost invoiceopen" onClick={() => props.invoice!.onChange(emptyInvoice())}>
++              {L("Afrekenen + factuurgegevens", "Checkout + invoice details")}
++            </button>
++          ))}
+         <div className="tot">
+           <div>
+             <span className="note">{L("Totaal", "Total")}</span>
+             <div className="amt">{eur(props.total, ul)}</div>
+           </div>
+           <button className="go" onClick={props.onCheckout} disabled={props.checking}>
+-            {props.checking ? L("Controleren…", "Checking…") : props.hasVoucher ? L("Gast kiezen", "Choose guest") : L("Afrekenen", "Checkout")}
++            {props.checking ? L("Controleren…", "Checking…") : props.guestFirst ? L("Gast kiezen", "Choose guest") : L("Afrekenen", "Checkout")}
+           </button>
+         </div>
+       </div>
+@@ -1890,8 +1919,13 @@ function GuestStep(props: {
+   total: number;
+   onBack: () => void;
+   onPay: () => void;
++  /** CART_GUEST_REQUIRED: every product sale, not only vouchers. */
++  guestMode?: boolean;
++  /** Guest mode with invoices on: "Afrekenen + factuurgegevens" (company fields; email = the guest's). */
++  invoiceDetails?: { value: InvoiceForm | null; onChange: (v: InvoiceForm | null) => void } | null;
+ }) {
+   const { stage, mode, room, guests, recipient } = props;
++  const forVoucher = props.cart.some((l) => l.kind === "voucher");
+   const L = useL();
+   const [otherName, setOtherName] = useState(props.recipient?.type === "email" ? props.recipient.name : "");
+   const ul = useUiLang();
+@@ -1916,16 +1950,21 @@ function GuestStep(props: {
+   };
+ 
+   let body: React.ReactNode = null;
++  // No bookings today (list loaded and empty): only "Ander e-mailadres" (Rik, 2026-12-16).
++  const noBookings = guests !== null && guests.length === 0;
+   if (stage === "mode")
+     body = (
++      <>
++      {noBookings && <p className="note">{L("Vandaag geen boekingen in de lijst. Vul de gegevens van de gast in.", "No bookings in today's list. Enter the guest's details.")}</p>}
+       <div className="choices four">
+-        {(Object.keys(MODES) as (keyof typeof MODES)[]).map((k) => (
++        {(Object.keys(MODES) as (keyof typeof MODES)[]).filter((k) => !noBookings || k === "other").map((k) => (
+           <button key={k} className="tile choice" onClick={() => pickMode(k)}>
+             <b>{MODES[k][0]}</b>
+             <span className="sub">{MODES[k][1]}</span>
+           </button>
+         ))}
+       </div>
++      </>
+     );
+   if (stage === "room")
+     body = (
+@@ -2038,7 +2077,7 @@ function GuestStep(props: {
+   if (stage === "confirm" && recipient) {
+     body = (
+       <div className="panel" style={{ maxWidth: 620 }}>
+-        <span className="note">{L("Voucher gaat naar", "Voucher goes to")}</span>
++        <span className="note">{forVoucher ? L("Voucher gaat naar", "Voucher goes to") : L("Op naam van", "In the name of")}</span>
+         <h2 style={{ margin: "6px 0" }}>{recipient.type === "guest" ? recipient.guest.shortName : recipient.name || L("Nieuw adres", "New address")}</h2>
+         <p className="e" style={{ margin: "0 0 14px" }}>
+           {recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)}
+@@ -2051,15 +2090,24 @@ function GuestStep(props: {
+             <b>{eur(l.qty * l.priceCents, ul)}</b>
+           </div>
+         ))}
++        {props.invoiceDetails?.value && <CompanyFields value={props.invoiceDetails.value} onChange={props.invoiceDetails.onChange} to={recipient.type === "guest" ? recipient.guest.maskedEmail : maskEmail(recipient.email)} />}
+         <div className="tot">
+           <div>
+             <span className="note">{L("Te betalen", "To pay")}</span>
+             <div className="amt">{eur(props.total, ul)}</div>
+           </div>
+-          <button className="go" onClick={props.onPay}>
+-            {L("Afrekenen", "Checkout")}
+-          </button>
++          <span className="paybtns">
++            {props.invoiceDetails && !props.invoiceDetails.value && (
++              <button className="ghost" onClick={() => props.invoiceDetails!.onChange(emptyInvoice())}>
++                {L("Afrekenen + factuurgegevens", "Checkout + invoice details")}
++              </button>
++            )}
++            <button className="go" onClick={props.onPay}>
++              {L("Afrekenen", "Checkout")}
++            </button>
++          </span>
+         </div>
++        {props.guestMode && props.invoiceDetails && !props.invoiceDetails.value && <p className="note">{L("De factuur gaat naar het e-mailadres van de gast.", "The invoice goes to the guest's email address.")}</p>}
+       </div>
+     );
+   }
+@@ -2070,7 +2118,7 @@ function GuestStep(props: {
+           <button className="back" onClick={back}>
+             {L("‹ Terug", "‹ Back")}
+           </button>
+-          <h1 style={{ marginTop: 16 }}>{stage === "confirm" ? L("Klopt dit?", "Is this correct?") : L("Wie krijgt de voucher?", "Who gets the voucher?")}</h1>
++          <h1 style={{ marginTop: 16 }}>{stage === "confirm" ? L("Klopt dit?", "Is this correct?") : forVoucher ? L("Wie krijgt de voucher?", "Who gets the voucher?") : L("Wie is de gast?", "Who is the guest?")}</h1>
+           {crumbs && <p className="note">{crumbs}</p>}
+         </div>
+       </div>
+diff --git a/src/components/Invoice.tsx b/src/components/Invoice.tsx
+index 514364d..34d5529 100644
+--- a/src/components/Invoice.tsx
++++ b/src/components/Invoice.tsx
+@@ -56,6 +56,39 @@ export function InvoiceFields(props: { value: InvoiceForm | null; onChange: (v:
+   );
+ }
+ 
++/** Company fields only; the email comes from the chosen guest (CART_GUEST_REQUIRED). */
++export function invoiceCompanyBody(f: InvoiceForm) {
++  const b = invoiceBody({ ...f, email: "" });
++  const { email: _drop, ...rest } = b;
++  void _drop;
++  return Object.values(rest).some((x) => x) ? rest : undefined;
++}
++
++export function CompanyFields(props: { value: InvoiceForm; onChange: (v: InvoiceForm | null) => void; to?: string }) {
++  const L = useL();
++  const v = props.value;
++  const set = (k: keyof InvoiceForm) => (e: React.ChangeEvent<HTMLInputElement>) => props.onChange({ ...v, [k]: e.target.value });
++  return (
++    <div className="invoicebox">
++      <div className="invoicehead">
++        <b>{L("Factuurgegevens", "Invoice details")}</b>
++        <button className="linkbtn" onClick={() => props.onChange(null)}>
++          {L("Zonder factuurgegevens", "Without invoice details")}
++        </button>
++      </div>
++      {props.to && <p className="note">{L(`Factuur gaat naar ${props.to}`, `Invoice goes to ${props.to}`)}</p>}
++      <div className="invoicegrid">
++        <input type="text" placeholder={L("Bedrijfsnaam", "Company name")} value={v.companyName} onChange={set("companyName")} maxLength={100} />
++        <input type="text" placeholder={L("Btw-nummer", "VAT number")} value={v.vatId} onChange={set("vatId")} maxLength={20} autoCapitalize="characters" />
++        <input type="text" className="wide" placeholder={L("Adres", "Address")} value={v.address} onChange={set("address")} maxLength={100} />
++        <input type="text" placeholder={L("Postcode", "Postcode")} value={v.zip} onChange={set("zip")} maxLength={12} autoCapitalize="characters" />
++        <input type="text" placeholder={L("Plaats", "City")} value={v.city} onChange={set("city")} maxLength={60} />
++        <input type="text" placeholder={L("Land (NL)", "Country (NL)")} value={v.country} onChange={set("country")} maxLength={2} autoCapitalize="characters" />
++      </div>
++    </div>
++  );
++}
++
+ /** One line on the paid screen. Polls the sale while the invoice is pending; offers a retry when it failed. */
+ export function InvoiceStatus(props: { saleId: string; hostId: string; initial: PublicInvoice }) {
+   const L = useL();
+diff --git a/src/lib/env.ts b/src/lib/env.ts
+index ec249ac..0e2671a 100644
+--- a/src/lib/env.ts
++++ b/src/lib/env.ts
+@@ -53,6 +53,8 @@ export function serverEnv() {
+     tipsEnabled: flag("TIPS_ENABLED"),
+     /** "Factuur mailen naar..." in the cart (Rik, 2026-12-16). Off by default. Needs ORDERS_ENABLED. */
+     invoiceEmailEnabled: flag("INVOICE_EMAIL_ENABLED"),
++    /** Every product sale tied to a guest; R2 walk-in no longer reached (Rik, 2026-12-16). Off by default. */
++    cartGuestRequired: flag("CART_GUEST_REQUIRED"),
+     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
+   };
+ }
+diff --git a/src/lib/order/runtime.ts b/src/lib/order/runtime.ts
+index f4096c7..bb016cb 100644
+--- a/src/lib/order/runtime.ts
++++ b/src/lib/order/runtime.ts
+@@ -78,6 +78,7 @@ export const saleService = createSaleService({
+   tipsEnabled: serverEnv().tipsEnabled,
+   invoiceEnabled: () => serverEnv().invoiceEmailEnabled,
+   invoices: quinbookInvoiceSender,
++  cartGuestRequired: () => serverEnv().cartGuestRequired,
+   readerOnline: async (id) => (await readerStatus(id))?.online ?? null,
+   payment: sumupProvider,
+   orders: quinbookOrderBooker,
+diff --git a/src/lib/order/service.ts b/src/lib/order/service.ts
+index 99c2604..6cdb63a 100644
+--- a/src/lib/order/service.ts
++++ b/src/lib/order/service.ts
+@@ -21,6 +21,9 @@ import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, typ
+ 
+ export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+ 
++/** Lines that create a NEW Quinbook order (mirrors src/lib/quinbook/orders.ts). */
++const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
++
+ export type SaleServiceDeps = {
+   freshCatalogue: () => Promise<Catalogue>;
+   payment: PaymentProvider;
+@@ -51,6 +54,8 @@ export type SaleServiceDeps = {
+   invoiceEnabled?: () => boolean;
+   /** Sends the invoice after booking (Quinbook PATCH recipient + resend-invoice). */
+   invoices?: InvoiceSender;
++  /** CART_GUEST_REQUIRED: every new-order sale needs a guest (R1 booking or R3 email). */
++  cartGuestRequired?: () => boolean;
+   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
+   findHost?: (id: string, location?: LocationId) => Promise<Host | null>;
+ };
+@@ -219,17 +224,6 @@ export function createSaleService(deps: SaleServiceDeps) {
+       }
+       if (!quote.noPayment && deps.maxAmountCents != null && quote.totalCents > deps.maxAmountCents) return { ok: false, error: "above_cap", capCents: deps.maxAmountCents };
+ 
+-      // "Factuur mailen naar...": checked before anything is logged or charged.
+-      let invoice: InvoiceState | null = null;
+-      if (req.invoice !== undefined && req.invoice !== null) {
+-        if (!deps.invoiceEnabled?.() || !deps.invoices) return { ok: false, error: "invoice_disabled" };
+-        // Tip only: no Quinbook order, so no invoice.
+-        if (!quote.lines.length) return { ok: false, error: "invoice_not_possible" };
+-        const parsed = parseInvoiceRequest(req.invoice);
+-        if (!parsed.ok) return { ok: false, error: parsed.problem };
+-        invoice = newInvoiceState(parsed.email, parsed.recipient);
+-      }
+-
+       // Something to pay: it goes to this tablet's own reader, which must be a paired one.
+       let readerId: string | null = null;
+       if (!quote.noPayment) {
+@@ -244,7 +238,11 @@ export function createSaleService(deps: SaleServiceDeps) {
+       let recipientEmail: string | null = null;
+       let recipientCustomerId: number | null = null;
+       let recipientName: string | null = null;
+-      if (quote.hasVoucher) {
++      // CART_GUEST_REQUIRED (Rik 2026-12-16): every sale that creates a Quinbook order is tied to a guest
++      // (a booking of today, or "Ander e-mailadres"), not only voucher sales. Players and tip-only are not.
++      const guestMode = !!deps.cartGuestRequired?.();
++      const newOrder = quote.lines.some((l) => NEW_ORDER_KINDS.has(l.kind));
++      if (quote.hasVoucher || (guestMode && newOrder)) {
+         if (!req.recipient) return { ok: false, error: "recipient_required" };
+         if (req.recipient.type === "email") {
+           if (!EMAIL_RE.test(req.recipient.email)) return { ok: false, error: "invalid_email" };
+@@ -260,6 +258,35 @@ export function createSaleService(deps: SaleServiceDeps) {
+         }
+       }
+ 
++      // The invoice step, checked before anything is logged or charged.
++      let invoice: InvoiceState | null = null;
++      const invoiceOn = !!deps.invoiceEnabled?.() && !!deps.invoices;
++      const wantsInvoice = req.invoice !== undefined && req.invoice !== null;
++      if (wantsInvoice && !invoiceOn) return { ok: false, error: "invoice_disabled" };
++      // Tip only: no Quinbook order, so no invoice.
++      if (wantsInvoice && !quote.lines.length) return { ok: false, error: "invoice_not_possible" };
++      if (guestMode && invoiceOn && quote.lines.length) {
++        // Guest mode: the invoice always goes to the chosen guest's own email ("Afrekenen"); company
++        // fields only with "Afrekenen + factuurgegevens". Players: the booker's email, only with company fields.
++        let to: string | null = null;
++        if (newOrder) to = recipientEmail;
++        else if (wantsInvoice) {
++          const players = quote.lines.find((l) => l.kind === "players");
++          to = players?.booking ? await deps.guests.emailFor(players.booking.ref) : null;
++          if (!to) return { ok: false, error: "invoice_email" };
++        }
++        if (to) {
++          const parsed = parseInvoiceRequest({ ...(wantsInvoice ? (req.invoice as object) : {}), email: to });
++          if (!parsed.ok) return { ok: false, error: parsed.problem };
++          invoice = newInvoiceState(parsed.email, parsed.recipient);
++        }
++      } else if (wantsInvoice) {
++        // "Factuur mailen naar..." with a typed address (guest mode off).
++        const parsed = parseInvoiceRequest(req.invoice);
++        if (!parsed.ok) return { ok: false, error: parsed.problem };
++        invoice = newInvoiceState(parsed.email, parsed.recipient);
++      }
++
+       // A booking that is known to fail (no customer route, players not built yet) is refused BEFORE
+       // anything is logged or charged: otherwise the guest pays and the sale ends as needs_repair.
+       const notBookable = deps.orders.refusal?.({ hostIsTest: !!host.test, lines: quote.lines, guestCustomerId: recipientCustomerId, recipientEmail: recipientName ? recipientEmail : null }) ?? null;
+diff --git a/src/lib/quinbook/orders.ts b/src/lib/quinbook/orders.ts
+index 8359f36..afafd71 100644
+--- a/src/lib/quinbook/orders.ts
++++ b/src/lib/quinbook/orders.ts
+@@ -66,7 +66,9 @@ export function customerRoute(
+ ): CustomerRoute {
+   if (input.hostIsTest) return { iCustomer: TEST_CUSTOMER_ID, silent: false, route: "test" };
+   const hasVoucher = input.lines.some((l) => l.kind === "voucher");
+-  if (hasVoucher) {
++  // CART_GUEST_REQUIRED (Rik 2026-12-16): every product sale goes to the chosen guest's account, as a
++  // voucher does (R1 / R3, Quinbook mails them). R2 walk-in is then never reached.
++  if (hasVoucher || on(env.CART_GUEST_REQUIRED)) {
+     // R1: a guest picked from today's bookings.
+     if (input.guestCustomerId && on(env.QUINBOOK_CUSTOMER_FROM_BOOKING)) return { iCustomer: input.guestCustomerId, silent: false, route: "booking" };
+     // R3: "Ander e-mailadres" with a name.
+diff --git a/tests/cart-guest.test.ts b/tests/cart-guest.test.ts
+new file mode 100644
+index 0000000..0bfe8bf
+--- /dev/null
++++ b/tests/cart-guest.test.ts
+@@ -0,0 +1,91 @@
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { HOSTS } from "@/config/app";
++import { buildCatalogue } from "@/lib/catalogue/build";
++import { demoStock } from "@/lib/catalogue/demo";
++import { createSaleService } from "@/lib/order/service";
++import type { Sale } from "@/lib/order/types";
++import { customerRoute, quinbookOrderBooker } from "@/lib/quinbook/orders";
++
++// CART_GUEST_REQUIRED (Rik, 2026-12-16): every product sale tied to a guest; the invoice goes to that guest.
++
++afterEach(() => vi.unstubAllEnvs());
++const ALL = { CART_GUEST_REQUIRED: "1", PLAYERS_ENABLED: "1", QUINBOOK_CUSTOMER_FROM_BOOKING: "1", VOUCHER_TO_EMAIL_ENABLED: "1", WALKIN_SALES_ENABLED: "1", QUINBOOK_WALKIN_CUSTOMER_ID: "7000001" };
++
++describe("customer route with CART_GUEST_REQUIRED", () => {
++  it("merch goes to the chosen guest (R1 booking / R3 email), mailed; walk-in is never reached", () => {
++    expect(customerRoute({ hostIsTest: false, lines: [{ kind: "merch" }], guestCustomerId: 42 }, ALL)).toEqual({ iCustomer: 42, silent: false, route: "booking" });
++    expect(customerRoute({ hostIsTest: false, lines: [{ kind: "free" }], recipientEmail: "a@b.nl", recipientName: "Anna" }, ALL)).toEqual({ route: "email", silent: false, email: "a@b.nl", name: "Anna" });
++    expect(customerRoute({ hostIsTest: false, lines: [{ kind: "merch" }] }, ALL)).not.toMatchObject({ route: "walkin" });
++  });
++  it("off: today's routes are unchanged (merch -> walk-in)", () => {
++    expect(customerRoute({ hostIsTest: false, lines: [{ kind: "merch" }], guestCustomerId: 42 }, { ...ALL, CART_GUEST_REQUIRED: "" })).toMatchObject({ route: "walkin" });
++  });
++});
++
++function setup(env: Record<string, string>, opts: { invoices?: boolean } = {}) {
++  for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
++  const catalogue = buildCatalogue(demoStock(), { source: "demo" });
++  const merch = catalogue.products.find((p) => p.kind === "merch" && p.variants.some((v) => (v.stock ?? 1) > 0))!;
++  const v = merch.variants.find((x) => (x.stock ?? 1) > 0)!;
++  const host = HOSTS.find((h) => !h.test)!;
++  const store = new Map<string, Sale>();
++  const vault4 = { ref: "qb-77-1", room: "The Vault", start: "", when: "done" as const, shortName: "S V.", maskedEmail: "b***@x.nl", players: 4, weekend: false };
++  const svc = createSaleService({
++    freshCatalogue: async () => catalogue,
++    payment: { name: "demo", startCheckout: async () => ({ checkoutId: "c" }), getResult: async () => ({ status: "pending" }), cancel: async () => {} },
++    orders: { book: async () => ({ orderId: 1, orderNumber: "N" }), issuedVouchers: async () => [], refusal: quinbookOrderBooker.refusal },
++    log: { create: async (s) => void store.set(s.id, structuredClone(s)), update: async (s) => void store.set(s.id, structuredClone(s)), get: async (id) => store.get(id) ?? null, findByClientSaleId: async () => null },
++    guests: { emailFor: async (ref) => (ref === "qb-77-1" ? "booker@example.com" : ref === "g1" ? "guest@example.com" : null), customerFor: async () => 42 },
++    bookings: async (ref) => (ref === "qb-77-1" ? vault4 : null),
++    newId: () => "s1",
++    invoiceEnabled: () => opts.invoices ?? true,
++    invoices: { patchRecipient: async () => ({ ok: true }), resend: async () => ({ kind: "sent" }) },
++    cartGuestRequired: () => env.CART_GUEST_REQUIRED === "1",
++  });
++  const merchLine = { itemId: v.itemId, qty: 1, priceCents: v.priceCents };
++  const start = (extra: Record<string, unknown>, lines: unknown[] = [merchLine]) => svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c1", lines: lines as never, readerId: "r", ...extra });
++  return { svc, store, start, merchLine };
++}
++
++describe("sale start with CART_GUEST_REQUIRED", () => {
++  it("merch without a guest is refused before anything is logged", async () => {
++    const t = setup(ALL);
++    expect(await t.start({})).toEqual({ ok: false, error: "recipient_required" });
++    expect(t.store.size).toBe(0);
++  });
++  it("'Afrekenen': the invoice goes to the guest's own email, no company fields", async () => {
++    const t = setup(ALL);
++    const r = await t.start({ recipient: { type: "guest", guestRef: "g1" } });
++    if (!r.ok) throw new Error(JSON.stringify(r));
++    expect(r.sale.recipientCustomerId).toBe(42);
++    expect(r.sale.invoice).toMatchObject({ status: "pending", email: "guest@example.com", recipient: null });
++  });
++  it("'Afrekenen + factuurgegevens': company fields, email still the guest's (a typed email is ignored)", async () => {
++    const t = setup(ALL);
++    const r = await t.start({ recipient: { type: "email", email: "anna@example.com", name: "Anna de Vries" }, invoice: { email: "other@evil.com", companyName: "Acme BV", vatId: "NL857334414B02" } });
++    if (!r.ok) throw new Error(JSON.stringify(r));
++    expect(r.sale.invoice).toMatchObject({ email: "anna@example.com", recipient: { companyName: "Acme BV", ustId: "NL857334414B02" } });
++  });
++  it("Players: no guest needed; invoice only with company fields, to the booker's email", async () => {
++    const t = setup(ALL);
++    const players = { type: "players", bookingRef: "qb-77-1", add: 2, priceCents: 2000 };
++    let r = await t.start({}, [players]);
++    if (!r.ok) throw new Error(JSON.stringify(r));
++    expect(r.sale.invoice ?? null).toBeNull();
++    t.store.clear();
++    r = await t.start({ invoice: { companyName: "Acme BV" } }, [players]);
++    if (!r.ok) throw new Error(JSON.stringify(r));
++    expect(r.sale.invoice).toMatchObject({ email: "booker@example.com", recipient: { companyName: "Acme BV" } });
++  });
++  it("invoices off: the guest is still required, no invoice step", async () => {
++    const t = setup(ALL, { invoices: false });
++    const r = await t.start({ recipient: { type: "guest", guestRef: "g1" } });
++    if (!r.ok) throw new Error(JSON.stringify(r));
++    expect(r.sale.invoice ?? null).toBeNull();
++  });
++  it("switch off: merch without a guest goes on as today (walk-in)", async () => {
++    const t = setup({ ...ALL, CART_GUEST_REQUIRED: "" });
++    const r = await t.start({});
++    expect(r.ok).toBe(true);
++  });
++});
+-- 
+2.43.0
+

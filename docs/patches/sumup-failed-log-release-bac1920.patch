@@ -1,0 +1,97 @@
+From ef9c37cc0408ed95678907fde53c638146d7c137 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 19:04:27 +0000
+Subject: [PATCH] SumUp: log the signals of every FAILED result (X on the Solo
+ vs decline)
+
+Rik 2026-12-16 ('8: Annuleren'): an X pressed on the Solo must count as a cancel. Evidence so far
+(docs/streams/sumup.md test C, 2026-12-08): an X reads FAILED in the Transactions API, the same as a
+card decline; the docs only offer free-text failure reasons ('do not match on exact strings').
+No behaviour change: every FAILED now logs the reader checkout status, payment_status, the failure
+reason (80 chars), entry_mode and whether a card was presented (no digits), so one live X and one
+real decline show whether a field separates them. The reader checkout 'cancelled' -> cancel rule
+from 4e0891d stays.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/lib/payment/sumup.ts     | 11 +++++++++++
+ src/lib/sumup/client.ts      |  2 ++
+ src/lib/sumup/types.ts       |  4 ++++
+ tests/sumup-provider.test.ts | 12 ++++++++++++
+ 4 files changed, 29 insertions(+)
+
+diff --git a/src/lib/payment/sumup.ts b/src/lib/payment/sumup.ts
+index 140628e..598dfc0 100644
+--- a/src/lib/payment/sumup.ts
++++ b/src/lib/payment/sumup.ts
+@@ -114,6 +114,17 @@ export const sumupProvider: PaymentProvider = {
+     // when it says cancelled, it was a cancel, never a decline to retry (Rik, 2026-12-16).
+     if (tx?.status === "FAILED") {
+       const co = checkoutId ? await client().getReaderCheckout(readerId, checkoutId).catch(() => null) : null;
++      // Evidence for Rik's "X on the Solo = cancel" (2026-12-16): on 2026-12-08 an X read FAILED, the
++      // same as a decline. Log what SumUp tells us on every FAILED, to find a signal that separates the
++      // two (reader checkout status, its failure reason, whether a card was presented). No card digits.
++      console.info("sumup FAILED", {
++        ctid,
++        readerCheckout: co?.status ?? null,
++        paymentStatus: co?.payment_status ?? null,
++        failureReason: (co?.payment_failure_reason ?? "").slice(0, 80) || null,
++        entryMode: tx.entryMode ?? null,
++        cardSeen: tx.cardSeen ?? null,
++      });
+       return { status: "failed", reason: co?.status === "cancelled" ? "cancelled" : "declined" };
+     }
+     if (tx?.status === "CANCELLED") return { status: "failed", reason: "cancelled" };
+diff --git a/src/lib/sumup/client.ts b/src/lib/sumup/client.ts
+index 9dc625e..71a713c 100644
+--- a/src/lib/sumup/client.ts
++++ b/src/lib/sumup/client.ts
+@@ -222,6 +222,8 @@ export class SumUpClient {
+       currency: String(t.currency ?? ""),
+       foreignTransactionId: t.foreign_transaction_id ?? undefined,
+       clientTransactionId: t.client_transaction_id ?? undefined,
++      entryMode: typeof t.entry_mode === "string" ? t.entry_mode : undefined,
++      cardSeen: !!(t.card && (t.card.type || t.card.last_4_digits)),
+     };
+   }
+ 
+diff --git a/src/lib/sumup/types.ts b/src/lib/sumup/types.ts
+index 238b3a3..47af2b1 100644
+--- a/src/lib/sumup/types.ts
++++ b/src/lib/sumup/types.ts
+@@ -120,4 +120,8 @@ export interface VerifiedTransaction {
+   currency: string;
+   foreignTransactionId?: string;
+   clientTransactionId?: string;
++  /** How the card was read (e.g. "contactless"); absent when no card was presented. Diagnostics only. */
++  entryMode?: string;
++  /** A card was presented (the transaction carries card details). Diagnostics only; no digits kept. */
++  cardSeen?: boolean;
+ }
+diff --git a/tests/sumup-provider.test.ts b/tests/sumup-provider.test.ts
+index 41ca7cc..f339b2c 100644
+--- a/tests/sumup-provider.test.ts
++++ b/tests/sumup-provider.test.ts
+@@ -95,6 +95,18 @@ describe("sumup provider", () => {
+     expect(await p.getResult("rdr_TABLETA0001~ct-d~co-d")).toEqual({ status: "failed", reason: "declined" });
+   });
+ 
++  it("every FAILED is logged with what could tell an X on the Solo from a decline (no card digits)", async () => {
++    const info = vi.spyOn(console, "info").mockImplementation(() => {});
++    routes.push((u) => (u.pathname.endsWith("/transactions") ? json(200, { id: "tx-9", transaction_code: "TX9", status: "FAILED", amount: 1, currency: "EUR", entry_mode: "contactless", card: { type: "VISA", last_4_digits: "4242" } }) : undefined));
++    routes.push((u) => (u.pathname.includes("/checkout/co-9") ? json(200, { data: { checkout_id: "co-9", status: "failed", payment_status: "declined", payment_failure_reason: "Card declined by issuer" } }) : undefined));
++    const p = await load();
++    expect(await p.getResult("rdr_TABLETA0001~ct-9~co-9")).toEqual({ status: "failed", reason: "declined" });
++    const call = info.mock.calls.find((c) => c[0] === "sumup FAILED")!;
++    expect(call[1]).toEqual({ ctid: "ct-9", readerCheckout: "failed", paymentStatus: "declined", failureReason: "Card declined by issuer", entryMode: "contactless", cardSeen: true });
++    expect(JSON.stringify(call)).not.toContain("4242");
++    info.mockRestore();
++  });
++
+   it("cancel terminates the reader and ignores 422 (reader no longer waiting)", async () => {
+     routes.push((u) => (u.pathname.endsWith("/terminate") ? json(422, { errors: { type: "READER_OFFLINE", detail: "The device is offline." } }) : undefined));
+     const p = await load();
+-- 
+2.43.0
+

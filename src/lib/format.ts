@@ -40,3 +40,13 @@ export function shortDeviceName(name: string): string {
   const i = name.lastIndexOf(" | ");
   return i < 0 ? name : name.slice(i + 3).trim() || name;
 }
+
+/**
+ * Bookings of one room in one group, in the order a host needs them (Rik's bug, 2026-12-10: "Net
+ * klaar" showed the first booking of the day): "done" newest first (the group that just came out),
+ * "now" and "next" soonest first. The room tile shows the first one.
+ */
+export function bookingsFor<T extends { room: string; when: string; start: string }>(list: T[] | null | undefined, room: string | null, mode: string | null): T[] {
+  const out = (list ?? []).filter((b) => b.room === room && b.when === mode);
+  return out.sort((a, b) => (mode === "done" ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start)));
+}

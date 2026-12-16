@@ -85,6 +85,56 @@ Things to watch:
 - The SumUp, L1nda and Quinbook variables must exist for the Preview environment (they can be set for the branch `stream/app` only). Rik sets the secrets himself.
 - The iPads are set up on this exact address. Moving it later from the preview branch to production keeps the address, so the iPads keep their settings.
 
+### Live: `aftersalesshop.sherlocked.nl` works (2026-12-10 01:37 UTC)
+
+This replaces the "not attached" rows in the state table below and the attach procedure above; both are kept as history.
+
+| Item | State | Source |
+|------|-------|--------|
+| Hostname | `https://aftersalesshop.sherlocked.nl` is live. DNS by CNAME, not misconfigured | Orchestrator (Vercel domain check) |
+| Without a code | `/api/config` answers 401 `device_not_enrolled`; no Vercel login page | Orchestrator. Not re-checked from this session: its network settings do not allow this host (proxy 403) |
+| Why the branch domain was refused | The Vercel project is linked to the team repository SherlockedTeam/sherlocked-aftersales, not to rheijmen/sherlocked-afersales, so the branch `stream/app` does not exist for Vercel. This is cause 1 of the analysis below | Orchestrator |
+| Relinking | Not done, on purpose (Rik): it would also switch on automatic production deploys | Orchestrator |
+| Route used instead | A custom environment "tablets" (type preview) with all variables copied; the hostname is attached to that environment; the orchestrator deploys `stream/app` to it through the API | Orchestrator |
+| The per-deployment alias stopgap | Not needed, not used | Orchestrator |
+
+What this means in practice:
+- A push to `stream/app` does not reach the iPads. A new app version is on the iPads only after the orchestrator has deployed to the "tablets" environment. Ask the orchestrator to deploy.
+- Variables live per environment. A change must be made on the "tablets" environment as well as on Preview, and it takes effect with the next deploy to "tablets".
+- The hostname stays the same if it later moves to production, so the iPads keep their settings.
+
+### State on 2026-12-10 (reported by the orchestrator, plus read-only checks)
+
+| Item | State | Source |
+|------|-------|--------|
+| Device gate on the preview | Live: 401 `device_not_enrolled` without a code | Orchestrator |
+| `DEVICE_CODES`, `DEVICE_GATE_SECRET` | Set by Rik | Orchestrator |
+| `ORDERS_ENABLED`, `SUMUP_READER_ID`, `SUMUP_MAX_AMOUNT_CENTS` | Corrected by Rik on 2026-12-10, in this session: `ORDERS_ENABLED` is false (payment simulated), `SUMUP_READER_ID` is removed, the cap is 100 cents. An earlier report said orders were on | Rik |
+| Hostname `aftersalesshop.sherlocked.nl` | Not attached. Adding it with Git branch `stream/app` was refused: "not found in the connected Git repository" | Orchestrator |
+| DNS record Vercel recommends | CNAME `aftersalesshop` to `cbccfd420da46587.vercel-dns-016.com`; DNS is at one.com | Orchestrator, from Vercel. Re-read the value in Settings > Domains before creating it: it is project-specific and only final once the domain is on the project |
+| Project domains | Still only the three `*.vercel.app` names; no production deployment | Vercel connector `get_project`, 2026-12-10 |
+| Latest deployments | Four previews of the same commit 22e929c with `githubCommitRef: stream/app`, the last at 00:39 UTC; `stream/app` head 2685c52 was pushed at 00:40 UTC | Vercel connector `list_deployments`; git log |
+
+Two notes on the variables (kept for when orders are switched on; both are handled for now):
+- `SUMUP_READER_ID` should stay unset with more than one tablet. It is only a fallback in `src/lib/payment/sumup.ts:38` when a sale carries no reader. With the gate on, a sale without a bound reader is refused earlier (`reader_required`), so the fallback should not fire; but if it ever did, the amount would go to that one Solo whatever tablet sent it. Safer to remove it and use the tablet's own choice or `DEVICE_READERS`.
+- `ORDERS_ENABLED` on means real Quinbook orders and real card payments from the preview. The cap `SUMUP_MAX_AMOUNT_CENTS` defaults to 100 (EUR 1.00) when unset. That is Rik's decision; it is noted here because this document said "payment simulated" for milestone 1.
+
+Why "branch not found in the connected Git repository":
+
+| Question | Tried | Result | Conclusion |
+|----------|-------|--------|------------|
+| Does the branch exist? | `git ls-remote` | `stream/app` exists on GitHub in rheijmen/sherlocked-afersales | Not a missing branch |
+| What do the docs say about this error? | Context7 on the Vercel docs (assign a domain to a Git branch, add a domain, Git settings) | The error text is not in the docs. Not found |
+| What does a branch domain need? | Vercel docs, CLI deploy page | Branch metadata on a deployment (`githubCommitRef`) "describe the deployment; they do not check out the branch or connect a Git repository". A branch domain is checked against the project's connected Git repository | The `stream/app` label on our deployments does not prove the project is connected to the repository |
+| Are deployments made by a Git push? | Deployment list | Four deployments of one commit minutes apart, none for the newer head | Looks like deployments made by hand (CLI or API), not by the Git integration. An indication, not proof: the head was only minutes old |
+
+Most likely cause, in this order; all to be checked by a person in the Vercel dashboard, nothing was changed:
+1. Settings > Git shows no connected repository, or a different one than rheijmen/sherlocked-afersales. Then connect it there (docs: `vercel git connect <url>` or the Git settings page).
+2. The repository is connected, but Vercel's GitHub App has no access to it. The repository is under the personal account rheijmen, the Vercel team is Sherlocked: the App must be installed on that GitHub account with access to this repository (github.com > Settings > Applications > Vercel).
+3. The branch name was not accepted because of the slash. Not found in the docs; least likely.
+
+If connecting Git is not wanted, the docs offer one other route: `vercel alias set <deployment-url> aftersalesshop.sherlocked.nl` points the hostname at one deployment. It must be repeated after every deployment, so it is a stopgap.
+
 ## 2. What protects the app once it is reachable
 
 Today the only "login" is the host name picker. It runs in the browser; the server never checks who is calling. There is no middleware and no session. What an outsider who knows the URL can do, per route (read from the code at 26f15e3):
@@ -156,31 +206,53 @@ Belangrijk: het icoon is een eigen app met eigen geheugen, los van Safari. Alles
 
 C. App instellen (in de app van het icoon)
 12. Open "Beurs Shop". Draai de iPad liggend.
-13. Je ziet het scherm "Connect this iPad | Koppel deze iPad" met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
-14. Kies een naam om in te loggen. Voor de test: letter A, "Test Account".
-15. Tik links onder je naam op "Geen pinapparaat".
-16. Kies de Solo die bij deze iPad hoort. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
+13. Geen code nodig (Rik, 2026-12-10): je ziet direct het scherm "Kies eerst een pinapparaat". Zie je toch "Geen toegang vanaf hier", dan staat het adres van dit netwerk niet op de IP-lijst (sectie 9); het scherm toont welk adres je moet laten toevoegen. Dat gebeurt in Sherlocked OS, Beurs Settings: het adres toevoegen en "Aftersales Shop" aanvinken. Alleen als er nog met koppelcodes wordt gewerkt zie je "Connect this iPad | Koppel deze iPad" met één veld "Code". Typ de koppelcode van deze iPad en tik op "Koppelen". Elke iPad heeft een eigen code; bewaar hem niet op de iPad. Let op hoofdletters: de code moet exact kloppen. Bij "Onjuiste code" even wachten en opnieuw proberen; bij "Even wachten" een paar seconden wachten.
+14. Je ziet "Kies eerst een pinapparaat" met de Solo's. Kies de Solo die bij deze iPad hoort.
+15. Kies daarna een naam om in te loggen. Voor de test: letter A, "Test Account".
+16. Wisselen kan later via "Solo: <naam>" links onder je naam. De naam op het scherm is dezelfde als op de sticker van de Solo. Staat erbij dat de Solo al in gebruik is door de andere iPad, kies dan de andere Solo.
 17. Controleer: links staat nu "Solo: <naam>".
 
-D. Testverkoop (simulatie)
-18. Tik op Vouchers, kies een voucher, loop de uitleg door en tik op "Akkoord".
-19. Tik linksonder op Payment en daarna op "Gast kiezen". Kies een gast.
-20. Tik op "Afrekenen". Je ziet "Laat de gast pinnen" met de regel "Simulatie: betalen staat uit". Er gaat niets naar de Solo.
-21. Tik op "Simuleer: betaald". Je ziet de vouchercode. Tik op "Klaar, uitloggen".
-22. Sluit de app helemaal af (veeg omhoog, veeg de app weg) en open hem opnieuw. Log in en controleer dat er nog steeds "Solo: <naam>" staat.
+D. Testverkoop
+
+Stand 2026-12-10 (Rik): `ORDERS_ENABLED` staat op false, `SUMUP_READER_ID` is verwijderd en `SUMUP_MAX_AMOUNT_CENTS` is 100 (maximaal EUR 1,00 per betaling). De preview draait dus in simulatie: er gaat niets naar de Solo en er komt geen bestelling in Quinbook.
+
+Nu, in simulatie (dit is de test voor mijlpaal 1):
+- Log in als "Test Account" (letter A). Kies een voucher, loop de uitleg door, tik op Payment, kies een gast en tik op "Afrekenen".
+- Je ziet "Laat de gast pinnen" met de regel "Simulatie: betalen staat uit".
+- Tik op "Simuleer: betaald". Je ziet een vouchercode. Tik op "Klaar, uitloggen".
+- Doe daarna stap 27.
+
+Later, als bestellen bewust wordt aangezet (`ORDERS_ENABLED` op true): dan is elke verkoop een echte Quinbook-bestelling en een echte pinbetaling. Volg dan stap 18 tot en met 27.
+
+Regel zodra bestellen aan staat: op de preview mag alleen het artikel TEST-VOUCHER (EUR 1,00) verkocht worden, ingelogd als Test Account. Geen ander artikel, geen echte gast, geen e-mailadres van een gast.
+
+18. Log in als "Test Account" (letter A). Alleen dit account ziet de categorie Test.
+19. Tik links op Test en kies TEST-VOUCHER. Controleer dat er EUR 1,00 staat. Staat er een ander bedrag: stop en meld het (SumUp weigert bedragen onder EUR 1,00).
+20. Loop de uitleg door en tik op "Akkoord". Tik linksonder op Payment en controleer: 1 artikel, totaal EUR 1,00.
+21. Tik op "Gast kiezen" en kies "Ander e-mailadres". Vul je eigen e-mailadres in. De voucher wordt daarheen gemaild.
+22. Tik op "Afrekenen". Kijk op de Solo van deze iPad: daar moet EUR 1,00 verschijnen. Verschijnt het op een andere Solo of nergens: tik op "Annuleer" en meld het.
+23. Betaal met je eigen pas op de Solo.
+24. De iPad springt vanzelf door en toont de vouchercode. Tik op "Klaar, uitloggen".
+25. Noteer drie dingen en stuur ze naar de orchestrator: het Quinbook-bestelnummer (staat in de vouchermail en in Quinbook bij bestellingen), de SumUp-transactiecode (op de bon of in SumUp, begint met T), en de tijd.
+26. Terugboeken doe je niet zelf in de app. De quinbook- en sumup-stream boeken de bestelling en de EUR 1,00 terug op basis van die nummers.
+27. Sluit de app helemaal af (veeg omhoog, veeg de app weg) en open hem opnieuw. Log in en controleer dat er nog steeds "Solo: <naam>" staat.
+
+Gaat er iets mis: bij "Betaling mislukt" is er niets afgeschreven. Bij een melding dat je de Solo moet controleren: niet opnieuw proberen, eerst melden.
+
+`SUMUP_READER_ID` is verwijderd (Rik, 2026-12-10) en moet leeg blijven: elke iPad gebruikt zijn eigen keuze uit stap 16, of de vaste koppeling in `DEVICE_READERS`.
 
 E. Hosts in de app houden (Begeleide toegang)
-23. Instellingen > Toegankelijkheid > Begeleide toegang: zet aan.
-24. Tik op Toegangscode-instellingen > Stel toegangscode in. Kies een code die alleen jij en de managers kennen.
-25. Zet in hetzelfde scherm "Automatisch slot scherm" op de langste keuze.
-26. Open "Beurs Shop". Druk drie keer snel op de bovenste knop. Tik op "Start".
-27. Stoppen: drie keer op de bovenste knop, toegangscode, "Stop".
+28. Instellingen > Toegankelijkheid > Begeleide toegang: zet aan.
+29. Tik op Toegangscode-instellingen > Stel toegangscode in. Kies een code die alleen jij en de managers kennen.
+30. Zet in hetzelfde scherm "Automatisch slot scherm" op de langste keuze.
+31. Open "Beurs Shop". Druk drie keer snel op de bovenste knop. Tik op "Start".
+32. Stoppen: drie keer op de bovenste knop, toegangscode, "Stop".
 
 F. Dagelijks en bij problemen
-28. Begin van de dag: open de app en kijk of links "Solo: <naam>" staat en of de Solo aan staat.
-29. Nieuwe versie van de app: stop Begeleide toegang, veeg de app weg, open hem opnieuw. Daarna Begeleide toegang weer starten. Het icoon hoef je niet opnieuw te maken.
-30. iPad opnieuw opgestart: Begeleide toegang kan dan uit staan. Start hem opnieuw (stap 26).
-31. Verandert het webadres van de app ooit: doe stap 8 tot en met 22 opnieuw.
+33. Begin van de dag: open de app en kijk of links "Solo: <naam>" staat en of de Solo aan staat.
+34. Nieuwe versie van de app: die komt er pas als de orchestrator hem naar de iPad-omgeving heeft gezet; vraag daar dus om. Daarna: stop Begeleide toegang, veeg de app weg, open hem opnieuw. Daarna Begeleide toegang weer starten. Het icoon hoef je niet opnieuw te maken.
+35. iPad opnieuw opgestart: Begeleide toegang kan dan uit staan. Start hem opnieuw (stap 31).
+36. Verandert het webadres van de app ooit: doe stap 8 tot en met 27 opnieuw.
 
 What the runbook rests on:
 
@@ -292,7 +364,7 @@ Kort, op volgorde van wat mijlpaal 1 (iPad mini 1 draait de app, gekoppeld aan d
 
 Blokkeert mijlpaal 1:
 1. Beantwoord: het webadres is `aftersalesshop.sherlocked.nl` (jouw keuze, 2026-12-09).
-2. Wie beheert de DNS van sherlocked.nl en kan daar een record aanmaken? Zonder dat record werkt het adres niet. Welk record precies: zie "Attaching the hostname" in sectie 1. Dit hoeft pas als de toegangscontrole aan staat.
+2. Beantwoord: het adres werkt sinds 2026-12-10; het DNS-record staat bij one.com. Oorspronkelijke vraag: wie beheert de DNS van sherlocked.nl en kan daar een record aanmaken? Zonder dat record werkt het adres niet. Welk record precies: zie "Attaching the hostname" in sectie 1. Dit hoeft pas als de toegangscontrole aan staat.
 3. Akkoord dat mijlpaal 1 op een preview draait met gesimuleerd betalen, en dat productie pas later komt met jouw expliciete OK?
 4. BLOKKEERT: de eerste iPad mini meldt software 10.1 (14B72). De app heeft minimaal iPadOS 16.4 nodig, en dat haalt alleen een iPad mini 5 of nieuwer. Beantwoord: het is een A1550, een iPad mini 4. Die komt tot iPadOS 15.8. Er ligt een proefversie van de app klaar die daarop zou kunnen werken; dat kan alleen op de iPad zelf worden getest (checklist in sectie 8). Advies blijft: voor de definitieve set een iPad mini 5 of nieuwer.
 5. Kun je de acht controles uit sectie 3 op iPad mini 1 doen zodra het adres werkt? Die kan ik van hieruit niet bevestigen.
@@ -418,6 +490,8 @@ Experiment, local branch `stream/tablets-safari15`, cut from stream/app at 68050
 | Walkthrough in Chromium, 1133x744 and 744x1133, 23 steps each | No errors, same result as the normal build. This shows the lower target broke nothing in a modern browser. It says nothing about Safari 15 |
 | WebKit in Playwright | Not installed in this session (Chromium only), and it would be current WebKit anyway, not Safari 15 |
 
+Update 2026-12-10: the same change is already on `stream/app` as commit c606cff (app stream). Compared: `package.json` in c606cff and in 5d8ac45 is identical, and so is the diff of each commit. Rik OK'd pushing the experiment branch, so `stream/tablets-safari15` is on GitHub at a8c8faa, but it adds nothing over `stream/app` and is redundant: Rik tests on the preview of `stream/app`. The branch can be deleted; no PR was opened for it.
+
 Only the real iPad mini 4 can confirm:
 1. The page renders at all after the update to 15.8.x (React 19 and Next.js 16 at run time on Safari 15.6).
 2. Login, product tiles and the pay screen look right (fonts, tile grid, rail).
@@ -433,14 +507,56 @@ Checklist voor Rik (iPad mini 4, A1550):
 1. Zet de iPad aan de lader en op wifi.
 2. Instellingen > Algemeen > Software-update. Installeer wat er wordt aangeboden en herhaal dit tot er niets meer komt. Vanaf 10.1 kan dat in twee of drie stappen gaan en ruim een uur duren.
 3. Controleer: Instellingen > Algemeen > Info > Softwareversie. Daar moet 15.8 of hoger staan (15.8.8 is de nieuwste die ik heb gevonden).
-4. Open Safari en ga naar het testadres dat je van de orchestrator krijgt.
+4. Open Safari en ga naar `https://aftersalesshop.sherlocked.nl`.
 5. Kijk: zie je het Sherlocked-logo en het koppelscherm of het inlogscherm? Dan werkt de basis. Blijft het scherm leeg of zwart: stop, maak een foto en stuur die door. Dan werkt deze iPad niet.
 6. Typ de koppelcode als erom wordt gevraagd en tik op "Koppelen".
 7. Log in als "Test Account" (letter A).
-8. Tik op Vouchers, kies een voucher, loop de uitleg door, tik op Payment, kies een gast en tik op "Afrekenen". Kijk of alles netjes in beeld staat en of tikken vlot genoeg gaat.
-9. Tik op "Simuleer: betaald". Je moet een vouchercode zien.
+8. Tik door de schermen (Vouchers, Clothing, Shop, Players) zonder af te rekenen. Kijk of alles netjes in beeld staat en of tikken vlot genoeg gaat.
+9. Doe een testverkoop in simulatie volgens deel D van de handleiding in sectie 3 ("Simuleer: betaald"). Je moet een vouchercode zien.
 10. Werkt dit allemaal: ga verder met de handleiding in sectie 3 vanaf stap 8 (app op het beginscherm).
 11. Laat weten: de softwareversie, of het scherm goed vulde, en of het snel genoeg voelde.
+
+### Blank screen on the iPad mini 4 (2026-12-10)
+
+Rik: the iPad is on 15.8 and the screen stays blank on `https://aftersalesshop.sherlocked.nl`.
+
+| Question | Tried | Result | Conclusion |
+|----------|-------|--------|------------|
+| Is the Safari 15 build what is deployed? | Vercel deployment list; git | Latest deployment is `stream/app` e46938d, which contains the `browserslist` commit c606cff | Yes |
+| Syntax Safari 15 cannot read? | Built e46938d locally; parsed all 16 client files with acorn and checked every regex | 0 class static blocks, 0 lookbehind, no regex beyond ES2021, all files parse. A core-js polyfill file is included | Not a syntax problem in the files as built here |
+| CSS that hides the page on Safari 15? | Read the built stylesheet | No `:has`, nesting, `@layer`, `dvh`, `color-mix`; only `max()`/`env()`, grid, flex gap | Not the CSS |
+| Is anything visible without JavaScript? | Fetched the server HTML | The login screen (logo, "Who is selling?", letter buttons) is in the HTML itself | A truly blank screen means the HTML or stylesheet did not render at all, or JavaScript removed it afterwards |
+| A missing browser function? | Chromium with about 100 post-Safari-15 functions removed (findLast, toSorted, groupBy, withResolvers, AbortSignal.timeout, Set methods, byte streams, Navigation API, requestIdleCallback, lookbehind via RegExp, and more), gate on | App starts, enrol works, login screen shows, no errors | Not reproduced. This is an imitation, not Safari 15 |
+
+Cause not found from here. Next step: read the error on the iPad itself. Added `src/lib/debug-overlay.ts` and one line in `src/app/layout.tsx`: with `?debug=1` in the address, a white box at the bottom of the screen shows the browser version, missing features, scripts or stylesheets that failed to load, JavaScript errors, and after 3 and 10 seconds what is on the page. Without `?debug=1` it does nothing. It is plain ES5 (checked with a parser), sends nothing anywhere, and reads no secrets. Tested in Chromium: absent by default, present with `?debug=1`, reports a blocked script. To be removed when the iPad question is settled.
+
+For Rik, after the orchestrator has deployed this: open `https://aftersalesshop.sherlocked.nl/?debug=1` in Safari on the iPad, wait 15 seconds, take a screenshot (top button + volume up) and send it.
+
+### Vercel login on the hostname (2026-12-10, found by Rik on the iPad)
+
+| Question | Tried | Result | Conclusion |
+|----------|-------|--------|------------|
+| What does the iPad show on `aftersalesshop.sherlocked.nl/?debug=1`? | Rik typed the address in Safari | After a moment: vercel.com "Welcome" and the login | Vercel Authentication covers this hostname. The earlier blank screen was most likely this redirect |
+| Is the hostname on the project? | Vercel connector `list_project_domains` | `aftersalesshop.sherlocked.nl`, verified, custom environment `env_7Oc...` (tablets) | Attached correctly; the block is the protection setting, not DNS |
+| Why did the earlier check pass? | - | The orchestrator saw 401 from our gate on `/api/config`; that request probably went through an authenticated Vercel tool. Not confirmed | Check protected hostnames with a plain, logged-out browser or curl |
+| Does `all_except_custom_domains` exempt this hostname? | Vercel docs | "Standard Protection: Protects all deployments except production domains." A custom-environment (preview) domain is not a production domain | No. This was the unconfirmed point in section 1; it is now answered by the device |
+| What makes a preview domain public? | Vercel docs | "Deployment Protection Exceptions are available on all plans ... you can specify preview domains that should be exempt from deployment protection." | Add the hostname as an exception |
+
+Fix (a Vercel setting; Rik or the orchestrator with Rik's OK; not done by this stream):
+1. Vercel > project `sherlocked-aftersales` > Settings > Deployment Protection > Deployment Protection Exceptions > Add Domain.
+2. Enter `aftersalesshop.sherlocked.nl`, Continue.
+3. Enter the domain again and type `unprotect my domain`, Confirm.
+
+Effect: only this hostname becomes reachable without a Vercel login; all `*.vercel.app` preview addresses stay protected. From then on our own device gate is the only lock on this hostname, so the tablets environment must keep the gate on (`DEVICE_CODES` and `DEVICE_GATE_SECRET` set, no `DEVICE_GATE=off`). Check afterwards, logged out: `/api/config` must answer 401 `device_not_enrolled`.
+
+### Resolved: hostname on Production, works in Safari and on the iPad mini 4 (2026-12-10)
+
+| Question | Tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Why did the iPad (and desktop Safari) show the Vercel login while Rik's usual browser worked? | Vercel API: project protection and domain | `ssoProtection` on, `all_except_custom_domains`; hostname on custom environment "tablets" | Rik: desktop Safari also showed Vercel; only the browser signed in to Vercel got through | Not the iPad, not Safari: Standard Protection covers every domain that is not a production domain |
+| Fix without a paid add-on | Rik's OK for one production deploy; orchestrator deployed b7108b1 to production; Rik moved the hostname to Production in Vercel (Settings, Domains, Edit) | Domain `customEnvironmentId` null, production deployment READY | Vercel API 2026-12-10; Rik: "Werkt op beide" (desktop Safari and iPad mini 4, iPadOS 15.8) | The app runs on the mini 4. "Require Log In" stays on for previews. |
+
+Still open after this: the hostname is readable by anyone who knows it until the whitelist is on (`DEVICE_GATE=off`, no list); ordering stays off and the EUR 1.00 cap stays. Not yet done on a device: a full walk through the sale flow in simulation, and the second and third iPad. The `?debug=1` overlay stays until all three iPads are set up, then it can go.
 
 ### Tablet names and DEVICE_CODES
 
@@ -458,6 +574,118 @@ Three tablets, two Solos (report only):
 - Practically each desk needs the Solo within reach of the guest. Sharing works only if two tablets stand at the same desk; then the second host waits while the first guest pays, and both must watch whose amount is on the screen.
 - The gate's "in use" warning and a fixed `DEVICE_READERS` binding assume one Solo per tablet. `DEVICE_READERS` does accept the same reader for two tablets, without a warning.
 - Sherlocked owns two Solos (DECISIONS, 2026-12-06). For a third desk: a third Solo, paired by the sumup stream. If The Alchemist is a different building, its Solo needs that building's Wi-Fi.
+
+## 9. Access by IP whitelist instead of a code per iPad (Rik, 2026-12-10): proposal
+
+Rik's direction, in this session: do exactly what the host desk cockpit does. Whitelist the Beurs IP addresses, with an admin way in from elsewhere. Store the IP addresses in Sherlocked OS, possibly under a separate "Beurs Settings". The start screen then only needs the two Solos: pick one and go. Built on 2026-12-10 after Rik linked the OS and cockpit repositories and said to carry on; see "Built" at the end of this section. The table below is the design as proposed, with the changes noted there.
+
+What the cockpit does, as far as it can be read: rheijmen/sherlocked-hostcockpit holds only documents, no code. `CLAUDE.md`: "Access: IP whitelist of the two fixed Beurs IPs plus an admin login from elsewhere. Do not ship an open URL." `docs/briefing.md` adds a warning: "Beurs van Berlage is a multi-tenant building, other tenants may share the addresses. Confirm before relying on it." How the cockpit's admin login is built, and where its IP list lives today, is not in that repository: not found.
+
+Proposal:
+
+| Part | Proposal | Why |
+|------|----------|-----|
+| Rule | A request passes when it comes from a whitelisted IP address, or carries a valid admin cookie. Anything else: 401 on every `/api/*` route, as now | Same shape as the cockpit: whitelist plus a way in for admins |
+| Client address | `x-vercel-forwarded-for` (then `x-real-ip`), as `src/lib/enrol-backoff.ts` already does. Vercel overwrites the forwarded header, so a visitor cannot fake it | Vercel docs, request headers |
+| Where the list lives | Sherlocked OS `app_settings`, a new key `beurs` with `{"allowedIps": ["..."]}`, edited under OS > Beurs Settings. One list for the cockpit and the after-sales app. The app reads it through the existing OS connection, cached for a minute | Rik's wish; `hosts.ts` already reads `app_settings` key `aftersales` the same way |
+| Fallback | An env variable `ALLOWED_IPS` for when the OS database is not connected (`DATABASE_URL` is not set on every environment today). No list from either source: closed, with a clear "not set up" message | Never open by accident (review finding G1) |
+| Admin way in | Keep what is built: the code screen and the signed cookie become the admin route. One admin code instead of one per iPad. Rik or a manager types it once on a device outside the Beurs | No new login system; removes `DEVICE_CODES` per tablet |
+| Start screen at the Beurs | No code screen. If this tablet has no Solo yet: the Solo picker first, then the host login | What Rik asked for |
+| Which tablet made a sale | Without a code per iPad the server no longer knows the tablet's name. Use the chosen Solo's name on the sale instead (the Solo is at the desk) | Keeps "which desk" in the sale log |
+
+What changes for Rik: no `DEVICE_CODES` per iPad, no code to type at the Beurs. New: the IP addresses in OS, and one admin code.
+
+Points to settle before relying on it:
+
+| # | Point | Why it matters |
+|---|-------|----------------|
+| 1 | Are the two Beurs IP addresses Sherlocked's alone, and is the guest Wi-Fi on a different address? | Everyone behind a whitelisted address gets in without a code. If guests or other tenants share it, a guest with the address reaches the till's data |
+| 2 | The Alchemist tablet: which IP address does that location have? | A third location needs its own entry in the list |
+| 3 | The iPad mini 4 is a cellular model | On 4G it is outside the whitelist and shows the admin code screen. Keep it on Wi-Fi |
+| 4 | If the provider changes the address | The tablets are locked out until the list is updated in OS. The "not allowed" screen should show the visitor's address and who to call (the cockpit briefing asks for the same) |
+| 5 | How does the cockpit's admin login work today, and is its code somewhere this stream can read? | "Exactly the same" needs the original to copy |
+
+Work split, if Rik confirms: os stream adds the `beurs` settings key and its screen; app stream changes `src/proxy.ts` and `src/lib/device-gate.ts` (allow by IP, keep the cookie as admin route) and the start screen; tablets stream re-tests (the same attacks as section 7, plus a request from a non-listed address) and rewrites the runbook. Until this is live the current code per iPad stays on: the hostname is public.
+
+### State of access on 2026-12-10, 02:40 UTC
+
+Two things Rik said the same night, in this order:
+1. To the orchestrator: no enrolment codes for the iPads ("ik wil die codes niet meer"). The gate is switched off with `DEVICE_GATE=off` on the "tablets" environment (Rik sets it himself). `DEVICE_CODES` and `DEVICE_GATE_SECRET` are then unused.
+2. To this stream, afterwards: do exactly what the cockpit does, an IP whitelist with an admin way in, addresses stored in OS. That is what is built below.
+
+What `DEVICE_GATE=off` means while it is set: every `/api` route on `https://aftersalesshop.sherlocked.nl` answers anyone who knows the address. The whitelist is not consulted either, because the whole gate is off. In live mode that is the host names from L1nda, the catalogue and stock, and the names and ids of the paired Solos. So, until Rik decides about go-live: `ORDERS_ENABLED` stays off and the amount cap (`SUMUP_MAX_AMOUNT_CENTS` 100) stays on.
+
+How the two fit together: with the whitelist, the tablets at the Beurs need no code at all. To get "no codes" and still keep outsiders out, remove `DEVICE_GATE=off`, put the Beurs addresses in `ALLOWED_IPS` (or in OS once PR 35 is live) and deploy. `DEVICE_CODES` may then stay empty: tablets on a listed address get in, anyone else sees "Geen toegang vanaf hier". A code is only needed if an admin wants in from elsewhere.
+
+### Built (2026-12-10)
+
+How the cockpit really does it (read from rheijmen/sherlocked-hostcockpit branch `stream/mvp` and SherlockedTeam/sherlocked-crm-portal `main`): `middleware.js` lets a request pass when its address is on the whitelist, or when it carries a signed admin cookie; otherwise it shows a blocked page with the visitor's address. The whitelist is edited in OS (BEURS > Host Cockpit > IP whitelisting, admins only) and pushed to the cockpit's own store over a signed admin API; env `ALLOWED_IPS` is the fallback. The admin route there is a one-time e-mail link (15 minutes, 12-hour cookie) that needs a mail provider and a key-value store.
+
+What was built, and where it differs:
+
+| Part | Cockpit | Aftersales Shop (built) |
+|------|---------|-------------------------|
+| Rule | Whitelisted address or admin cookie, else blocked | Same. `src/proxy.ts`: valid device cookie, else whitelisted address, else 401 with the visitor's address |
+| Where the list is edited | OS, Host Cockpit tab | OS, After Sales > Settings, card "IP whitelisting (host app)", same editor and validation (draft PR 35 in the OS repository) |
+| Where the list is stored | Pushed to the cockpit's Edge Config | In OS itself: `app_settings` row `aftersales`, key `ipWhitelist`. The shop reads it from the OS database, cached 30 seconds. Nothing is pushed |
+| Fallback | env `ALLOWED_IPS` | Same name, same format |
+| Admin route | One-time e-mail link | The code screen that already existed (a code from `DEVICE_CODES`, then a signed cookie). Different on purpose for now: the e-mail route needs a mail provider and a token store that this project does not have. Can be added later |
+| Blocked page | Shows the address and the admin form | Same: "Geen toegang vanaf hier", the address, and the code field |
+| Scope | Every path | `/api/*`. The page shell has no data (checked in section 7) |
+
+Also built: the start screen opens with the Solo picker when the tablet has no Solo yet (pick one, then log in). A tablet that got in by its address keeps its Solo choice on the tablet and sends it with each sale; the server checks it against the paired Solos.
+
+With no whitelist anywhere (no OS list, no `ALLOWED_IPS`) nothing changes: the code per tablet applies exactly as before. So this can be deployed before the addresses are known.
+
+| Check | Result |
+|-------|--------|
+| Unit tests | 182 of 182 (19 new: list parsing, single addresses only, OS first then env, 30 s cache, OS down, whitelisted passes, other address 401 with its address, forged headers, admin cookie from anywhere, no whitelist = old behaviour) |
+| Browser, whitelisted address | No code screen; Solo picker first; after choosing: login; rail shows "Solo: DEMO Solo 2"; after reload no picker; no cookie set. Screenshot `tablets-screens/ip-solo-first.png` |
+| Browser, other address | "Geen toegang vanaf hier" with the address; wrong code refused; right code (also in lower case) gets in with the HttpOnly cookie. Screenshot `tablets-screens/ip-blocked.png` |
+| Outside address on every data route | 401 on `/api/config`, `/api/catalogue`, `/api/readers`, `/api/guests`, `/api/device`, `/api/os-health` |
+| Forged headers | With the platform header set to an outside address, a forged `x-forwarded-for`, `x-real-ip` and `x-aftersales-access: ip` change nothing: 401 |
+| Real Postgres (throwaway local database with an `app_settings` row) | OS list is used and the env list ignored; an address removed in the database is refused after the 30 s cache; empty OS list falls back to env; database stopped: env list, one log line, no crash. IPv6 stored in capitals matches |
+| OS side | `tsc` clean, 813 of 813 tests |
+
+Not checked, needs the deployment: that Vercel really overwrites `x-vercel-forwarded-for` and `x-forwarded-for` for a visitor who sends their own (Vercel docs say it does). Test from outside the Beurs with forged headers; the answer must stay 401. Locally, without the platform header, `x-forwarded-for` is trusted, which is only acceptable on a developer machine.
+
+To switch it on (nothing of this is done):
+1. Find the public address or addresses of the Beurs network. On a Beurs computer, the blocked page of the shop shows it, and so does OS (After Sales > Settings shows "Your current address").
+2. Confirm that the guest Wi-Fi does not share that address (point 1 of the table above).
+3. Either merge and deploy OS PR 35 and enter the addresses in OS, or, for a quick start, set `ALLOWED_IPS` on the "tablets" environment. (Superseded 2026-12-10: see "Shared list in OS Beurs Settings" below.)
+4. The OS list needs the shop to reach the OS database: `DATABASE_URL` and `OS_SALES_LOG_ENABLED` on the "tablets" environment. Without them only `ALLOWED_IPS` works. (Superseded 2026-12-10: see "Shared list in OS Beurs Settings" below.)
+5. Ask the orchestrator to deploy to the "tablets" environment.
+6. `DEVICE_CODES` can then be reduced to one admin code (for example `Admin:<code>`); the tablets at the Beurs no longer need one.
+
+### Shared list in OS "Beurs Settings" (Rik, 2026-12-10): replaces the JSON key
+
+Rik decided (via the orchestrator and the os stream): one central whitelist in OS, a table with one row per address and an assignment per app, shared by the host cockpit and the Aftersales Shop. The Beurs address is already in the cockpit's current list and must be kept (Rik: "staat al in de huidige Allowlist, dus die behouden"); it reaches the shop through the import step, nobody retypes it. OS PR 35 (JSON key `app_settings "aftersales".ipWhitelist`) was closed unmerged; the OS side is draft PR 36 (`stream/beurs-settings`, migration 0018).
+
+What changed in the shop (code only, switched off by default, not deployed):
+
+| Part | Before | Now |
+|---|---|---|
+| Source in OS | `app_settings` row "aftersales", `json.ipWhitelist` | `select w.address from beurs_ip_whitelist w join beurs_ip_whitelist_apps a on a.entry_id = w.id where w.active and a.app = 'aftersales_shop'` |
+| Switch | rode on `OS_SALES_LOG_ENABLED` + `DATABASE_URL` | own switch `OS_IP_WHITELIST_ENABLED` + `DATABASE_URL` |
+| Unchanged | | 30 s cache, last good OS list on a read error, then `ALLOWED_IPS`, never open on failure; admin code as the way round |
+
+| Question | Tried | Result | Conclusion |
+|---|---|---|---|
+| Does the query return only the shop's active addresses? | Throwaway local Postgres 16 with the 0018 table shape and four TEST rows: both apps, cockpit only, shop but inactive, shop IPv6 | Exactly `203.0.113.10` and `2001:db8::1` | Cockpit-only and inactive rows are ignored |
+| What if the shop is deployed before migration 0018? | Same query against a missing table | SQLSTATE 42P01, caught by `loadAllowlist` | Falls back to `ALLOWED_IPS`, logs once per 30 s |
+| Is the switch independent of the sales log? | Unit test | `OS_SALES_LOG_ENABLED` alone leaves the read off | Whitelist can go on in Production without the sales log |
+| Real OS database | Not tested | Table does not exist yet | Check after migration 0018 |
+
+Known behaviour to remember: zero active shop rows in OS means "use `ALLOWED_IPS`", not "block everyone". Keep `ALLOWED_IPS` during rollout and empty it once the OS list is live, so OS is the only truth.
+
+Order to switch on. Every live step needs Rik's OK:
+
+1. Merge OS PR 36 and run migration 0018 (new empty tables and the Beurs Settings page).
+2. In Beurs Settings: import the current cockpit list, check it equals the cockpit's live list.
+3. Tick "Aftersales Shop" on the Beurs address row(s); add The Alchemist's address if it differs.
+4. In Vercel, on the environment that serves the hostname (Production since 2026-12-10): `OS_IP_WHITELIST_ENABLED=true`, `DATABASE_URL` present, remove `DEVICE_GATE=off`.
+5. Orchestrator deploys. Check from the Beurs: the Solo picker opens without a code. Check from outside (4G): "No access from here | Geen toegang vanaf hier".
+6. Then empty `ALLOWED_IPS`.
 
 ## Created or changed
 

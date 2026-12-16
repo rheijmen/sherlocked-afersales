@@ -181,3 +181,60 @@ describe("giveaway quote", () => {
     expect(q.problems.some((p) => p.reason === "insufficient_stock")).toBe(true);
   });
 });
+
+describe("VAT per tax group at sale start (2026-12-10)", () => {
+  it("demo vouchers 9%, clothing 21%", () => {
+    expect(v150.taxRate).toBe(9);
+    expect(sweaterM.taxRate).toBe(21);
+  });
+  it("refuses an item with an unknown tax group before payment", () => {
+    const odd = structuredClone(cat);
+    const v = odd.products.find((p) => p.name === "Premium Sweater")!.variants.find((x) => x.size === "M")!;
+    v.taxRate = null;
+    const err = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => void logged.push(m);
+    const q = quoteCart(odd, [{ itemId: v.itemId, qty: 1, priceCents: v.priceCents }], host);
+    console.error = err;
+    expect(q.ok).toBe(false);
+    expect(q.problems.map((p) => p.reason)).toContain("tax_unknown");
+    expect(logged.join(" ")).toMatch(/unknown Quinbook tax group for item \d+/);
+  });
+});
+
+describe("Tote bag reports under the tab it was sold from (Rik, 2026-12-10)", () => {
+  const tote = cat.products.find((p) => p.name.toLowerCase().startsWith("tote bag") && p.category === "clothing")!.variants[0];
+  it.each([
+    ["clothing", "clothing"],
+    ["shop", "shop"],
+    [undefined, "clothing"], // no tab sent (old tablet): first match
+  ])("tab %s -> %s", (tab, expected) => {
+    const q = quoteCart(cat, [{ itemId: tote.itemId, qty: 1, priceCents: tote.priceCents, ...(tab ? { category: tab } : {}) }], host);
+    expect(q.ok).toBe(true);
+    expect(q.lines[0].category).toBe(expected);
+  });
+});
+
+describe("quoteCart: test host limits (security review 2026-12-15)", () => {
+  const merch = cat.products.find((p) => p.kind === "merch" && p.category !== "test")!.variants[0];
+  const voucher = cat.products.find((p) => p.kind === "voucher" && p.category !== "test")!.variants[0];
+  it("refuses real merch, real vouchers, free amounts and players for the test host", () => {
+    expect(quoteCart(cat, [{ itemId: merch.itemId, qty: 1, priceCents: merch.priceCents }], testHost).problems[0].reason).toBe("not_allowed");
+    expect(quoteCart(cat, [{ itemId: voucher.itemId, qty: 1, priceCents: voucher.priceCents }], testHost).problems[0].reason).toBe("not_allowed");
+    expect(quoteCart(cat, [{ type: "free", id: "f", amountCents: 500, vat: 21, note: "test test" }], testHost).problems[0].reason).toBe("not_allowed");
+    expect(quoteCart(cat, [{ type: "players", bookingRef: "b1", add: 1, priceCents: 100 }], testHost).problems[0].reason).toBe("not_allowed");
+  });
+  it("still lets the test host give away a giveaway item", () => {
+    const g = cat.products.find((p) => p.giveaway)?.variants[0];
+    if (!g) return;
+    const q = quoteCart(cat, [{ itemId: g.itemId, qty: 1, priceCents: 0, giveaway: true }], testHost);
+    expect(q.problems.filter((p) => p.reason === "not_allowed")).toEqual([]);
+  });
+});
+
+describe("quoteCart: test host and pickup (stream/app)", () => {
+  it("the test host cannot pay an online order", () => {
+    const q = quoteCart(cat, [{ type: "pickup", iOrder: 11906599, priceCents: 100 }], testHost, {}, {}, { 11906599: { openCents: 100 } as never }, true);
+    expect(q.problems[0].reason).toBe("not_allowed");
+  });
+});

@@ -34,8 +34,8 @@ function item(p: Partial<QuinbookStockItem> & { name: string; price: number; cat
   };
 }
 
-const voucher = (credit: number, price: number, name = `Voucher €${credit}`, cat = [CAT.vouchers]) =>
-  item({ name, price, cat, type: "DIGITAL", digitalType: "COUPON", digitalValue: credit, taxrate: 9, iTaxgroup: 13136, hasStock: false, totalStock: -12 });
+const voucher = (credit: number, price: number, name = `Voucher €${credit}`, cat = [CAT.vouchers], visibleOffline = true) =>
+  item({ name, price, cat, type: "DIGITAL", digitalType: "COUPON", digitalValue: credit, taxrate: 9, iTaxgroup: 13136, hasStock: false, totalStock: -12, visibleOffline });
 
 const sized = (base: string, price: number, stock: Record<string, number>, cat = [CAT.clothing]) =>
   Object.entries(stock).map(([size, n]) => item({ name: `${base} | ${size}`, price, cat, totalStock: n }));
@@ -50,10 +50,11 @@ export function demoStock(): QuinbookStockResponse {
   const items: QuinbookStockItem[] = [
     // Six fixed voucher items (Rik, 2026-12-08): guest pays 85% of the credit.
     voucher(100, 85),
-    voucher(125, 106.25),
+    // 125 and 225 stay in Quinbook but are not shown at the desk (Rik, 2026-12-15: four cards).
+    voucher(125, 106.25, undefined, undefined, false),
     voucher(150, 127.5),
     voucher(200, 170),
-    voucher(225, 191.25),
+    voucher(225, 191.25, undefined, undefined, false),
     voucher(250, 212.5),
     // Mirrors the SumUp POS catalogue (items export 2026-12-08), one Quinbook item per size.
     ...sized("Sweater Red with gold", 55, { XS: 0, S: 2, M: 3, L: 3, XL: 1, XXL: 0 }),

@@ -24,7 +24,9 @@ import { randomUUID } from "node:crypto";
 import { api as qb, flagValue, hasFlag, isExecute, requireRiksOk, saveJson, show, startLog } from "./lib.mjs";
 import { api as su, merchantCode, redact } from "./sumup-lib.mjs";
 
-const SKU = Number(flagValue("--sku", "238525")); // TEST-VOUCHER
+// No default: TEST-VOUCHER (238525) was deleted in Quinbook on 2026-12-16; pass --sku of a current test item.
+const SKU = Number(flagValue("--sku", ""));
+if (!Number.isInteger(SKU) || SKU <= 0) throw new Error("--sku <iSku of a TEST- item> is required");
 const CUSTOMER = Number(flagValue("--customer", "6736797")); // Newground TEST
 const MAX_EUR = 1.0;
 const cmd = process.argv[2];

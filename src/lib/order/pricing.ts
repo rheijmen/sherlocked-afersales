@@ -13,25 +13,24 @@ export async function resolveBookings(lines: CartLineInput[]): Promise<Record<st
   return Object.fromEntries(await Promise.all(bookingRefs(lines).map(async (r) => [r, await bookingByRef(r)] as const)));
 }
 
-/** Live booking refs look like "qb-<iOrder>-<iOrderItem>". */
-export function parseLiveRef(ref: string): { iOrder: number; iOrderItem: number | null } | null {
-  const m = ref.match(/^qb-(\d+)(?:-(\d+))?$/);
-  return m ? { iOrder: Number(m[1]), iOrderItem: m[2] ? Number(m[2]) : null } : null;
-}
+export { parseLiveRef } from "./live-ref";
+import { parseLiveRef } from "./live-ref";
 
 export async function livePlayersQuote(ref: string, add: number): Promise<PlayersQuote> {
   const live = parseLiveRef(ref);
   if (!live) return { ok: false, reason: "unavailable", max: null, message: "Unknown booking" };
   try {
-    const d = await calculateAddPlayers({ iOrder: live.iOrder, iOrderItem: live.iOrderItem, add });
+    const d = await calculateAddPlayers({ iOrder: live.iOrder, iOrderItem: live.iOrderItem, startMinutes: live.startMinutes, add });
     return { ok: true, currentCents: d.paidCents, newCents: d.newTotalCents, diffCents: d.deltaCents, max: d.max ?? d.newQty };
   } catch (e) {
     if (e instanceof PlayersError) {
       if (e.code === "ROOM_FULL") return { ok: false, reason: "over_max", max: null, message: e.message };
       if (e.code === "MULTI_ITEM") return { ok: false, reason: "multi_item", max: null, message: e.message };
-      return { ok: false, reason: "unavailable", max: null, message: e.code === "DISABLED" ? "Live prijs via Quinbook staat uit (ORDERS_ENABLED)" : e.message };
+      if (e.code === "DISABLED") return { ok: false, reason: "unavailable", max: null, message: "Live prijs via Quinbook staat uit (ORDERS_ENABLED)" };
     }
-    return { ok: false, reason: "unavailable", max: null, message: e instanceof Error ? e.message : String(e) };
+    // Quinbook's own error text stays in the server log; the tablet gets a fixed sentence.
+    console.error("players quote failed", e instanceof Error ? e.message.slice(0, 200) : "error");
+    return { ok: false, reason: "unavailable", max: null, message: "Quinbook gaf geen prijs" };
   }
 }
 
