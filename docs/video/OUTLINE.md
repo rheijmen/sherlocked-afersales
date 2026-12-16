@@ -9,7 +9,7 @@ Hosts get enthusiastic about the app: how fast a sale is (under 20 seconds), and
 - Length: about 2.5 to 3 minutes. Short chapters, each one idea.
 - Picture: an iPad mini 4 in landscape (home button on the right), filled with real screen recordings of the app in demo mode (fake names, no guest data, no real payments). A finger (touch marker) shows every tap.
 - Sound: calm voice-over only, no music. Subtitles burned in.
-- Language: to decide (see open questions).
+- Language: English only (Rik, 2026-12-16): English voice-over, the app recorded in English, English subtitles.
 - Style: the app's own black and gold look; short on-screen captions (3 to 5 words) per step.
 
 ## Chapters
@@ -39,8 +39,21 @@ Hosts get enthusiastic about the app: how fast a sale is (under 20 seconds), and
 3. Voice-over: text-to-speech (needs a tool and a voice Rik approves) or Rik records it himself.
 4. Deliverables: MP4 1920x1080, a vertical 1080x1920 cut is optional, subtitle file, script.
 
-## Open questions for Rik
-- Voice-over language: English, Dutch, or English with Dutch subtitles?
-- Voice: synthetic voice (costs credits, Rik picks a voice) or Rik's own recording?
-- Show clothing and shop sales: in production these are refused until the walk-in route is on; in the demo build they work. Fine to show them?
-- Alchemist version: separate backgrounds (lock and home screen) for the Alchemist iPad, or one video for both?
+## Refinements by the video stream (2026-12-16, to confirm with Rik)
+- Chapter 0, the timer: recorded in one real-time take, not sped up. The demo build simulates the Solo, so the timer runs from the first tap to "payment sent to the Solo"; the guest's card tap is not counted. The voice-over says it that way.
+- Chapter 1: the home screen background already carries the hint "Press Crossed Keys to open", so no extra arrow; only the finger and a short highlight on the dock icon.
+- Chapter 4 ends on "Klaar, uitloggen": after every sale the app goes back to "Wie verkoopt", so the next sale and commission land on the right host. Chapter 7 then only repeats it in one sentence.
+- Chapter 4 shows the guest picked from today's list; "another email address" is named in one sentence, not demonstrated.
+- Not shown: the first-use question "Waar staat deze iPad?", Solo pairing, test payment, Pickup. These are set-up or admin tasks, not daily host work.
+- Names on screen: only the demo build's fake hosts and guests.
+- Voice-over tooling: an ElevenLabs connector is available in this session for a synthetic voice; it spends credits, so nothing is generated before Rik's OK.
+
+## Rik's answers (2026-12-16)
+- Language: English only ("Alleen Engels").
+- Voice: ElevenLabs, the voice Rik used before for the Voys host desk ("ik heb voor Voys in de hostdesk een goede stem gebruikt"). Which voice that is, is still to be named by Rik; it could not be identified from the account by search. Credits left on the account on 2026-12-16: about 88,700 characters; the script is roughly 3,000.
+- Clothing and shop sales: show them ("Ja, laten zien").
+- Alchemist: one video for both iPads ("Een video voor beide"), with the Vault & Architect backgrounds.
+
+## Still open
+- Rik's approval of this outline as a whole.
+- The name of the ElevenLabs voice, and Rik's OK before any speech is generated.
