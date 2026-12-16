@@ -627,3 +627,23 @@ Follow-up to docs/reviews/2026-12-15-security-e2e.md (production 2f80d2a). Built
 stream/app only: the test host cannot pay a pickup order; pickup collect is capped at 30 lines.
 
 Not built in this round (orchestrator): host PIN, device codes, CSP, os-health, preview secrets.
+
+## Players: book added players after payment (2026-12-16, PLAYERS_ENABLED, default off)
+
+Rik (via orchestrator, 2026-12-16): "ja, bouw Players bijboeken ook". Server side only; the tablet flow already existed.
+
+- Switch: `PLAYERS_ENABLED` (default off). Off: players lines are refused before pricing (`players_not_bookable`), as before. Needs `ORDERS_ENABLED` as well (all Quinbook writes).
+- One players line per sale, nothing else that Quinbook books (a tip is fine). Otherwise refused before the Solo: `players_mixed` ("Spelers bijboeken reken je apart af").
+- Before the Solo (unchanged): live quote via to-cart, PATCH, calculate, cart deleted; room max (Architect 2-6, Vault 4-7, Alchemist 4-6, Brain Fog via Quinbook) refuses; delta under EUR 1 or EUR 0 refused.
+- After the SumUp payment, `commitAddPlayers` (src/lib/quinbook/players.ts):
+  1. `GET /v2/order/{iOrder}`: player count must still be what the host saw (else refused, `CHANGED`); room max again.
+  2. `POST /v2/order/{iOrder}/to-cart`, `PATCH /v2/order/cart/{iCart}/items/{iCartItem} {quantity: from+add}`, `GET .../calculate`: the delta (new total - totalPayed, floored at 0) must equal what was paid, else the cart is deleted and the sale goes to needs_repair (guest paid, nothing booked: refund in SumUp).
+  3. `POST /v2/order/cart/{iCart}/checkout {iOrder, customer:{iCustomer}, silent:true, internalInfo:"aftersales players +k (n -> n+k) host <id> sale=<id> location=<loc> device=<name> sumup=<code>"}` -> successor iOrder. Idempotency-Key `players-checkout-<sale>-<round>`.
+  4. `POST /v2/order/{successor}/payments {amount, paymentHandler:"sumup", reference:<SumUp code>}`, Idempotency-Key `payment-<sale>`.
+  5. OS log: the successor id is the sale's quinbook_order_id.
+- One rebuild before the checkout, only on 409 `V2_ORDER_CHANGED` (follow `details.successorOrder`, room found again by slot start) or `ERR_9999`. Never a blind retry of the same call; the sku is never changed.
+- Why the cart is rebuilt after payment instead of kept from the quote: a cancelled or declined payment then leaves no cart behind (nothing to clean up), and a stale cart is never checked out. The price check in step 2 still refuses any difference from the quote.
+- Every error carries order, cart, successor and SumUp code (no guest data), so NEEDS_REPAIR in the logs is enough to fix it by hand.
+- Fixed on the way: live refs from today's bookings are `qb-<iOrder>-<roomIndex>-<startMinutes>`; `parseLiveRef` only understood `qb-<iOrder>-<iOrderItem>`, so the live players quote never resolved them. The room line is now found by its slot start.
+- Tests: tests/players-booking.test.ts (Quinbook mocked).
+- Not proven live yet: the whole chain in one go on a TEST booking with a EUR 1 SumUp payment (quinbook stream). Before switching on: Rik's OK.

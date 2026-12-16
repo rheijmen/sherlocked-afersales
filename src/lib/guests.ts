@@ -13,8 +13,8 @@ import { customerForRef, emailForRef, playersWhenOf, todaysBookingByEmail, today
 //
 // Live (2026-12-10): today's bookings from Quinbook (src/lib/quinbook/bookings.ts), read-only.
 // Real guest data: the routes only answer when the request passed the access check (see
-// src/lib/guest-access.ts). Changing the player count is not proven; players lines are refused by
-// the live booker until Rik OKs the TEST run.
+// src/lib/guest-access.ts). Adding players is booked by the live booker behind PLAYERS_ENABLED
+// (src/lib/quinbook/players.ts commitAddPlayers).
 
 export type GuestButton = Omit<BookingInfo, "weekend">;
 

@@ -1,6 +1,8 @@
 import "server-only";
 import { HOSTS } from "@/config/app";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
+import { commitAddPlayers } from "./players";
+import { parseLiveRef } from "@/lib/order/live-ref";
 import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher, NotBookableReason } from "@/lib/order/types";
 
 // Quinbook order route: cart -> checkout -> payment with paymentHandler "sumup".
@@ -115,12 +117,29 @@ export async function recordPickupPayment(
 // Lines that create a NEW Quinbook order (cart + checkout), which needs a Quinbook customer.
 const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
 
+/**
+ * Players (adding players to a booking, paid on the Solo) is behind PLAYERS_ENABLED, default off
+ * (Rik 2026-12-16 "ja, bouw Players bijboeken ook"). A players sale holds exactly one players line and
+ * nothing else that Quinbook books (a tip is fine): the top-up goes on the booking's own successor order,
+ * so mixing it with a new order would split one SumUp payment over two orders.
+ */
+export function playersRefusal(lines: { kind: string }[], env: Record<string, string | undefined> = process.env): NotBookableReason | null {
+  const players = lines.filter((l) => l.kind === "players");
+  if (!players.length) return null;
+  if (!on(env.PLAYERS_ENABLED)) return "players_not_bookable";
+  if (players.length > 1 || lines.some((l) => NEW_ORDER_KINDS.has(l.kind))) return "players_mixed";
+  return null;
+}
+
 export const quinbookOrderBooker: OrderBooker = {
-  // Adding players by API is not built yet (quinbook stream): see book() below.
-  playersBookable: false,
+  get playersBookable() {
+    return on(process.env.PLAYERS_ENABLED);
+  },
   // Mirrors the throws in book() below, so the sale is refused before the card is charged.
   refusal({ hostIsTest, lines, guestCustomerId, recipientEmail }) {
-    if (lines.some((l) => l.kind === "players")) return "players_not_bookable";
+    const players = playersRefusal(lines);
+    if (players) return players;
+    if (lines.some((l) => l.kind === "players")) return null;
     const newOrder = lines.filter((l) => NEW_ORDER_KINDS.has(l.kind));
     if (!newOrder.length) return null;
     // R3 only needs to know that an email + name was given; the service passes the email only then.
@@ -156,8 +175,26 @@ export const quinbookOrderBooker: OrderBooker = {
       return { orderId, orderNumber };
     }
     // Players lines change an existing booking (player count + payment), not a new order.
-    // How to do that by API is open (quinbook stream). Refuse rather than guess.
-    if (input.lines.some((l) => l.kind === "players")) throw new Error("Adding players to a booking is not implemented yet (quinbook stream)");
+    const playersRefused = playersRefusal(input.lines);
+    if (playersRefused) throw new Error(`players: refused (${playersRefused}), nothing booked; sumup ${input.transactionCode ?? "none"}`);
+    const players = input.lines.find((l) => l.kind === "players");
+    if (players) {
+      const live = parseLiveRef(players.booking?.ref ?? "");
+      if (!live || !players.booking) throw new Error(`players: unknown booking ref, nothing booked; sumup ${input.transactionCode ?? "none"}`);
+      return commitAddPlayers({
+        iOrder: live.iOrder,
+        iOrderItem: live.iOrderItem,
+        startMinutes: live.startMinutes,
+        add: players.booking.to - players.booking.from,
+        from: players.booking.from,
+        expectedCents: players.priceCents * players.qty,
+        saleId: input.saleId,
+        hostId: input.hostId,
+        location: input.location,
+        device: input.device ?? null,
+        transactionCode: input.transactionCode,
+      });
+    }
     if (input.lines.some((l) => l.kind === "free" && !l.sku)) throw new Error('Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%" is missing');
     const route = customerRoute({
       hostIsTest: HOSTS.some((h) => h.test && h.id === input.hostId),

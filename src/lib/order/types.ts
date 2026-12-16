@@ -104,7 +104,8 @@ export type NotBookableReason =
   | "customer_lookup_missing" // no route switched on for this sale (R1/R2 off)
   | "voucher_needs_booked_guest" // voucher to "another email" while R3 (VOUCHER_TO_EMAIL_ENABLED) is off
   | "walkin_not_configured" // R2 on but QUINBOOK_WALKIN_CUSTOMER_ID unset
-  | "players_not_bookable";
+  | "players_not_bookable" // PLAYERS_ENABLED off
+  | "players_mixed"; // players together with another booking line (one players line per sale, tip allowed)
 
 export interface OrderBooker {
   book(input: BookOrderInput): Promise<BookedOrder>;
