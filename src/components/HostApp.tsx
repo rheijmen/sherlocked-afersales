@@ -873,6 +873,11 @@ export default function HostApp() {
       }}
     />
   );
+  // First use (Rik, 2026-12-16): a fresh iPad asks where it stands before anyone logs in; never a silent
+  // server default. Live only (demo skips it); Instellingen › Locatie changes it later.
+  if (!host && locationReady && !chosenLocation && config && config.dataMode !== "demo" && !config.gate)
+    return <LocationPicker onChoose={chooseLocation} />;
+
   if (!host) {
     return (
       <>
@@ -3497,6 +3502,22 @@ function Toast({ toast, onClose }: { toast: { text: string; error: boolean } | n
           OK
         </button>
       )}
+    </div>
+  );
+}
+
+/** First use: where this iPad stands (Rik, 2026-12-16). Stored on the iPad; the host list follows. */
+function LocationPicker({ onChoose }: { onChoose: (l: LocationId) => void }) {
+  return (
+    <div className="login">
+      <h1>Waar staat deze iPad? | Where is this iPad?</h1>
+      <div className="locpick">
+        {(["beurs", "alchemist"] as const).map((l) => (
+          <button key={l} className="go" onClick={() => onChoose(l)}>
+            {l === "beurs" ? "Beurs" : "Alchemist"}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
