@@ -1,0 +1,611 @@
+From c35359437fcc56b48de9abb6ba113e5112f2a41e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 13:42:54 +0000
+Subject: [PATCH 1/2] Menu Solo row: the pay-step Solo drawing with the status
+ light; Help: On Call removed
+
+- SoloArt moved to src/components/SoloArt.tsx (unchanged drawing), used by the pay step, the reader
+  picker and now the Solo row in Settings (light on its corner, dimmed when not connected)
+- Help: On Call question, captains list and phone links removed; /api/help no longer reads OS
+  app_settings 'cockpit_on_call'; parseOnCall, linkPhones, CAPTAIN_ROOMS, .helptext CSS and their
+  tests removed; 'meld het bij On Call' -> 'meld het de manager' (Rik, 2026-12-16)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/app/api/help/route.ts    | 36 +++++++++++---------------
+ src/app/globals.css          |  9 ++++---
+ src/components/AppFooter.tsx |  9 +++++--
+ src/components/HelpModal.tsx | 49 +++---------------------------------
+ src/components/HostApp.tsx   | 25 +-----------------
+ src/components/SoloArt.tsx   | 23 +++++++++++++++++
+ src/lib/help.ts              | 47 ++--------------------------------
+ tests/help.test.ts           | 27 +-------------------
+ 8 files changed, 58 insertions(+), 167 deletions(-)
+ create mode 100644 src/components/SoloArt.tsx
+
+diff --git a/src/app/api/help/route.ts b/src/app/api/help/route.ts
+index ce6be49..1b286ff 100644
+--- a/src/app/api/help/route.ts
++++ b/src/app/api/help/route.ts
+@@ -1,36 +1,30 @@
+ import { NextResponse } from "next/server";
+-import { commissionLines, parseOnCall, type CommissionLine, type CommissionRuleRow, type OnCall } from "@/lib/help";
++import { commissionLines, type CommissionLine, type CommissionRuleRow } from "@/lib/help";
+ import { amsterdamDate } from "@/lib/l1nda";
+ import { osDbConnection } from "@/lib/os-db";
+ 
+ export const dynamic = "force-dynamic";
+ 
+-// GET /api/help: the two live answers in the host Help (Rik, 2026-12-15), read-only from Sherlocked OS.
++// GET /api/help: the live answer in the host Help (Rik, 2026-12-15), read-only from Sherlocked OS.
+ // - commission: latest rule per category from aftersales_commission_rules (never written here)
+-// - onCall: app_settings key 'cockpit_on_call' (text + room captains; never who saved it)
+-// Cached 60 s per instance. Any failure answers null for that part: the tablet then shows its fixed
+-// texts and a neutral fallback, never an error page.
++// On Call (app_settings 'cockpit_on_call') is no longer read: removed from the Help (Rik, 2026-12-16).
++// Cached 60 s per instance. Any failure answers null: the tablet then shows its fixed texts and a
++// neutral fallback, never an error page.
+ 
+-type HelpData = { commission: CommissionLine[] | null; onCall: OnCall | null; onCallSet: boolean | null };
++type HelpData = { commission: CommissionLine[] | null };
+ let cache: { at: number; data: HelpData } | null = null;
+ const TTL_MS = 60_000;
+ 
+ async function read(): Promise<HelpData> {
+-  if (!(process.env.DATABASE_URL ?? "").trim()) return { commission: null, onCall: null, onCallSet: null };
++  if (!(process.env.DATABASE_URL ?? "").trim()) return { commission: null };
+   const sql = await osDbConnection();
+-  const [rules, onCall] = await Promise.allSettled([
+-    sql.query(`select category_id, type, value, basis, valid_from from aftersales_commission_rules`, []),
+-    sql.query(`select json from app_settings where key = $1`, ["cockpit_on_call"]),
+-  ]);
+-  if (rules.status === "rejected") console.error("help: commission rules unreadable", rules.reason instanceof Error ? rules.reason.message.slice(0, 120) : "error");
+-  if (onCall.status === "rejected") console.error("help: on call unreadable", onCall.reason instanceof Error ? onCall.reason.message.slice(0, 120) : "error");
+-  const onCallRow = onCall.status === "fulfilled" ? onCall.value[0] : undefined;
+-  return {
+-    commission: rules.status === "fulfilled" ? commissionLines(rules.value as CommissionRuleRow[], amsterdamDate(new Date())) : null,
+-    onCall: onCallRow ? parseOnCall(onCallRow.json) : null,
+-    // false: OS has no saved On Call list yet ("nog niet ingevuld"); null: could not be read.
+-    onCallSet: onCall.status === "fulfilled" ? !!(onCallRow && parseOnCall(onCallRow.json)) : null,
+-  };
++  try {
++    const rules = await sql.query(`select category_id, type, value, basis, valid_from from aftersales_commission_rules`, []);
++    return { commission: commissionLines(rules as CommissionRuleRow[], amsterdamDate(new Date())) };
++  } catch (e) {
++    console.error("help: commission rules unreadable", e instanceof Error ? e.message.slice(0, 120) : "error");
++    return { commission: null };
++  }
+ }
+ 
+ export async function GET() {
+@@ -39,7 +33,7 @@ export async function GET() {
+       cache = { at: Date.now(), data: await read() };
+     } catch (e) {
+       console.error("help: OS unreachable", e instanceof Error ? e.message.slice(0, 120) : "error");
+-      return NextResponse.json({ commission: null, onCall: null, onCallSet: null } satisfies HelpData, { headers: { "Cache-Control": "no-store" } });
++      return NextResponse.json({ commission: null } satisfies HelpData, { headers: { "Cache-Control": "no-store" } });
+     }
+   }
+   return NextResponse.json(cache.data, { headers: { "Cache-Control": "no-store" } });
+diff --git a/src/app/globals.css b/src/app/globals.css
+index f7c0e2b..70212a7 100644
+--- a/src/app/globals.css
++++ b/src/app/globals.css
+@@ -322,7 +322,11 @@ input.codedisplay::placeholder{color:var(--line)}
+ .setbtn svg{width:18px;height:18px}
+ .setbtn:hover{border-color:var(--gold)}
+ .whoname{font-size:18px;display:block}
+-.solorow{cursor:default;gap:8px}
++.solorow{cursor:default;gap:4px 14px;display:grid;grid-template-columns:auto 1fr;align-items:center;text-align:left}
++.solorow>.soloicon{grid-row:1 / span 3;position:relative;width:52px;height:56px}
++.solorow .soloart{width:52px;height:56px;margin:0;display:block}
++.solorow .soloicon .dot{position:absolute;right:-5px;top:-5px;width:16px;height:16px;box-shadow:0 0 0 3px var(--tile)}
++.solorow>.solohead,.solorow>.solostate,.solorow>.solodevice{grid-column:2}
+ .solohead{display:flex;align-items:center;gap:10px}
+ .solostate{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:15px}
+ .solostate span{font-size:15px;color:var(--ink)}
+@@ -341,11 +345,8 @@ input.codedisplay::placeholder{color:var(--line)}
+ .helpq{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 16px;background:none;border:0;color:inherit;font-size:16px;font-weight:700;text-align:left;cursor:pointer}
+ .helpa{padding:0 16px 14px;text-align:left}
+ .helpa .note{text-align:left}
+-.helptext,.helptext span{color:var(--ink)}
+ .helpsteps{margin:0;padding-left:20px;display:grid;gap:4px;font-size:15px}
+ .helplist{margin:0 0 8px;padding-left:18px;display:grid;gap:4px;font-size:15px}
+-.helptext{white-space:pre-line;margin:0 0 8px;font-size:15px}
+-.helptext a{color:var(--gold2);font-weight:700}
+ 
+ /* Voucher cards (Rik, 2026-12-15): two columns, taller, content at the top, coverage line at the bottom. */
+ .vgrid2{grid-template-columns:repeat(2,minmax(0,1fr));max-width:900px;row-gap:18px}
+diff --git a/src/components/AppFooter.tsx b/src/components/AppFooter.tsx
+index 5137e12..160a16a 100644
+--- a/src/components/AppFooter.tsx
++++ b/src/components/AppFooter.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { SoloArt } from "./SoloArt";
+ import type { Lang } from "@/lib/i18n";
+ import type { Theme } from "@/lib/host-prefs";
+ import { BUILD_SHA, hardRefresh } from "./ServiceWorker";
+@@ -165,8 +166,12 @@ function SoloRow(props: { readerId: string | null; readerName: string | null; de
+             : L("Controleren…", "Checking…");
+   return (
+     <div className="menuitem solorow">
++      {/* The same drawn Solo as on the pay step (Rik, 2026-12-16), with the status light on its corner. */}
++      <span className="soloicon" aria-hidden="true">
++        <SoloArt online={light?.label === "not_connected" ? false : null} />
++        <span className={`dot ${light?.color ?? "grey"}`} />
++      </span>
+       <div className="solohead">
+-        <span className={`dot ${light?.color ?? "grey"}`} aria-hidden="true" />
+         <b>{props.readerName ? `Solo: ${props.readerName}` : "Solo"}</b>
+       </div>
+       <div className="solostate">
+@@ -188,7 +193,7 @@ function SoloRow(props: { readerId: string | null; readerName: string | null; de
+           </button>
+         )}
+       </div>
+-      {props.deviceName && <span>{props.deviceName}</span>}
++      {props.deviceName && <span className="solodevice">{props.deviceName}</span>}
+     </div>
+   );
+ }
+diff --git a/src/components/HelpModal.tsx b/src/components/HelpModal.tsx
+index dcfe141..b0b0bf7 100644
+--- a/src/components/HelpModal.tsx
++++ b/src/components/HelpModal.tsx
+@@ -1,14 +1,14 @@
+ "use client";
+ 
+ import { useEffect, useState } from "react";
+-import { commissionText, linkPhones, paidCommission, type CommissionLine, type OnCall } from "@/lib/help";
++import { commissionText, paidCommission, type CommissionLine } from "@/lib/help";
+ 
+ // Host help for problems (Rik, 2026-12-15), behind Help in the menu. Short tap-to-open questions with
+-// 2-3 steps. Two answers are live from OS (/api/help): commission per category and the On Call list.
++// 2-3 steps. One answer is live from OS (/api/help): commission per category. On Call removed (Rik, 2026-12-16).
+ // The guest chat ("Vragen?") on the voucher screen is separate and unchanged.
+ 
+ type L = (nl: string, en: string) => string;
+-type HelpData = { commission: CommissionLine[] | null; onCall: OnCall | null; onCallSet: boolean | null };
++type HelpData = { commission: CommissionLine[] | null };
+ 
+ const CATEGORY_NAME: Record<string, [string, string]> = {
+   players: ["Players", "Players"],
+@@ -18,7 +18,6 @@ const CATEGORY_NAME: Record<string, [string, string]> = {
+   specials: ["Specials", "Specials"],
+   free_amount: ["Vrij bedrag", "Free amount"],
+ };
+-const ROOM_NAME: Record<string, string> = { vault: "The Vault", architect: "The Architect", alchemist: "The Alchemist", "brain-fog": "Sherlock's Brain Fog" };
+ 
+ function Steps({ items }: { items: string[] }) {
+   return (
+@@ -30,22 +29,6 @@ function Steps({ items }: { items: string[] }) {
+   );
+ }
+ 
+-function PhoneText({ text }: { text: string }) {
+-  return (
+-    <p className="helptext">
+-      {linkPhones(text).map((p, i) =>
+-        p.kind === "tel" ? (
+-          <a key={i} href={p.href}>
+-            {p.value}
+-          </a>
+-        ) : (
+-          <span key={i}>{p.value}</span>
+-        ),
+-      )}
+-    </p>
+-  );
+-}
+-
+ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () => void }) {
+   const L: L = (nl, en) => (lang === "en" ? en : nl);
+   const [open, setOpen] = useState<number | null>(null);
+@@ -59,29 +42,6 @@ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () =>
+       .finally(() => setLoaded(true));
+   }, []);
+ 
+-  const onCall = (
+-    <>
+-      {data?.onCall ? (
+-        <>
+-          {data.onCall.text && <PhoneText text={data.onCall.text} />}
+-          {data.onCall.captains.length > 0 && (
+-            <ul className="helplist">
+-              {data.onCall.captains.map((c) => (
+-                <li key={c.room}>
+-                  {ROOM_NAME[c.room]}: <b>{c.name}</b>
+-                </li>
+-              ))}
+-            </ul>
+-          )}
+-        </>
+-      ) : (
+-        <p className="note">
+-          {!loaded ? L("Laden…", "Loading…") : data?.onCallSet === false ? L("On Call-lijst nog niet ingevuld in OS.", "On Call list not filled in yet in OS.") : L("On Call-lijst nu niet te laden. Vraag het een collega.", "On Call list cannot be loaded now. Ask a colleague.")}
+-        </p>
+-      )}
+-    </>
+-  );
+-
+   const items: { q: string; body: React.ReactNode }[] = [
+     {
+       q: L("Solo verbindt niet", "Solo does not connect"),
+@@ -97,7 +57,7 @@ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () =>
+     },
+     {
+       q: L("Gast betaalde, app zegt van niet", "Guest paid, the app says no"),
+-      body: <Steps items={[L("Tik “Controleer betaling”.", "Tap “Check payment”."), L("Nog steeds niet: noteer tijd en bedrag en meld het bij On Call.", "Still not: note the time and amount and tell On Call.")]} />,
++      body: <Steps items={[L("Tik “Controleer betaling”.", "Tap “Check payment”."), L("Nog steeds niet: noteer tijd en bedrag en meld het de manager.", "Still not: note the time and amount and tell the manager.")]} />,
+     },
+     {
+       q: L("Artikel of maat op", "Item or size sold out"),
+@@ -154,7 +114,6 @@ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () =>
+       q: L("“No access”", "“No access”"),
+       body: <Steps items={[L("Zet de iPad op de Beurs-wifi.", "Put the iPad on the Beurs wifi."), L("Tik Refresh.", "Tap Refresh.")]} />,
+     },
+-    { q: L("Ander probleem: bel On Call", "Other problem: call On Call"), body: onCall },
+   ];
+ 
+   return (
+diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
+index e3c54a2..f9a4ad4 100644
+--- a/src/components/HostApp.tsx
++++ b/src/components/HostApp.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { SoloArt } from "./SoloArt";
+ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import {
+   LOCATIONS,
+@@ -2248,30 +2249,6 @@ function RepairStep({ onDone, stuck }: { onDone: () => void; stuck?: string | nu
+   );
+ }
+ 
+-/** A drawn SumUp Solo: light touch screen with the contactless sign, in its bumper. Dimmed when offline. */
+-function SoloArt({ online }: { online: boolean | null }) {
+-  return (
+-    <svg className={`soloart ${online === false ? "off" : ""}`} viewBox="0 0 120 128" aria-hidden="true">
+-      <rect x="4" y="6" width="112" height="116" rx="18" className="bumper" />
+-      <rect x="14" y="16" width="92" height="96" rx="6" className="screen" />
+-      <g className="ink" fill="none" strokeWidth="3" strokeLinecap="round">
+-        <ellipse cx="60" cy="68" rx="27" ry="17" strokeWidth="1.5" />
+-        <path d="M44 62a9 9 0 0 1 0 12" />
+-        <path d="M50 58a15 15 0 0 1 0 20" />
+-        <path d="M56 54a21 21 0 0 1 0 28" />
+-        <rect x="63" y="60" width="13" height="9" rx="2" transform="rotate(20 69 64)" />
+-        <path d="M70 72l14 6M76 62l12 16" />
+-      </g>
+-      <g className="dots">
+-        <circle cx="33" cy="102" r="2.4" />
+-        <circle cx="51" cy="102" r="2.4" fill="none" strokeWidth="1.2" />
+-        <circle cx="69" cy="102" r="2.4" fill="none" strokeWidth="1.2" />
+-        <circle cx="87" cy="102" r="2.4" fill="none" strokeWidth="1.2" />
+-      </g>
+-    </svg>
+-  );
+-}
+-
+ // This tablet's reader: chosen once from the paired Solos, changed only on purpose.
+ // Always bilingual (English | Dutch): the picker is also seen before anyone has chosen a language.
+ function ReaderModal({
+diff --git a/src/components/SoloArt.tsx b/src/components/SoloArt.tsx
+new file mode 100644
+index 0000000..0a280f5
+--- /dev/null
++++ b/src/components/SoloArt.tsx
+@@ -0,0 +1,23 @@
++/** A drawn SumUp Solo: light touch screen with the contactless sign, in its bumper. Dimmed when offline. */
++export function SoloArt({ online }: { online: boolean | null }) {
++  return (
++    <svg className={`soloart ${online === false ? "off" : ""}`} viewBox="0 0 120 128" aria-hidden="true">
++      <rect x="4" y="6" width="112" height="116" rx="18" className="bumper" />
++      <rect x="14" y="16" width="92" height="96" rx="6" className="screen" />
++      <g className="ink" fill="none" strokeWidth="3" strokeLinecap="round">
++        <ellipse cx="60" cy="68" rx="27" ry="17" strokeWidth="1.5" />
++        <path d="M44 62a9 9 0 0 1 0 12" />
++        <path d="M50 58a15 15 0 0 1 0 20" />
++        <path d="M56 54a21 21 0 0 1 0 28" />
++        <rect x="63" y="60" width="13" height="9" rx="2" transform="rotate(20 69 64)" />
++        <path d="M70 72l14 6M76 62l12 16" />
++      </g>
++      <g className="dots">
++        <circle cx="33" cy="102" r="2.4" />
++        <circle cx="51" cy="102" r="2.4" fill="none" strokeWidth="1.2" />
++        <circle cx="69" cy="102" r="2.4" fill="none" strokeWidth="1.2" />
++        <circle cx="87" cy="102" r="2.4" fill="none" strokeWidth="1.2" />
++      </g>
++    </svg>
++  );
++}
+diff --git a/src/lib/help.ts b/src/lib/help.ts
+index 22cf350..40b01d9 100644
+--- a/src/lib/help.ts
++++ b/src/lib/help.ts
+@@ -1,10 +1,9 @@
+-// Host help (Rik, 2026-12-15): pure helpers for the two live answers in the menu's Help.
++// Host help (Rik, 2026-12-15): pure helpers for the live commission answer in the menu's Help.
+ // - Commission per category from OS aftersales_commission_rules (read-only): the latest rule with
+ //   valid_from <= today per category; no rule = no commission. Rule shape as OS writes it
+ //   (crm-portal src/lib/aftersales-model.ts): type "amount" (value in cents per item) or "percent"
+ //   (value in basis points, basis "gross" incl. VAT or "net" excl. VAT).
+-// - On Call from OS app_settings key 'cockpit_on_call': { text, captains{vault,architect,alchemist,
+-//   "brain-fog"}, updatedAt, updatedBy, cockpitVersion }. updatedBy (an email) is never passed on.
++// On Call was removed from the Help (Rik, 2026-12-16).
+ 
+ export const COMMISSION_CATEGORIES = ["players", "vouchers", "clothing", "shop", "specials", "free_amount"] as const;
+ export type CommissionCategory = (typeof COMMISSION_CATEGORIES)[number];
+@@ -50,45 +49,3 @@ export function commissionText(line: CommissionLine, lang: "nl" | "en"): string
+   if (lang === "en") return `${pct}% of the price ${r.basis === "net" ? "excl." : "incl."} VAT`;
+   return `${pct}% van de prijs ${r.basis === "net" ? "excl." : "incl."} btw`;
+ }
+-
+-export const CAPTAIN_ROOMS = ["vault", "architect", "alchemist", "brain-fog"] as const;
+-export type OnCall = { text: string; captains: { room: (typeof CAPTAIN_ROOMS)[number]; name: string }[] };
+-
+-/** The On Call setting as the host may see it, or null when there is none to show. Never updatedBy. */
+-export function parseOnCall(json: unknown): OnCall | null {
+-  const raw = typeof json === "string" ? safeJson(json) : json;
+-  if (!raw || typeof raw !== "object") return null;
+-  const o = raw as Record<string, unknown>;
+-  const text = typeof o.text === "string" ? o.text.trim() : "";
+-  const c = (o.captains && typeof o.captains === "object" ? o.captains : {}) as Record<string, unknown>;
+-  const captains = CAPTAIN_ROOMS.flatMap((room) => {
+-    const name = typeof c[room] === "string" ? (c[room] as string).trim() : "";
+-    return name ? [{ room, name: name.slice(0, 80) }] : [];
+-  });
+-  if (!text && !captains.length) return null;
+-  return { text: text.slice(0, 2000), captains };
+-}
+-
+-function safeJson(s: string): unknown {
+-  try {
+-    return JSON.parse(s);
+-  } catch {
+-    return null;
+-  }
+-}
+-
+-/** Text split into plain parts and phone numbers (for tel: links). Keeps newlines in the text parts. */
+-export function linkPhones(text: string): { kind: "text" | "tel"; value: string; href?: string }[] {
+-  const out: { kind: "text" | "tel"; value: string; href?: string }[] = [];
+-  const re = /\+?\d[\d \-()]{6,}\d/g;
+-  let last = 0;
+-  for (const m of text.matchAll(re)) {
+-    const digits = m[0].replace(/[^\d+]/g, "");
+-    if (digits.replace("+", "").length < 8) continue;
+-    if (m.index! > last) out.push({ kind: "text", value: text.slice(last, m.index) });
+-    out.push({ kind: "tel", value: m[0], href: `tel:${digits}` });
+-    last = m.index! + m[0].length;
+-  }
+-  if (last < text.length) out.push({ kind: "text", value: text.slice(last) });
+-  return out;
+-}
+diff --git a/tests/help.test.ts b/tests/help.test.ts
+index 50d6833..a2cb55a 100644
+--- a/tests/help.test.ts
++++ b/tests/help.test.ts
+@@ -1,5 +1,5 @@
+ import { describe, expect, it } from "vitest";
+-import { commissionLines, commissionText, linkPhones, paidCommission, parseOnCall } from "@/lib/help";
++import { commissionLines, commissionText, paidCommission } from "@/lib/help";
+ 
+ describe("commission per category (OS aftersales_commission_rules)", () => {
+   const rows = [
+@@ -35,31 +35,6 @@ describe("commission per category (OS aftersales_commission_rules)", () => {
+   });
+ });
+ 
+-describe("On Call (OS app_settings 'cockpit_on_call')", () => {
+-  it("text and filled captains; never updatedBy", () => {
+-    const r = parseOnCall({ text: "Rik 06 1234 5678\nNa 22:00 Sanne", captains: { vault: "Sanne", architect: " ", alchemist: "Joris", "brain-fog": "" }, updatedAt: "x", updatedBy: "someone@example.com", cockpitVersion: 3 });
+-    expect(r).toEqual({ text: "Rik 06 1234 5678\nNa 22:00 Sanne", captains: [{ room: "vault", name: "Sanne" }, { room: "alchemist", name: "Joris" }] });
+-    expect(JSON.stringify(r)).not.toContain("example.com");
+-  });
+-  it("accepts a JSON string; nothing to show is null", () => {
+-    expect(parseOnCall(JSON.stringify({ text: "Bel Rik" }))?.text).toBe("Bel Rik");
+-    expect(parseOnCall(null)).toBeNull();
+-    expect(parseOnCall({ text: "  ", captains: {} })).toBeNull();
+-    expect(parseOnCall("not json")).toBeNull();
+-  });
+-});
+-
+-describe("phone numbers as tel: links", () => {
+-  it("finds Dutch and international numbers, keeps the rest", () => {
+-    const parts = linkPhones("Rik 06 1234 5678\nAlchemist: +31 20 123 4567, om 22:00");
+-    expect(parts.filter((p) => p.kind === "tel").map((p) => p.href)).toEqual(["tel:0612345678", "tel:+31201234567"]);
+-    expect(parts.map((p) => p.value).join("")).toBe("Rik 06 1234 5678\nAlchemist: +31 20 123 4567, om 22:00");
+-  });
+-  it("leaves times and short numbers alone", () => {
+-    expect(linkPhones("Na 22:00 tot 23:30, kamer 12").every((p) => p.kind === "text")).toBe(true);
+-  });
+-});
+-
+ describe("Help shows only what is paid out (Rik, 2026-12-15)", () => {
+   it("today's rules give one line: Vouchers € 10", () => {
+     const rows = ["vouchers:1000", "clothing:0", "shop:0", "specials:0"].map((x) => ({ category_id: x.split(":")[0], type: "amount", value: Number(x.split(":")[1]), valid_from: "2026-12-01" }));
+-- 
+2.43.0
+
+
+From c08e3adf15a8c6dca3c1380dec6906a41ae60f08 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 16:31:42 +0000
+Subject: [PATCH 2/2] Remove hard references to the deleted TEST-VOUCHER
+ (238525) and R3 test customer (7373968)
+
+- TEST_SKUS is empty in production config; buildCatalogue takes an optional testSkus for tests
+- tests use neutral fake ids (900001 / 7000001); phase0 spike script now requires --sku
+- comments note the deletion (quinbook stream, 2026-12-16)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ scripts/phase0/e2e-voucher-spike.mjs |  4 +++-
+ src/config/app.ts                    |  4 ++--
+ src/lib/catalogue/build.ts           |  4 ++--
+ src/lib/quinbook/orders.ts           |  2 +-
+ tests/catalogue.test.ts              | 15 ++++++++++-----
+ tests/r3-voucher-email.test.ts       |  8 ++++----
+ tests/scan.test.ts                   |  4 ++--
+ 7 files changed, 24 insertions(+), 17 deletions(-)
+
+diff --git a/scripts/phase0/e2e-voucher-spike.mjs b/scripts/phase0/e2e-voucher-spike.mjs
+index 03ba915..d4dc856 100644
+--- a/scripts/phase0/e2e-voucher-spike.mjs
++++ b/scripts/phase0/e2e-voucher-spike.mjs
+@@ -24,7 +24,9 @@ import { randomUUID } from "node:crypto";
+ import { api as qb, flagValue, hasFlag, isExecute, requireRiksOk, saveJson, show, startLog } from "./lib.mjs";
+ import { api as su, merchantCode, redact } from "./sumup-lib.mjs";
+ 
+-const SKU = Number(flagValue("--sku", "238525")); // TEST-VOUCHER
++// No default: TEST-VOUCHER (238525) was deleted in Quinbook on 2026-12-16; pass --sku of a current test item.
++const SKU = Number(flagValue("--sku", ""));
++if (!Number.isInteger(SKU) || SKU <= 0) throw new Error("--sku <iSku of a TEST- item> is required");
+ const CUSTOMER = Number(flagValue("--customer", "6736797")); // Newground TEST
+ const MAX_EUR = 1.0;
+ const cmd = process.argv[2];
+diff --git a/src/config/app.ts b/src/config/app.ts
+index f8af912..f27ac8f 100644
+--- a/src/config/app.ts
++++ b/src/config/app.ts
+@@ -68,9 +68,9 @@ export const HOSTS: Host[] = [
+ 
+ /**
+  * Quinbook items shown in the Test category (test hosts only) by iSku, whatever their Quinbook
+- * category. 238525 = TEST-VOUCHER, EUR 1.00 price and value, for the EUR 1 real-payment test.
++ * category. Empty: TEST-VOUCHER (238525) was deleted in Quinbook on 2026-12-16 (quinbook stream).
+  */
+-export const TEST_SKUS: number[] = [238525];
++export const TEST_SKUS: number[] = [];
+ 
+ /**
+  * VAT rate (%) per Quinbook tax group. The live stock API returns taxrate 0 for every item, so the
+diff --git a/src/lib/catalogue/build.ts b/src/lib/catalogue/build.ts
+index 6644307..74f47b3 100644
+--- a/src/lib/catalogue/build.ts
++++ b/src/lib/catalogue/build.ts
+@@ -126,7 +126,7 @@ export function buildRoomPrices(items: QuinbookStockItem[]): RoomPriceRow[] {
+ 
+ export function buildCatalogue(
+   stock: QuinbookStockResponse,
+-  opts: { source: "demo" | "live"; now?: Date; categories?: AppCategory[] },
++  opts: { source: "demo" | "live"; now?: Date; categories?: AppCategory[]; testSkus?: number[] },
+ ): Catalogue {
+   const categories = opts.categories ?? CATEGORIES;
+   const warnings: string[] = [];
+@@ -143,7 +143,7 @@ export function buildCatalogue(
+     if (cat.flow) continue; // flows (Players) have no items of their own
+     const qbCats = [...new Set(cat.quinbook.map((n) => byName.get(n.toLowerCase())).filter((c) => !!c))];
+     // Test items by iSku, whatever their Quinbook category (TEST_SKUS; Test is shown to test hosts only).
+-    const pinned = new Set(cat.id === "test" ? TEST_SKUS : []);
++    const pinned = new Set(cat.id === "test" ? (opts.testSkus ?? TEST_SKUS) : []);
+     if (!qbCats.length) {
+       warnings.push(`App category "${cat.name}": none of the Quinbook categories ${cat.quinbook.map((n) => `"${n}"`).join(", ")} exist`);
+       if (!pinned.size) continue;
+diff --git a/src/lib/quinbook/orders.ts b/src/lib/quinbook/orders.ts
+index f0547ae..8359f36 100644
+--- a/src/lib/quinbook/orders.ts
++++ b/src/lib/quinbook/orders.ts
+@@ -52,7 +52,7 @@ const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim()
+  *      typed by the host) goes to the Quinbook customer with that email (found via GET /v2/order?search=),
+  *      else the checkout creates one from { firstName, lastName, emailAddress, language }; silent: false,
+  *      so Quinbook mails the confirmation + voucher PDF to that address. Proven by the quinbook stream
+- *      (docs/streams/quinbook.md "R3 live proof": order 11938021, new iCustomer 7373968).
++ *      (docs/streams/quinbook.md "R3 live proof": order 11938021, new iCustomer 7373968, deleted 2026-12-16).
+  * Anything else is refused before the Solo by refusal() below, and book() throws as a last guard.
+  */
+ export type CustomerRoute =
+diff --git a/tests/catalogue.test.ts b/tests/catalogue.test.ts
+index 53760d4..8c8c5fc 100644
+--- a/tests/catalogue.test.ts
++++ b/tests/catalogue.test.ts
+@@ -184,18 +184,23 @@ describe("hats renamed to 'Hat | Black' / 'Hat | Blue' (Rik, 2026-12-09)", () =>
+   });
+ });
+ 
+-describe("TEST_SKUS: TEST-VOUCHER in Test for test hosts only (2026-12-10)", () => {
++describe("TEST_SKUS: pinned test items in Test for test hosts only (2026-12-10)", () => {
+   const stock: QuinbookStockResponse = {
+     categories: [{ iStockCategory: 5548, name: "Aftersale Specials", sort: 0 }] as never,
+     items: [
+-      it_({ name: "TEST-VOUCHER", price: 1, iSku: 238525, categoryIds: null, categorySorts: null, hasStock: false, totalStock: 2, type: "DIGITAL", digitalType: "VOUCHER", digitalValue: 1, taxrate: 0, iTaxgroup: 13136 } as never),
++      it_({ name: "TEST-VOUCHER", price: 1, iSku: 900001, categoryIds: null, categorySorts: null, hasStock: false, totalStock: 2, type: "DIGITAL", digitalType: "VOUCHER", digitalValue: 1, taxrate: 0, iTaxgroup: 13136 } as never),
+       it_({ name: "Other uncategorised", price: 5, categoryIds: null, categorySorts: null }),
+     ],
+   } as never;
+-  const c = buildCatalogue(stock, { source: "live" });
+-  it("lists sku 238525 in Test even without a Quinbook category, and nothing else uncategorised", () => {
++  const c = buildCatalogue(stock, { source: "live", testSkus: [900001] });
++  it("production pins nothing since TEST-VOUCHER 238525 was deleted (2026-12-16)", async () => {
++    const { TEST_SKUS } = await import("@/config/app");
++    expect(TEST_SKUS).toEqual([]);
++    expect(buildCatalogue(stock, { source: "live" }).products.some((p) => p.category === "test" && p.name === "TEST-VOUCHER")).toBe(false);
++  });
++  it("lists a pinned sku in Test even without a Quinbook category, and nothing else uncategorised", () => {
+     const test = c.products.filter((p) => p.category === "test");
+-    expect(test.flatMap((p) => p.variants.map((v) => v.sku))).toEqual([238525]);
++    expect(test.flatMap((p) => p.variants.map((v) => v.sku))).toEqual([900001]);
+     expect(c.products.some((p) => p.name === "Other uncategorised")).toBe(false);
+     expect(test[0].variants[0].stock).toBeNull(); // hasStock false: not limited
+   });
+diff --git a/tests/r3-voucher-email.test.ts b/tests/r3-voucher-email.test.ts
+index db5b3c1..b5cddcb 100644
+--- a/tests/r3-voucher-email.test.ts
++++ b/tests/r3-voucher-email.test.ts
+@@ -12,7 +12,7 @@ vi.mock("@/lib/quinbook/client", () => ({
+   quinbookWrite: async (method: string, path: string, body: unknown) => {
+     calls.push({ method, path, body });
+     if (path === "/v2/order/cart/items") return { iCart: 9 };
+-    if (path.endsWith("/checkout")) return { iOrder: 555, iCustomer: 7373968 };
++    if (path.endsWith("/checkout")) return { iOrder: 555, iCustomer: 7000001 };
+     return {};
+   },
+ }));
+@@ -25,7 +25,7 @@ afterEach(() => {
+   calls.length = 0;
+   searchRows = [];
+ });
+-const voucherLine = { key: "item:1", itemId: 1, sku: 238525, qty: 1, priceCents: 8500, creditCents: 10000, kind: "voucher", category: "vouchers", name: "Voucher", size: null, taxRate: 9 } as unknown as QuotedLine;
++const voucherLine = { key: "item:1", itemId: 1, sku: 900001, qty: 1, priceCents: 8500, creditCents: 10000, kind: "voucher", category: "vouchers", name: "Voucher", size: null, taxRate: 9 } as unknown as QuotedLine;
+ const merchLine = { ...voucherLine, key: "item:2", itemId: 2, sku: 111, kind: "merch", creditCents: null, priceCents: 1250 } as unknown as QuotedLine;
+ const R3 = { VOUCHER_TO_EMAIL_ENABLED: "1" };
+ 
+@@ -64,13 +64,13 @@ describe("book() with R3 (Quinbook mocked)", () => {
+   const input = { saleId: "s1", hostId: "h-anouk-bakker", location: "beurs" as const, lines: [voucherLine, merchLine], recipientEmail: "anna@example.com", recipientName: "Anna de Vries", recipientCustomerId: null, amountCents: 9750, transactionCode: "TX1" };
+   it("known email: checkout on that iCustomer, mailed", async () => {
+     vi.stubEnv("VOUCHER_TO_EMAIL_ENABLED", "1");
+-    searchRows = [{ iOrder: 77, customer: { iCustomer: 7373968, emailAddress: "anna@example.com" } }];
++    searchRows = [{ iOrder: 77, customer: { iCustomer: 7000001, emailAddress: "anna@example.com" } }];
+     await quinbookOrderBooker.book(input);
+     const search = calls.find((c) => c.path.startsWith("/v2/order?search="))!;
+     expect(search.path).toContain("search=anna%40example.com");
+     expect(search.path).toContain("dateFrom=2020-01-01");
+     const checkout = calls.find((c) => c.path.endsWith("/checkout"))!.body as { customer: unknown; silent: boolean };
+-    expect(checkout.customer).toEqual({ iCustomer: 7373968 });
++    expect(checkout.customer).toEqual({ iCustomer: 7000001 });
+     expect(checkout.silent).toBe(false);
+     expect(calls.find((c) => c.path === "/v2/order/555/payments")!.body).toMatchObject({ amount: 97.5, reference: "TX1" });
+   });
+diff --git a/tests/scan.test.ts b/tests/scan.test.ts
+index 21cd180..e26e437 100644
+--- a/tests/scan.test.ts
++++ b/tests/scan.test.ts
+@@ -6,8 +6,8 @@ import { parseScanCode, qrPayload } from "@/lib/scan";
+ 
+ describe("care card QR codes", () => {
+   it("round-trips the payload", () => {
+-    expect(qrPayload(238525)).toBe("sherlocked:sku:238525");
+-    expect(parseScanCode(qrPayload(238525))).toBe(238525);
++    expect(qrPayload(900001)).toBe("sherlocked:sku:900001");
++    expect(parseScanCode(qrPayload(900001))).toBe(900001);
+   });
+   it("accepts a bare iSku and sku:<n>, rejects anything else", () => {
+     expect(parseScanCode(" 173547 ")).toBe(173547);
+-- 
+2.43.0
+
