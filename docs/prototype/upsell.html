@@ -43,6 +43,11 @@ h2{font-size:clamp(20px,2.2vw,26px)}
 .qb{width:52px;height:52px;border-radius:12px;background:var(--tile);border:1px solid var(--line);font-size:26px;font-weight:800}
 .step b{font-size:24px;min-width:2.2ch;text-align:center}
 .rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.days{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.day{min-height:56px;min-width:92px;padding:0 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-weight:800;text-align:center}
+.day small{display:block;font-size:12px;font-weight:600;color:var(--mut)}
+.day.on{background:var(--gold);color:#16171a;border-color:var(--gold)}.day.on small{color:#16171a}
+.day[disabled]{opacity:.35;cursor:default}
 .room{background:var(--tile);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
 .room.off{opacity:.42}
 .room .why{color:var(--mut);font-size:14px}
@@ -71,31 +76,49 @@ h2{font-size:clamp(20px,2.2vw,26px)}
 <body>
 <div id="root"></div>
 <script>
-// Demo data. Prices from the Quinbook pool tables read on 2026-12-16 (Weekdays); "-15%" mirrors the
-// slot priceAdjustment {discountPerc:15} seen on some open slots today. Names and emails are fake.
+// Demo data. "Now" is Wed 16 Dec 16:05. Open slots, discounts (*15%) and host coverage mirror the live
+// Quinbook calendar and L1NDA roster read on 2026-12-16 for 16-20 Dec (23:55 placeholder slots left out).
+// Prices from the Quinbook pool tables (Weekdays / Weekends). Names and emails are fake.
 const PRICES = {
-  "The Architect": {2:149,3:149,4:159,5:169,6:179},
-  "The Vault": {4:199,5:209,6:219,7:239},
-  "The Alchemist": {2:219,3:219,4:229,5:239,6:249},
-  "Sherlock's Brain Fog": {2:90,3:120,4:140,5:150,6:165}
+  wd: {"The Architect": {2:149,3:149,4:159,5:169,6:179}, "The Vault": {4:199,5:209,6:219,7:239},
+       "The Alchemist": {2:219,3:219,4:229,5:239,6:249}, "Sherlock's Brain Fog": {2:90,3:120,4:140,5:150,6:165}},
+  we: {"The Architect": {2:159,3:159,4:169,5:179,6:189}, "The Vault": {4:209,5:219,6:229,7:249},
+       "The Alchemist": {2:239,3:239,4:239,5:249,6:259}, "Sherlock's Brain Fog": {2:90,3:120,4:140,5:150,6:165}}
 };
-const OPEN = { // open slots today after "now" (16:05), per room, in the decided room order
-  "The Architect": [{t:"17:30",inMin:85},{t:"22:00",inMin:355,disc:15}],
-  "The Vault": [{t:"22:00",inMin:355,disc:15}],
-  "The Alchemist": [],
-  "Sherlock's Brain Fog": [{t:"17:00",inMin:55,noHost:true}] // open in Quinbook, but no host rostered in L1NDA
-};
+const ROOMS = ["The Architect", "The Vault", "The Alchemist", "Sherlock's Brain Fog"]; // decided room order
+const x = (t, o = {}) => ({t, ...o});
+const DAYS = [ // noHost: open in Quinbook, but no host rostered in L1NDA for that room and time
+  {nl:"Vandaag", sub:"wo 16", en:"Today", tier:"wd", today:true, open:{
+    "The Architect": [x("17:30",{inMin:85}), x("22:00",{inMin:355,disc:15})],
+    "The Vault": [x("22:00",{inMin:355,disc:15})], "The Alchemist": [],
+    "Sherlock's Brain Fog": [x("17:00",{inMin:55,noHost:true})]}},
+  {nl:"Morgen", sub:"do 17", en:"Tomorrow", short:"do 17 dec", tier:"wd", open:{
+    "The Architect": [x("10:00"), x("12:00"), x("14:00",{disc:15})],
+    "The Vault": [x("10:00"), x("12:00",{disc:15}), x("20:00",{disc:15}), x("22:00")],
+    "The Alchemist": [x("22:00",{disc:15})],
+    "Sherlock's Brain Fog": [x("10:00",{noHost:true}), x("12:00",{disc:15,noHost:true})]}},
+  {nl:"vr 18", sub:"dec", en:"Fri 18 Dec", short:"vr 18 dec", tier:"wd", open:{
+    "The Architect": [x("10:00",{disc:15})], "The Vault": [], "The Alchemist": [x("14:00",{disc:15})], "Sherlock's Brain Fog": []}},
+  {nl:"za 19", sub:"dec", en:"Sat 19 Dec", short:"za 19 dec", tier:"we", open:{
+    "The Architect": [x("09:00"), x("10:30"), x("12:00"), x("22:30")], "The Vault": [x("09:00"), x("22:30")],
+    "The Alchemist": [], "Sherlock's Brain Fog": []}},
+  {nl:"zo 20", sub:"dec", en:"Sun 20 Dec", short:"zo 20 dec", tier:"we", open:{
+    "The Architect": [x("09:00"), x("21:00"), x("22:30")],
+    "The Vault": [x("09:00"), x("19:30",{noHost:true}), x("21:00",{noHost:true}), x("22:30",{noHost:true})],
+    "The Alchemist": [x("10:00"), x("22:00")], "Sherlock's Brain Fog": []}}
+];
 const BOOKINGS = [
   {t:"15:00",room:"The Vault",n:5,name:"Sanne",mail:"s***@g***.com",state:"Net klaar"},
   {t:"14:30",room:"The Alchemist",n:4,name:"Tom",mail:"t***@h***.nl",state:"Net klaar"},
   {t:"16:00",room:"The Architect",n:3,name:"Lisa",mail:"l***@o***.com",state:"Speelt nu"}
 ];
-const S = {view:"players", bk:null, n:0, room:null, slot:null};
+const S = {view:"players", bk:null, n:0, day:0, room:null, slot:null};
 const eur = (v) => "€ " + v.toFixed(2).replace(".", ",");
-const price = (room, n, disc) => { const p = PRICES[room][n]; return p == null ? null : (disc ? Math.round(p * (100 - disc)) / 100 : p); };
-const fits = (room, n) => PRICES[room][n] != null;
-const staffed = (r) => OPEN[r].map((s, j) => ({...s, j})).filter((s) => !s.noHost); // Rik 2026-12-16: only with a host
-const options = (n) => Object.keys(OPEN).some((r) => fits(r, n) && staffed(r).length);
+const D = () => DAYS[S.day];
+const list = (d, r) => d.open[r].map((s, j) => ({...s, j})).filter((s) => !s.noHost); // Rik 2026-12-16: only with a host
+const fits = (d, r, n) => PRICES[d.tier][r][n] != null;
+const price = (d, r, n, disc) => { const p = PRICES[d.tier][r][n]; return disc ? Math.round(p * (100 - disc)) / 100 : p; };
+const dayHas = (d, n) => ROOMS.some((r) => fits(d, r, n) && list(d, r).length);
 const when = (m) => m < 60 ? `over ${m} min` : `over ${Math.floor(m / 60)}u${String(m % 60).padStart(2, "0")}`;
 const whenEn = (m) => m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 
@@ -106,57 +129,59 @@ function rail() {
 }
 function players() {
   return `<div class="top"><h1>Players</h1><span class="mut">Vandaag</span></div>
-  ${BOOKINGS.map((b, i) => `<div class="bk"><span class="t">${b.t}</span>
+  ${BOOKINGS.map((b, i) => { const ok = DAYS.some((d) => dayHas(d, b.n));
+    return `<div class="bk"><span class="t">${b.t}</span>
     <div><span class="r">${b.room}</span><span class="tag ${b.state === "Speelt nu" ? "live" : ""}">${b.state}</span>
     <div class="s">${b.name} · ${b.n} spelers</div></div>
-    <button class="more" data-more="${i}" ${options(b.n) ? "" : "disabled"}>${options(b.n) ? "Nog een ronde?" : "Geen plek vandaag"}</button></div>`).join("")}
-  <p class="note">Voorstel: de knop staat op elke boeking van vandaag in Players. Alleen goud als er vandaag nog een open slot is dat past bij de groepsgrootte.</p>`;
+    <button class="more" data-more="${i}" ${ok ? "" : "disabled"}>${ok ? "Nog een ronde?" : "Geen plek deze week"}</button></div>`; }).join("")}
+  <p class="note">Voorstel: de knop staat op elke boeking van vandaag in Players. Goud als er vandaag of de komende dagen een open slot met host is dat past bij de groepsgrootte.</p>`;
 }
 function pick() {
-  const b = BOOKINGS[S.bk];
+  const b = BOOKINGS[S.bk], d = D();
   return `<div class="top"><button class="back" data-go="players">‹ Terug</button><h1>Nog een ronde?</h1><span></span></div>
   <div class="sum"><div><b>${b.room}</b> · ${b.t} · ${b.name}</div>
     <div class="step"><button class="qb" data-n="-1">−</button><b>${S.n}</b><button class="qb" data-n="1">+</button><span class="mut">spelers</span></div></div>
-  <div class="rooms">${Object.keys(OPEN).map((r) => {
-    const ok = fits(r, S.n), list = staffed(r);
-    const why = !ok ? `Niet voor ${S.n} spelers` : !OPEN[r].length ? "Vol vandaag" : !list.length ? "Geen host" : "";
+  <div class="days">${DAYS.map((dd, i) => `<button class="day ${i === S.day ? "on" : ""}" data-day="${i}" ${dayHas(dd, S.n) ? "" : "disabled"}>${dd.nl}<small>${dd.sub}</small></button>`).join("")}</div>
+  <div class="rooms">${ROOMS.map((r) => {
+    const l = list(d, r);
+    const why = !fits(d, r, S.n) ? `Niet voor ${S.n} spelers` : !d.open[r].length ? "Vol" : !l.length ? "Geen host" : "";
     return `<div class="room ${why ? "off" : ""}"><h2>${r}</h2>${why ? `<div class="why">${why}</div>` :
-      list.map((s) => `<button class="slot" data-slot="${r}|${s.j}"><span>${s.t}<small>${when(s.inMin)}</small></span>
-        <span class="p">${eur(price(r, S.n, s.disc))}${s.disc ? `<span class="disc">-${s.disc}%</span>` : ""}</span></button>`).join("")}</div>`;
+      l.map((s) => `<button class="slot" data-slot="${r}|${s.j}"><span>${s.t}${d.today ? `<small>${when(s.inMin)}</small>` : ""}</span>
+        <span class="p">${eur(price(d, r, S.n, s.disc))}${s.disc ? `<span class="disc">-${s.disc}%</span>` : ""}</span></button>`).join("")}</div>`;
   }).join("")}</div>
-  <p class="note">Prijs = Quinbook-prijs voor dit aantal spelers in dit slot (incl. slotkorting). Bij boeken rekent Quinbook de prijs opnieuw uit.</p>`;
+  <p class="note">Alleen slots waarvoor een host is ingeroosterd (L1NDA). Prijs = Quinbook-prijs voor dit aantal spelers op die dag (incl. slotkorting); bij boeken rekent Quinbook opnieuw.</p>`;
 }
 function guest() {
-  const s = OPEN[S.room][S.slot], p = price(S.room, S.n, s.disc), full = PRICES[S.room][S.n];
-  return `<div class="guestv"><div class="k">One more round?</div><h1>${S.room}</h1>
-  <div class="when">Today ${s.t} · ${whenEn(s.inMin)}</div>
+  const d = D(), s = d.open[S.room][S.slot], p = price(d, S.room, S.n, s.disc), full = PRICES[d.tier][S.room][S.n];
+  return `<div class="guestv"><div class="k">${d.today ? "One more round?" : "Come back for another one?"}</div><h1>${S.room}</h1>
+  <div class="when">${d.en} ${s.t}${d.today ? ` · ${whenEn(s.inMin)}` : ""}</div>
   <div class="step"><button class="qb" data-n="-1">−</button><b>${S.n}</b><button class="qb" data-n="1">+</button><span class="mut">players</span></div>
   <div class="amt big">${s.disc ? `<s>${eur(full)}</s>` : ""}${eur(p)}</div>
   <div class="row"><button class="ghost" data-go="pick">Other time</button><button class="go" data-go="pay">Book</button></div></div>`;
 }
 function pay() {
-  const s = OPEN[S.room][S.slot];
-  return `<div class="center"><h1>Betalen</h1><div class="amt" style="font-size:44px;color:var(--gold2)">${eur(price(S.room, S.n, s.disc))}</div>
+  const d = D(), s = d.open[S.room][S.slot];
+  return `<div class="center"><h1>Betalen</h1><div class="amt" style="font-size:44px;color:var(--gold2)">${eur(price(d, S.room, S.n, s.disc))}</div>
   <div class="solo"><div><i></i>Tik of steek<br>de pas</div></div>
-  <p class="mut">Het slot is vastgezet tot de betaling klaar is.</p>
+  <p class="mut">De boeking staat al vast. Mislukt de betaling, dan vervalt hij.</p>
   <button class="go" data-go="done">Simuleer: betaald</button><button class="ghost" data-go="guest">Annuleren</button></div>`;
 }
 function done() {
-  const b = BOOKINGS[S.bk], s = OPEN[S.room][S.slot];
-  return `<div class="center"><h1>Geboekt</h1><h2>${S.room} · ${s.t}</h2><p>${S.n} spelers. Bevestiging naar ${b.mail}.</p>
+  const b = BOOKINGS[S.bk], d = D(), s = d.open[S.room][S.slot];
+  return `<div class="center"><h1>Geboekt</h1><h2>${S.room} · ${d.today ? "vandaag" : d.short} ${s.t}</h2><p>${S.n} spelers. Bevestiging naar ${b.mail}.</p>
   <button class="go" data-go="players">Klaar, uitloggen</button></div>`;
 }
 function render() {
-  const full = S.view === "guest";
-  document.getElementById("root").innerHTML = full ? guest() :
+  document.getElementById("root").innerHTML = S.view === "guest" ? guest() :
     `<div class="app">${rail()}<main class="main">${({players, pick, pay, done})[S.view]()}</main></div>`;
 }
 document.addEventListener("click", (e) => {
-  const t = e.target.closest("button"); if (!t) return;
-  if (t.dataset.more) { S.bk = +t.dataset.more; S.n = BOOKINGS[S.bk].n; S.view = "pick"; }
+  const t = e.target.closest("button"); if (!t || t.disabled) return;
+  if (t.dataset.more) { S.bk = +t.dataset.more; S.n = BOOKINGS[S.bk].n; S.day = Math.max(0, DAYS.findIndex((d) => dayHas(d, S.n))); S.view = "pick"; }
+  else if (t.dataset.day) S.day = +t.dataset.day;
   else if (t.dataset.slot) { const [r, j] = t.dataset.slot.split("|"); S.room = r; S.slot = +j; S.view = "guest"; }
   else if (t.dataset.n) { const n = S.n + +t.dataset.n; if (n >= 2 && n <= 7) S.n = n;
-    if (S.view === "guest" && !fits(S.room, S.n)) S.n -= +t.dataset.n; }
+    if (S.view === "guest" && !fits(D(), S.room, S.n)) S.n -= +t.dataset.n; }
   else if (t.dataset.go) S.view = t.dataset.go;
   render();
 });
