@@ -24,8 +24,9 @@ type OrderResponse = {
   items?: OrderItemRaw[];
   orderItems?: OrderItemRaw[];
 };
-type OrderItemRaw = { iOrderItem: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null; eventName?: string | null; name?: string | null };
-type CartResponse = { iCart: number; items: QbCartItem[] };
+type OrderItemRaw = { iOrderItem?: number; id?: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null; eventName?: string | null; name?: string | null };
+// Quinbook names line ids iCartItem / iOrderItem, on some responses just id (quinbook stream, 2026-12-16).
+type CartResponse = { iCart: number; items: (Omit<QbCartItem, "iCartItem"> & { iCartItem?: number; id?: number })[] };
 type CalculateResponse = { total: number };
 
 export type LivePlayersDelta = {
@@ -74,7 +75,7 @@ export async function calculateAddPlayers(input: {
   const order: QbOrder = {
     iOrder: raw.iOrder,
     totalPayed: raw.totalPayed,
-    items: (raw.items ?? raw.orderItems ?? []).map((i) => ({ ...i, eventName: i.eventName ?? i.name ?? null })),
+    items: (raw.items ?? raw.orderItems ?? []).map((i) => ({ ...i, iOrderItem: Number(i.iOrderItem ?? i.id), eventName: i.eventName ?? i.name ?? null })),
   };
   const room = pickRoomItem(order, input.iOrderItem ?? roomAtStart(order, input.startMinutes));
   if (input.expectFrom !== undefined && room.quantity !== input.expectFrom)
@@ -91,7 +92,9 @@ export async function calculateAddPlayers(input: {
     throw new PlayersError(`Could not open a cart for order ${order.iOrder}`, "QUINBOOK");
   }
   try {
-    const line = matchCartLine(cart.items, room, roomItems(order.items).length === 1);
+    const cartItems: QbCartItem[] = (cart.items ?? []).map((c) => ({ ...c, iCartItem: Number(c.iCartItem ?? c.id) }));
+    const line = matchCartLine(cartItems, room, roomItems(order.items).length === 1);
+    if (!Number.isInteger(line.iCartItem) || line.iCartItem <= 0) throw new PlayersError("Quinbook cart line has no id.", "CART_MISMATCH");
     await quinbookWrite("PATCH", `/v2/order/cart/${cart.iCart}/items/${line.iCartItem}`, { quantity: newQty });
     const calc = await quinbookGet<CalculateResponse>(`/v2/order/cart/${cart.iCart}/calculate`);
     const newTotalCents = Math.round(calc.total * 100);
