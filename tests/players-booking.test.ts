@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Players booking after payment (PLAYERS_ENABLED, Rik 2026-12-16). Quinbook mocked: never called live.
 type Call = { method: string; path: string; body?: unknown; key?: string };
 const calls: Call[] = [];
+let idStyle = false;
 const q = {
   quantity: 4,
   total: 229, // after the PATCH
@@ -25,14 +26,14 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
         totalPayed: q.totalPayed,
         customer: { iCustomer: 6736797 },
         items: [
-          { iOrderItem: 1, iSku: 214746, quantity: q.quantity, slotStart: "2026-12-16 19:00:00", eventName: "The Alchemist" },
-          { iOrderItem: 2, iSku: 999, quantity: 1, slotStart: null, eventName: "Fee" },
+          { ...(idStyle ? { id: 1 } : { iOrderItem: 1 }), iSku: 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00", eventName: "The Alchemist" },
+          { ...(idStyle ? { id: 2 } : { iOrderItem: 2 }), iSku: 999, quantity: 1, slotStart: null, eventName: "Fee" },
         ],
       };
     },
     quinbookWrite: async (method: string, path: string, body?: unknown, key?: string) => {
       calls.push({ method, path, body, key });
-      if (path.endsWith("/to-cart")) return { iCart: 24379, items: [{ iCartItem: 44029, iSku: 214746, quantity: q.quantity, slotStart: "2026-12-16 19:00:00" }] };
+      if (path.endsWith("/to-cart")) return { iCart: 24379, items: [{ ...(idStyle ? { id: 44029 } : { iCartItem: 44029 }), iSku: 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00" }] };
       if (path.endsWith("/checkout")) {
         const e = q.checkoutError.shift();
         if (e) throw e;
@@ -65,6 +66,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   calls.length = 0;
+  idStyle = false;
   Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420 });
 });
 const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
@@ -114,6 +116,13 @@ describe("book() after payment", () => {
     expect(checkout.body).toMatchObject({ iOrder: 11895826, customer: { iCustomer: 6736797 }, silent: true });
     expect((checkout.body as { internalInfo: string }).internalInfo).toBe('aftersales players +1 (4 -> 5) host h1 sale=s-1 location=beurs device="Beurs 1" sumup=TX123');
     expect(calls.find((c) => c.path.endsWith("/payments"))).toMatchObject({ body: { amount: 10, paymentHandler: "sumup", reference: "TX123" }, key: "payment-s-1" });
+  });
+
+  it("line ids named id instead of iCartItem / iOrderItem, ISO slot start (live 2026-12-16)", async () => {
+    idStyle = true;
+    const out = await quinbookOrderBooker.book(input);
+    expect(out.orderId).toBe(11896420);
+    expect(writes()).toContain("PATCH /v2/order/cart/24379/items/44029");
   });
 
   it("price changed since the quote: cart deleted, nothing adopted, error names the ids", async () => {
