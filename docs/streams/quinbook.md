@@ -750,3 +750,28 @@ Rik picks the address. Nothing has been created.
 Open: (a) Rik confirms the confirmation mail with the voucher PDF arrived at the +test address; (b) the duplicate check (a second checkout with `iCustomer:null` and the same email: does Quinbook reuse 7373968 or create a new contact?) needs one more order and Rik's OK; (c) cleanup: cancel 11938021 and disable 4594114 after (a). Customer 7373968 stays (there is no delete endpoint).
 
 R3 follow-up (2026-12-15, Rik: "Mail binnen, ruim op"): **the confirmation mail with the voucher PDF arrived at the +test address**, so R3 is proven end to end. Cleanup: coupon 4594114 disabled (req f6b1a465d5d04bdcb2bdd7a36cb81f53), order 11938021 cancelled (req 3404a1c9fe9e4eb9ae5c7f78a73971ed; post status 8, totalPayed 0). Test data left: customer 7373968 "TEST-R3 Voucher" (no delete endpoint; Rik can remove or anonymise it in the backend), item TEST-VOUCHER 238525. Still open: the duplicate check (second checkout with the same new email) and the walk-in mailbox.
+
+## Walk-in contact verified (2026-12-16, Rik's direct OK in this session)
+
+Rik created the contact by hand (beurs@sherlocked.nl, CRM id 7375849). Proof that the CRM id is the checkout `iCustomer`: cart 1x Vrij bedrag 9% (238996) → `POST checkout {customer:{iCustomer:7375849}, silent:true}` → order **11940895** (01905170.00027692), response `iCustomer 7375849`. The order shows customer "Beurs walk-in", email b***@sherlocked.nl, silent true. Cancelled without payment (refundMethod none, status 99). Request ids: add 9f0f0cfe3b2147f8a21344f7ae76aac9, checkout 968446b97566429fac9d61f5684946a8, read 4e6c984e54ba44feae6b971b30d31b05, cancel c13c93114a8e49b7a941004eabb54e14, post 61139ed4d134492984d18c3dc0293ce4. **Conclusion: QUINBOOK_WALKIN_CUSTOMER_ID=7375849 is correct.**
+
+## Players live proof: add a player exactly as the app does (2026-12-16, Rik's direct OK "Ja, test Players")
+
+Test booking on Rik's test contact 6736797, The Architect, Wed 2027-02-10 10:00 (slot def 22661704, Weekdays pool 67371, sku 214764), silent, internalInfo TEST-PLAYERS, fake payments only.
+
+| Step | Call | Result | Request id |
+|---|---|---|---|
+| A1–A4 base booking | cart 3 players → calculate 149 → checkout silent → payment transfer 149 ref TEST-NO-REAL-MONEY | order **11940904**, paid 149, status 6 | 0cc9e529…, a3c69e02…, b5da2fc7d90e4c9fb20aa934e4c4e4a1, a693bd06… |
+| B1 | `GET /v2/order/11940904` | line sku 214764 at slotStart 2027-02-10T10:00:00, qty 3 (= quoted "from"), totalPayed 149, iCustomer 6736797 | 5e1eb7fda51f47bca3c87f9e1e40f2e5 |
+| B2 | `POST /v2/order/11940904/to-cart` (empty JSON body) | cart 25186, item 45325, sku 214764, qty 3, same slotStart | bce32cfd293a4e77927821a1932c6988 |
+| B3 | `PATCH /v2/order/cart/25186/items/45325 {quantity:4}` | qty 4, sku unchanged | 6b1e4459b833461480efe453bcd3e866 |
+| B4 | `GET .../calculate` | total 159; delta = 159 − 149 = **10** (3p 149 → 4p 159, Architect weekday) | 99c4d2cc51854e03bd6a26c13c168ae5 |
+| B5 | `POST .../checkout {iOrder:11940904, customer:{iCustomer:6736797}, silent:true, internalInfo:"TEST-PLAYERS aftersales players +1 …"}` with `Idempotency-Key` | successor **11940907**, total 159 | ffeda3b68872460a910096fd79a1a229 |
+| B6 | `POST /v2/order/11940907/payments {amount:10, paymentHandler:"sumup", reference:"TEST-PLAYERS-NO-REAL-MONEY"}` | totalPayed 159, completed; payments 149 + 10 (the base payment carried over) | 60d0bd3e29814d69be5d48118834718c |
+| B7 | `GET /v2/order/11940907` | status 6, silent true, qty 4, total 159, totalPayed 159 | fdd5f2f1657d4b5280beafe7d067a5a7 |
+| B8 | `GET /v2/order/11940904` | base order now cancelled:true (adopted by the successor) | 1ae2827b54ac41e1bde092e14267f581 |
+| Cleanup | `POST /v2/order/11940907/cancel {refundMethod:"onsite", reason:"TEST-PLAYERS cleanup"}` | status 8, totalPayed 0, cancelled; slot 10:00 back to `mask` (free) | 1912284fd92a4cfda85f7948d0a365b9, 69b1dcb8ba2d436d86c8203b60b46d22, f42a02e110c6492aab2328feed7cedfb |
+
+Conclusion: the app's Players sequence works as specified. The `sumup` handler is accepted on `POST payments`, the successor carries the earlier payment, and the base order is closed by the adoption. Not exercised: the 409 V2_ORDER_CHANGED / ERR_9999 retry path and an Idempotency-Key replay. No mail was sent (silent). Test data left: none beyond cancelled orders 11940895, 11940904, 11940907.
+
+Tooling: `scripts/phase0/lib.mjs` `api()` now accepts `opts.headers` (used for `Idempotency-Key`).
