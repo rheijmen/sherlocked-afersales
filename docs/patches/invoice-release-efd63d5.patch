@@ -1,0 +1,1382 @@
+From 4ae646a3fdcc04da451c10342f3ea4dbb6e0a23a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 16:31:42 +0000
+Subject: [PATCH 1/2] Remove hard references to the deleted TEST-VOUCHER
+ (238525) and R3 test customer (7373968)
+
+- TEST_SKUS is empty in production config; buildCatalogue takes an optional testSkus for tests
+- tests use neutral fake ids (900001 / 7000001); phase0 spike script now requires --sku
+- comments note the deletion (quinbook stream, 2026-12-16)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ scripts/phase0/e2e-voucher-spike.mjs |  4 +++-
+ src/config/app.ts                    |  4 ++--
+ src/lib/catalogue/build.ts           |  4 ++--
+ src/lib/quinbook/orders.ts           |  2 +-
+ tests/catalogue.test.ts              | 15 ++++++++++-----
+ tests/r3-voucher-email.test.ts       |  8 ++++----
+ tests/scan.test.ts                   |  4 ++--
+ 7 files changed, 24 insertions(+), 17 deletions(-)
+
+diff --git a/scripts/phase0/e2e-voucher-spike.mjs b/scripts/phase0/e2e-voucher-spike.mjs
+index 03ba915..d4dc856 100644
+--- a/scripts/phase0/e2e-voucher-spike.mjs
++++ b/scripts/phase0/e2e-voucher-spike.mjs
+@@ -24,7 +24,9 @@ import { randomUUID } from "node:crypto";
+ import { api as qb, flagValue, hasFlag, isExecute, requireRiksOk, saveJson, show, startLog } from "./lib.mjs";
+ import { api as su, merchantCode, redact } from "./sumup-lib.mjs";
+ 
+-const SKU = Number(flagValue("--sku", "238525")); // TEST-VOUCHER
++// No default: TEST-VOUCHER (238525) was deleted in Quinbook on 2026-12-16; pass --sku of a current test item.
++const SKU = Number(flagValue("--sku", ""));
++if (!Number.isInteger(SKU) || SKU <= 0) throw new Error("--sku <iSku of a TEST- item> is required");
+ const CUSTOMER = Number(flagValue("--customer", "6736797")); // Newground TEST
+ const MAX_EUR = 1.0;
+ const cmd = process.argv[2];
+diff --git a/src/config/app.ts b/src/config/app.ts
+index f8af912..f27ac8f 100644
+--- a/src/config/app.ts
++++ b/src/config/app.ts
+@@ -68,9 +68,9 @@ export const HOSTS: Host[] = [
+ 
+ /**
+  * Quinbook items shown in the Test category (test hosts only) by iSku, whatever their Quinbook
+- * category. 238525 = TEST-VOUCHER, EUR 1.00 price and value, for the EUR 1 real-payment test.
++ * category. Empty: TEST-VOUCHER (238525) was deleted in Quinbook on 2026-12-16 (quinbook stream).
+  */
+-export const TEST_SKUS: number[] = [238525];
++export const TEST_SKUS: number[] = [];
+ 
+ /**
+  * VAT rate (%) per Quinbook tax group. The live stock API returns taxrate 0 for every item, so the
+diff --git a/src/lib/catalogue/build.ts b/src/lib/catalogue/build.ts
+index 6644307..74f47b3 100644
+--- a/src/lib/catalogue/build.ts
++++ b/src/lib/catalogue/build.ts
+@@ -126,7 +126,7 @@ export function buildRoomPrices(items: QuinbookStockItem[]): RoomPriceRow[] {
+ 
+ export function buildCatalogue(
+   stock: QuinbookStockResponse,
+-  opts: { source: "demo" | "live"; now?: Date; categories?: AppCategory[] },
++  opts: { source: "demo" | "live"; now?: Date; categories?: AppCategory[]; testSkus?: number[] },
+ ): Catalogue {
+   const categories = opts.categories ?? CATEGORIES;
+   const warnings: string[] = [];
+@@ -143,7 +143,7 @@ export function buildCatalogue(
+     if (cat.flow) continue; // flows (Players) have no items of their own
+     const qbCats = [...new Set(cat.quinbook.map((n) => byName.get(n.toLowerCase())).filter((c) => !!c))];
+     // Test items by iSku, whatever their Quinbook category (TEST_SKUS; Test is shown to test hosts only).
+-    const pinned = new Set(cat.id === "test" ? TEST_SKUS : []);
++    const pinned = new Set(cat.id === "test" ? (opts.testSkus ?? TEST_SKUS) : []);
+     if (!qbCats.length) {
+       warnings.push(`App category "${cat.name}": none of the Quinbook categories ${cat.quinbook.map((n) => `"${n}"`).join(", ")} exist`);
+       if (!pinned.size) continue;
+diff --git a/src/lib/quinbook/orders.ts b/src/lib/quinbook/orders.ts
+index f0547ae..8359f36 100644
+--- a/src/lib/quinbook/orders.ts
++++ b/src/lib/quinbook/orders.ts
+@@ -52,7 +52,7 @@ const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim()
+  *      typed by the host) goes to the Quinbook customer with that email (found via GET /v2/order?search=),
+  *      else the checkout creates one from { firstName, lastName, emailAddress, language }; silent: false,
+  *      so Quinbook mails the confirmation + voucher PDF to that address. Proven by the quinbook stream
+- *      (docs/streams/quinbook.md "R3 live proof": order 11938021, new iCustomer 7373968).
++ *      (docs/streams/quinbook.md "R3 live proof": order 11938021, new iCustomer 7373968, deleted 2026-12-16).
+  * Anything else is refused before the Solo by refusal() below, and book() throws as a last guard.
+  */
+ export type CustomerRoute =
+diff --git a/tests/catalogue.test.ts b/tests/catalogue.test.ts
+index 53760d4..8c8c5fc 100644
+--- a/tests/catalogue.test.ts
++++ b/tests/catalogue.test.ts
+@@ -184,18 +184,23 @@ describe("hats renamed to 'Hat | Black' / 'Hat | Blue' (Rik, 2026-12-09)", () =>
+   });
+ });
+ 
+-describe("TEST_SKUS: TEST-VOUCHER in Test for test hosts only (2026-12-10)", () => {
++describe("TEST_SKUS: pinned test items in Test for test hosts only (2026-12-10)", () => {
+   const stock: QuinbookStockResponse = {
+     categories: [{ iStockCategory: 5548, name: "Aftersale Specials", sort: 0 }] as never,
+     items: [
+-      it_({ name: "TEST-VOUCHER", price: 1, iSku: 238525, categoryIds: null, categorySorts: null, hasStock: false, totalStock: 2, type: "DIGITAL", digitalType: "VOUCHER", digitalValue: 1, taxrate: 0, iTaxgroup: 13136 } as never),
++      it_({ name: "TEST-VOUCHER", price: 1, iSku: 900001, categoryIds: null, categorySorts: null, hasStock: false, totalStock: 2, type: "DIGITAL", digitalType: "VOUCHER", digitalValue: 1, taxrate: 0, iTaxgroup: 13136 } as never),
+       it_({ name: "Other uncategorised", price: 5, categoryIds: null, categorySorts: null }),
+     ],
+   } as never;
+-  const c = buildCatalogue(stock, { source: "live" });
+-  it("lists sku 238525 in Test even without a Quinbook category, and nothing else uncategorised", () => {
++  const c = buildCatalogue(stock, { source: "live", testSkus: [900001] });
++  it("production pins nothing since TEST-VOUCHER 238525 was deleted (2026-12-16)", async () => {
++    const { TEST_SKUS } = await import("@/config/app");
++    expect(TEST_SKUS).toEqual([]);
++    expect(buildCatalogue(stock, { source: "live" }).products.some((p) => p.category === "test" && p.name === "TEST-VOUCHER")).toBe(false);
++  });
++  it("lists a pinned sku in Test even without a Quinbook category, and nothing else uncategorised", () => {
+     const test = c.products.filter((p) => p.category === "test");
+-    expect(test.flatMap((p) => p.variants.map((v) => v.sku))).toEqual([238525]);
++    expect(test.flatMap((p) => p.variants.map((v) => v.sku))).toEqual([900001]);
+     expect(c.products.some((p) => p.name === "Other uncategorised")).toBe(false);
+     expect(test[0].variants[0].stock).toBeNull(); // hasStock false: not limited
+   });
+diff --git a/tests/r3-voucher-email.test.ts b/tests/r3-voucher-email.test.ts
+index db5b3c1..b5cddcb 100644
+--- a/tests/r3-voucher-email.test.ts
++++ b/tests/r3-voucher-email.test.ts
+@@ -12,7 +12,7 @@ vi.mock("@/lib/quinbook/client", () => ({
+   quinbookWrite: async (method: string, path: string, body: unknown) => {
+     calls.push({ method, path, body });
+     if (path === "/v2/order/cart/items") return { iCart: 9 };
+-    if (path.endsWith("/checkout")) return { iOrder: 555, iCustomer: 7373968 };
++    if (path.endsWith("/checkout")) return { iOrder: 555, iCustomer: 7000001 };
+     return {};
+   },
+ }));
+@@ -25,7 +25,7 @@ afterEach(() => {
+   calls.length = 0;
+   searchRows = [];
+ });
+-const voucherLine = { key: "item:1", itemId: 1, sku: 238525, qty: 1, priceCents: 8500, creditCents: 10000, kind: "voucher", category: "vouchers", name: "Voucher", size: null, taxRate: 9 } as unknown as QuotedLine;
++const voucherLine = { key: "item:1", itemId: 1, sku: 900001, qty: 1, priceCents: 8500, creditCents: 10000, kind: "voucher", category: "vouchers", name: "Voucher", size: null, taxRate: 9 } as unknown as QuotedLine;
+ const merchLine = { ...voucherLine, key: "item:2", itemId: 2, sku: 111, kind: "merch", creditCents: null, priceCents: 1250 } as unknown as QuotedLine;
+ const R3 = { VOUCHER_TO_EMAIL_ENABLED: "1" };
+ 
+@@ -64,13 +64,13 @@ describe("book() with R3 (Quinbook mocked)", () => {
+   const input = { saleId: "s1", hostId: "h-anouk-bakker", location: "beurs" as const, lines: [voucherLine, merchLine], recipientEmail: "anna@example.com", recipientName: "Anna de Vries", recipientCustomerId: null, amountCents: 9750, transactionCode: "TX1" };
+   it("known email: checkout on that iCustomer, mailed", async () => {
+     vi.stubEnv("VOUCHER_TO_EMAIL_ENABLED", "1");
+-    searchRows = [{ iOrder: 77, customer: { iCustomer: 7373968, emailAddress: "anna@example.com" } }];
++    searchRows = [{ iOrder: 77, customer: { iCustomer: 7000001, emailAddress: "anna@example.com" } }];
+     await quinbookOrderBooker.book(input);
+     const search = calls.find((c) => c.path.startsWith("/v2/order?search="))!;
+     expect(search.path).toContain("search=anna%40example.com");
+     expect(search.path).toContain("dateFrom=2020-01-01");
+     const checkout = calls.find((c) => c.path.endsWith("/checkout"))!.body as { customer: unknown; silent: boolean };
+-    expect(checkout.customer).toEqual({ iCustomer: 7373968 });
++    expect(checkout.customer).toEqual({ iCustomer: 7000001 });
+     expect(checkout.silent).toBe(false);
+     expect(calls.find((c) => c.path === "/v2/order/555/payments")!.body).toMatchObject({ amount: 97.5, reference: "TX1" });
+   });
+diff --git a/tests/scan.test.ts b/tests/scan.test.ts
+index 21cd180..e26e437 100644
+--- a/tests/scan.test.ts
++++ b/tests/scan.test.ts
+@@ -6,8 +6,8 @@ import { parseScanCode, qrPayload } from "@/lib/scan";
+ 
+ describe("care card QR codes", () => {
+   it("round-trips the payload", () => {
+-    expect(qrPayload(238525)).toBe("sherlocked:sku:238525");
+-    expect(parseScanCode(qrPayload(238525))).toBe(238525);
++    expect(qrPayload(900001)).toBe("sherlocked:sku:900001");
++    expect(parseScanCode(qrPayload(900001))).toBe(900001);
+   });
+   it("accepts a bare iSku and sku:<n>, rejects anything else", () => {
+     expect(parseScanCode(" 173547 ")).toBe(173547);
+-- 
+2.43.0
+
+
+From 511c74c4dae671983c1a5a48324f0f7d7f449788 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 16:39:16 +0000
+Subject: [PATCH 2/2] Factuur mailen naar...: invoice to any address after the
+ sale is booked (INVOICE_EMAIL_ENABLED, default off)
+
+Rik 2026-12-16 ('Bouwen met optie a'). Route proven live by the quinbook stream (order 11942902).
+- Cart: optional block 'Factuur mailen naar...' (email required once opened; company, VAT id,
+  address, postcode, city, country optional; no person name). Hidden for tip-only carts.
+- Server: validated before the Solo (invoice_* errors); stored as Sale.invoice in the in-flight state
+  only (never in OS columns); after 'booked' its own step: PATCH /v2/order/{id}/recipient
+  (updateCustomerRecord:false) only with company fields, then POST resend-invoice {recipient:external}
+  only after the PATCH succeeded. 409 ERR_9999 'not yet available' = still waiting: backoff 5/10/20/30 s
+  on the paid screen's poll, failed after ~65 s. CAS claim on state->invoice. The sale never changes.
+- Paid screen: 'Factuur wordt verstuurd...' -> 'Factuur verstuurd naar a***@b.nl' or 'Factuur niet
+  verstuurd' + 'Opnieuw versturen' (max 3, own host only; POST /api/sales/{id}/invoice).
+- Option a: after login, 'Factuur nog niet verstuurd' for this host's pending/failed invoices of the
+  last 7 days (GET /api/invoices/open), with a send button. No cron.
+- Address masked on the tablet and in logs; cleared from the state once sent.
+- Tests: tests/invoice.test.ts (Quinbook mocked), invoice case in tests/os-log.pg.test.ts (real Postgres).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/app/api/config/route.ts             |   2 +
+ src/app/api/invoices/open/route.ts      |  25 +++
+ src/app/api/sales/[id]/invoice/route.ts |  29 ++++
+ src/app/api/sales/view.ts               |   2 +
+ src/app/globals.css                     |  14 ++
+ src/components/HostApp.tsx              |  44 +++++-
+ src/components/Invoice.tsx              | 155 +++++++++++++++++++
+ src/lib/env.ts                          |   2 +
+ src/lib/order/invoice.ts                | 131 ++++++++++++++++
+ src/lib/order/os-log.ts                 |  14 ++
+ src/lib/order/runtime.ts                |   7 +
+ src/lib/order/service.ts                |  72 +++++++++
+ src/lib/order/types.ts                  |  15 ++
+ src/lib/quinbook/invoice.ts             |  45 ++++++
+ tests/invoice.test.ts                   | 192 ++++++++++++++++++++++++
+ tests/os-log.pg.test.ts                 |  32 ++++
+ 16 files changed, 774 insertions(+), 7 deletions(-)
+ create mode 100644 src/app/api/invoices/open/route.ts
+ create mode 100644 src/app/api/sales/[id]/invoice/route.ts
+ create mode 100644 src/components/Invoice.tsx
+ create mode 100644 src/lib/order/invoice.ts
+ create mode 100644 src/lib/quinbook/invoice.ts
+ create mode 100644 tests/invoice.test.ts
+
+diff --git a/src/app/api/config/route.ts b/src/app/api/config/route.ts
+index c201f90..2a6fb8e 100644
+--- a/src/app/api/config/route.ts
++++ b/src/app/api/config/route.ts
+@@ -33,6 +33,8 @@ export async function GET(req: Request) {
+     // Testbetaling EUR 1.00 (refunded): only offered when the server allows it; the route re-checks everything.
+     // Tips ("Fooi"): the rail entry shows only with TIPS_ENABLED (needs OS aftersales_sales.tip_cents).
+     tips: env.tipsEnabled,
++    // "Factuur mailen naar..." in the cart (INVOICE_EMAIL_ENABLED).
++    invoiceEmail: env.ordersEnabled && env.invoiceEmailEnabled,
+     testPayment: env.ordersEnabled && /^(1|true|on|yes)$/i.test((process.env.TEST_PAYMENT_ENABLED ?? "").trim()),
+     scanEnabled: env.scanEnabled,
+     // Log out after this many minutes without a touch (Rik, 2026-12-11: 9). Env now; later an OS setting.
+diff --git a/src/app/api/invoices/open/route.ts b/src/app/api/invoices/open/route.ts
+new file mode 100644
+index 0000000..02f82b2
+--- /dev/null
++++ b/src/app/api/invoices/open/route.ts
+@@ -0,0 +1,25 @@
++import { NextResponse } from "next/server";
++import { serverEnv } from "@/lib/env";
++import { saleService } from "@/lib/order/runtime";
++import { publicInvoice } from "@/lib/order/invoice";
++
++export const dynamic = "force-dynamic";
++
++// GET /api/invoices/open?hostId=: the login notice "Factuur nog niet verstuurd" (Rik, 2026-12-16,
++// option a). This host's booked sales of the last 7 days whose invoice is pending or failed.
++// Masked address and order number only.
++export async function GET(req: Request) {
++  const env = serverEnv();
++  if (!env.ordersEnabled || !env.invoiceEmailEnabled) return NextResponse.json({ invoices: [] });
++  const hostId = new URL(req.url).searchParams.get("hostId") ?? "";
++  if (!hostId || hostId.length > 80) return NextResponse.json({ error: "bad_request" }, { status: 400 });
++  try {
++    const sales = await saleService.openInvoices(hostId);
++    return NextResponse.json({
++      invoices: sales.map((s) => ({ saleId: s.id, orderNumber: s.order?.orderNumber ?? null, createdAt: s.createdAt, totalCents: s.totalCents, invoice: publicInvoice(s.invoice) })),
++    });
++  } catch (e) {
++    console.error("open invoices failed", e instanceof Error ? e.message.slice(0, 120) : "error");
++    return NextResponse.json({ invoices: [] });
++  }
++}
+diff --git a/src/app/api/sales/[id]/invoice/route.ts b/src/app/api/sales/[id]/invoice/route.ts
+new file mode 100644
+index 0000000..1f3c943
+--- /dev/null
++++ b/src/app/api/sales/[id]/invoice/route.ts
+@@ -0,0 +1,29 @@
++import { NextResponse } from "next/server";
++import { serverEnv } from "@/lib/env";
++import { saleService } from "@/lib/order/runtime";
++import { publicSale } from "../../view";
++
++export const dynamic = "force-dynamic";
++
++// POST /api/sales/{id}/invoice { hostId }: send the invoice again ("Opnieuw versturen", max 3) or now
++// (login notice). Only the sale's own host. The sale itself is never changed.
++export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
++  const env = serverEnv();
++  if (!env.ordersEnabled || !env.invoiceEmailEnabled) return NextResponse.json({ error: "invoice_disabled" }, { status: 503 });
++  const { id } = await ctx.params;
++  let body: { hostId?: unknown };
++  try {
++    body = await req.json();
++  } catch {
++    return NextResponse.json({ error: "bad_json" }, { status: 400 });
++  }
++  if (typeof body.hostId !== "string" || !body.hostId) return NextResponse.json({ error: "bad_request" }, { status: 400 });
++  try {
++    const r = await saleService.retryInvoice(id, body.hostId);
++    if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.error === "not_found" ? 404 : r.error === "forbidden" ? 403 : 409 });
++    return NextResponse.json({ sale: publicSale(r.sale) });
++  } catch (e) {
++    console.error("invoice retry failed", e instanceof Error ? e.message.slice(0, 120) : "error");
++    return NextResponse.json({ error: "invoice_failed" }, { status: 500 });
++  }
++}
+diff --git a/src/app/api/sales/view.ts b/src/app/api/sales/view.ts
+index af45568..7dcb6ca 100644
+--- a/src/app/api/sales/view.ts
++++ b/src/app/api/sales/view.ts
+@@ -1,5 +1,6 @@
+ import { maskEmail } from "@/lib/format";
+ import type { Sale } from "@/lib/order/types";
++import { publicInvoice } from "@/lib/order/invoice";
+ 
+ /** What the tablet may see of a sale: never the full guest email. */
+ export function publicSale(s: Sale) {
+@@ -14,6 +15,7 @@ export function publicSale(s: Sale) {
+     orderNumber: s.order?.orderNumber ?? null,
+     lastError: publicError(s.lastError),
+     provider: s.providerStatus ?? null,
++    invoice: publicInvoice(s.invoice),
+   };
+ }
+ 
+diff --git a/src/app/globals.css b/src/app/globals.css
+index 70212a7..22d5449 100644
+--- a/src/app/globals.css
++++ b/src/app/globals.css
+@@ -379,3 +379,17 @@ input.codedisplay::placeholder{color:var(--line)}
+ /* First-use location picker (Rik, 2026-12-16) */
+ .locpick{display:grid;grid-template-columns:repeat(2,minmax(0,260px));gap:18px;justify-content:center;margin-top:28px}
+ .locpick .go{min-height:120px;font-size:28px}
++
++/* "Factuur mailen naar..." (Rik, 2026-12-16) */
++.invoiceopen{margin:14px 0 4px}
++.invoicebox{margin:14px 0 4px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--tile);display:grid;gap:8px;text-align:left}
++.invoicehead{display:flex;justify-content:space-between;align-items:center;gap:12px}
++.invoicegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
++.invoicegrid .wide{grid-column:span 3}
++.invoicebox .note.bad{color:var(--badink);margin:0}
++@media(max-width:820px){.invoicegrid{grid-template-columns:repeat(2,minmax(0,1fr))}.invoicegrid .wide{grid-column:span 2}}
++.invoiceline{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;margin:14px 0 0;font-size:15px;color:var(--ink)}
++.invoiceline.failed span{color:var(--badink)}
++.openinvoices{margin-bottom:16px;display:grid;gap:8px}
++.openinvoice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
++.openinvoice .invoiceline{margin:0;justify-content:flex-end}
+diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
+index f9a4ad4..fbc564e 100644
+--- a/src/components/HostApp.tsx
++++ b/src/components/HostApp.tsx
+@@ -27,6 +27,7 @@ import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
+ import { railLocked } from "@/lib/rail";
+ import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
+ import { HelpModal } from "./HelpModal";
++import { invoiceBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
+ import type { Quote, QuoteProblem } from "@/lib/order/quote";
+ import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
+ import { useCatalogue } from "./useCatalogue";
+@@ -64,7 +65,8 @@ type CartLine = {
+ type GuestButton = { ref: string; shortName: string; maskedEmail: string; room: string; start: string; when: "done" | "now" | "next"; players?: number };
+ type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email: string; name: string };
+ type PaidVoucher = { code: string; creditCents: number; validUntil: string | null };
+-type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null; provider?: "pending" | "successful" | "failed" | null };
++type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null; provider?: "pending" | "successful" | "failed" | null; invoice?: PublicInvoice | null };
++type Paid = { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; tipCents?: number; saleId?: string; invoice?: PublicInvoice | null };
+ 
+ /** After this long without a final state, the pay screen offers "Controleer betaling". */
+ const PAY_CHECK_AFTER_PAID_MS = 10_000;
+@@ -107,6 +109,8 @@ type Config = {
+   pickup?: boolean;
+   /** Tips ("Fooi"), TIPS_ENABLED on the server. */
+   tips?: boolean;
++  /** "Factuur mailen naar..." in the cart (INVOICE_EMAIL_ENABLED). */
++  invoiceEmail?: boolean;
+   /** The location the host list is for. */
+   location?: LocationId;
+   scanEnabled?: boolean;
+@@ -300,7 +304,9 @@ export default function HostApp() {
+ 
+   // payment
+   const [attempt, setAttempt] = useState(1);
+-  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; tipCents?: number } | null>(null);
++  const [paid, setPaid] = useState<Paid | null>(null);
++  // "Factuur mailen naar..." (null: closed). Sent with the sale; the invoice itself follows after booking.
++  const [invoice, setInvoice] = useState<InvoiceForm | null>(null);
+   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
+ 
+   useEffect(() => {
+@@ -460,6 +466,7 @@ export default function HostApp() {
+     setQuoteProblems(null);
+     setRecipient(null);
+     setCustom("");
++    setInvoice(null);
+     setPaid(null);
+     setAttempt(1);
+     setMenuOpen(false);
+@@ -597,6 +604,7 @@ export default function HostApp() {
+ 
+   // Re-check price and stock on the server right before payment.
+   async function checkout() {
++    if (invoice && !invoiceEmailOk(invoice)) return flash(L("Vul een geldig e-mailadres in voor de factuur, of kies “Geen factuur”.", "Enter a valid email address for the invoice, or choose “No invoice”."), "error");
+     setChecking(true);
+     try {
+       const res = await fetch("/api/checkout/quote", {
+@@ -667,6 +675,7 @@ export default function HostApp() {
+       lines: cart.map(toInput),
+       readerId: reader?.id,
+       recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email, name: recipient.name }) : undefined,
++      invoice: config?.invoiceEmail && invoice && cart.some((l) => l.kind !== "tip") ? invoiceBody(invoice) : undefined,
+     };
+     try {
+       const res = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+@@ -682,6 +691,19 @@ export default function HostApp() {
+         if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => startPayment() });
+         if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."), "error");
+         if (data?.error === "invalid_name") return flash(L("Vul de naam van de gast in.", "Enter the guest's name."), "error");
++        if (typeof data?.error === "string" && data.error.startsWith("invoice_"))
++          return flash(
++            data.error === "invoice_email"
++              ? L("Het e-mailadres voor de factuur klopt niet.", "The invoice email address is not valid.")
++              : data.error === "invoice_vat"
++                ? L("Het btw-nummer klopt niet (bijv. NL123456789B01).", "The VAT number is not valid (e.g. NL123456789B01).")
++                : data.error === "invoice_country"
++                  ? L("Land: twee letters, bijv. NL of DE.", "Country: two letters, e.g. NL or DE.")
++                  : data.error === "invoice_not_possible"
++                    ? L("Voor alleen een fooi is er geen factuur.", "There is no invoice for a tip only.")
++                    : L("Factuur mailen kan nu niet. Kies “Geen factuur”.", "Emailing the invoice is not available now. Choose “No invoice”."),
++            "error",
++          );
+         if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."), "error");
+         if (data?.error === "not_bookable")
+           return flash(
+@@ -726,7 +748,7 @@ export default function HostApp() {
+         const { sale } = (await res.json()) as { sale?: PublicSale };
+         if (!sale) throw new Error("no sale");
+         setAttempt(sale.attempt);
+-        if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient);
++        if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient, sale.id, sale.invoice ?? null);
+         // SumUp says paid while the sale is not booked yet: show that, and offer a check if it lasts.
+         if (sale.provider === "successful" || sale.status === "paid") paidSince ??= Date.now();
+         const now = Date.now();
+@@ -744,8 +766,8 @@ export default function HostApp() {
+     timer = window.setTimeout(tick, 1500);
+   }
+ 
+-  function finishPaid(vouchers: PaidVoucher[], to: string | null) {
+-    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0, tipCents: cart.find((l) => l.kind === "tip")?.priceCents ?? 0 });
++  function finishPaid(vouchers: PaidVoucher[], to: string | null, saleId?: string, inv?: PublicInvoice | null) {
++    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0, tipCents: cart.find((l) => l.kind === "tip")?.priceCents ?? 0, saleId, invoice: inv ?? null });
+     setStep("done");
+   }
+ 
+@@ -1021,6 +1043,7 @@ export default function HostApp() {
+         onFree={() => setFreeOpen(true)}
+         checking={checking}
+         goVouchers={() => setView("vouchers")}
++        invoice={config?.invoiceEmail && cart.some((l) => l.kind !== "tip") ? { value: invoice, onChange: setInvoice } : null}
+       />
+     );
+   else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
+@@ -1148,7 +1171,10 @@ export default function HostApp() {
+             </span>
+           </button>
+         </nav>
+-        <main className="main">{body}</main>
++        <main className="main">
++          {config?.invoiceEmail && config.ordersEnabled && step === null && <OpenInvoices hostId={host.id} />}
++          {body}
++        </main>
+       </div>
+       {(showChat || chatOpen) && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
+       {helpOpen && <HelpModal lang={uiLang === "en" ? "en" : "nl"} onClose={() => setHelpOpen(false)} />}
+@@ -1753,6 +1779,8 @@ function CartView(props: {
+   checking: boolean;
+   goVouchers: () => void;
+   onFree: () => void;
++  /** "Factuur mailen naar..." (null: switched off or nothing to invoice). */
++  invoice?: { value: InvoiceForm | null; onChange: (v: InvoiceForm | null) => void } | null;
+ }) {
+   const { cart, setCart, problems } = props;
+   const L = useL();
+@@ -1831,6 +1859,7 @@ function CartView(props: {
+             </button>
+           </div>
+         ))}
++        {props.invoice && <InvoiceFields value={props.invoice.value} onChange={props.invoice.onChange} />}
+         <div className="tot">
+           <div>
+             <span className="note">{L("Totaal", "Total")}</span>
+@@ -2542,7 +2571,7 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
+   );
+ }
+ 
+-function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; tipCents?: number } | null; host: Host; onDone: () => void }) {
++function DoneStep({ paid, host, onDone }: { paid: Paid | null; host: Host; onDone: () => void }) {
+   const vouchers = paid?.vouchers ?? [];
+   const L = useL();
+   const ul = useUiLang();
+@@ -2580,6 +2609,7 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
+             {L(`Fooi voor ${host.name.split(" ")[0]}`, `Tip for ${host.name.split(" ")[0]}`)}: <b>{eur(paid.tipCents, ul)}</b>
+           </p>
+         )}
++        {paid?.saleId && paid.invoice && <InvoiceStatus saleId={paid.saleId} hostId={host.id} initial={paid.invoice} />}
+         <p className="actions">
+           <button className="go" onClick={onDone}>
+             {L("Klaar, uitloggen", "Done, log out")}
+diff --git a/src/components/Invoice.tsx b/src/components/Invoice.tsx
+new file mode 100644
+index 0000000..514364d
+--- /dev/null
++++ b/src/components/Invoice.tsx
+@@ -0,0 +1,155 @@
++"use client";
++
++import { useEffect, useRef, useState } from "react";
++import { useL } from "@/lib/ui-lang";
++
++// "Factuur mailen naar..." (Rik, 2026-12-16; INVOICE_EMAIL_ENABLED). Three pieces:
++// - InvoiceFields: optional block in the cart (email required once opened; company, VAT id, address optional)
++// - InvoiceStatus: the paid screen line, polling the sale until the invoice is sent or failed
++// - OpenInvoices: after login, this host's invoices that were not sent yet (option a, no cron)
++
++export type InvoiceForm = { email: string; companyName: string; vatId: string; address: string; zip: string; city: string; country: string };
++export type PublicInvoice = { status: "pending" | "sent" | "failed"; to: string; canRetry: boolean; error: string | null };
++
++export const emptyInvoice = (): InvoiceForm => ({ email: "", companyName: "", vatId: "", address: "", zip: "", city: "", country: "NL" });
++const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
++export const invoiceEmailOk = (f: InvoiceForm) => EMAIL_RE.test(f.email.trim());
++
++/** What goes to POST /api/sales (only filled fields; the country only with an address). */
++export function invoiceBody(f: InvoiceForm) {
++  const t = (v: string) => v.trim() || undefined;
++  const hasAddress = !!(t(f.address) || t(f.zip) || t(f.city));
++  return { email: f.email.trim(), companyName: t(f.companyName), vatId: t(f.vatId), address: t(f.address), zip: t(f.zip), city: t(f.city), country: hasAddress ? t(f.country) : undefined };
++}
++
++export function InvoiceFields(props: { value: InvoiceForm | null; onChange: (v: InvoiceForm | null) => void }) {
++  const L = useL();
++  const v = props.value;
++  if (!v)
++    return (
++      <button className="ghost invoiceopen" onClick={() => props.onChange(emptyInvoice())}>
++        {L("Factuur mailen naar…", "Email invoice to…")}
++      </button>
++    );
++  const set = (k: keyof InvoiceForm) => (e: React.ChangeEvent<HTMLInputElement>) => props.onChange({ ...v, [k]: e.target.value });
++  const bad = v.email.trim() !== "" && !invoiceEmailOk(v);
++  return (
++    <div className="invoicebox">
++      <div className="invoicehead">
++        <b>{L("Factuur mailen naar", "Email invoice to")}</b>
++        <button className="linkbtn" onClick={() => props.onChange(null)}>
++          {L("Geen factuur", "No invoice")}
++        </button>
++      </div>
++      <input type="email" inputMode="email" autoComplete="off" placeholder={L("E-mailadres (verplicht)", "Email address (required)")} value={v.email} onChange={set("email")} aria-invalid={bad} />
++      {bad && <p className="note bad">{L("Dit e-mailadres klopt niet.", "This email address is not valid.")}</p>}
++      <p className="note">{L("Optioneel, komt op de factuur:", "Optional, printed on the invoice:")}</p>
++      <div className="invoicegrid">
++        <input type="text" placeholder={L("Bedrijfsnaam", "Company name")} value={v.companyName} onChange={set("companyName")} maxLength={100} />
++        <input type="text" placeholder={L("Btw-nummer", "VAT number")} value={v.vatId} onChange={set("vatId")} maxLength={20} autoCapitalize="characters" />
++        <input type="text" className="wide" placeholder={L("Adres", "Address")} value={v.address} onChange={set("address")} maxLength={100} />
++        <input type="text" placeholder={L("Postcode", "Postcode")} value={v.zip} onChange={set("zip")} maxLength={12} autoCapitalize="characters" />
++        <input type="text" placeholder={L("Plaats", "City")} value={v.city} onChange={set("city")} maxLength={60} />
++        <input type="text" placeholder={L("Land (NL)", "Country (NL)")} value={v.country} onChange={set("country")} maxLength={2} autoCapitalize="characters" />
++      </div>
++    </div>
++  );
++}
++
++/** One line on the paid screen. Polls the sale while the invoice is pending; offers a retry when it failed. */
++export function InvoiceStatus(props: { saleId: string; hostId: string; initial: PublicInvoice }) {
++  const L = useL();
++  const [inv, setInv] = useState<PublicInvoice>(props.initial);
++  const [busy, setBusy] = useState(false);
++  const alive = useRef(true);
++  useEffect(() => {
++    alive.current = true;
++    return () => {
++      alive.current = false;
++    };
++  }, []);
++  useEffect(() => {
++    if (inv.status !== "pending") return;
++    const t = window.setTimeout(async () => {
++      try {
++        const res = await fetch(`/api/sales/${props.saleId}`, { cache: "no-store" });
++        const d = (await res.json()) as { sale?: { invoice?: PublicInvoice | null } };
++        if (alive.current && d.sale?.invoice) setInv({ ...d.sale.invoice });
++        else if (alive.current) setInv({ ...inv }); // poll again
++      } catch {
++        if (alive.current) setInv({ ...inv });
++      }
++    }, 2500);
++    return () => window.clearTimeout(t);
++  }, [inv, props.saleId]);
++  async function retry() {
++    setBusy(true);
++    try {
++      const res = await fetch(`/api/sales/${props.saleId}/invoice`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hostId: props.hostId }) });
++      const d = (await res.json()) as { sale?: { invoice?: PublicInvoice | null } };
++      if (d.sale?.invoice) setInv(d.sale.invoice);
++      else setInv({ ...inv, canRetry: false });
++    } catch {
++      /* stays failed; the button is still there */
++    } finally {
++      setBusy(false);
++    }
++  }
++  return (
++    <div className={`invoiceline ${inv.status}`} role="status">
++      {inv.status === "pending" && <span>{L("Factuur wordt verstuurd…", "Sending invoice…")}</span>}
++      {inv.status === "sent" && <span>{L(`Factuur verstuurd naar ${inv.to}`, `Invoice sent to ${inv.to}`)}</span>}
++      {inv.status === "failed" && (
++        <>
++          <span>{L("Factuur niet verstuurd.", "Invoice not sent.")}</span>
++          {inv.canRetry ? (
++            <button className="ghost small" disabled={busy} onClick={() => void retry()}>
++              {busy ? L("Versturen…", "Sending…") : L("Opnieuw versturen", "Send again")}
++            </button>
++          ) : (
++            <span>{L("Meld het de manager.", "Tell the manager.")}</span>
++          )}
++        </>
++      )}
++    </div>
++  );
++}
++
++type OpenRow = { saleId: string; orderNumber: string | null; createdAt: string; totalCents: number; invoice: PublicInvoice | null };
++
++/** After login: invoices of this host that were not sent (the host left the paid screen too early, or it failed). */
++export function OpenInvoices(props: { hostId: string }) {
++  const L = useL();
++  const [rows, setRows] = useState<OpenRow[]>([]);
++  const [hidden, setHidden] = useState(false);
++  useEffect(() => {
++    let off = false;
++    fetch(`/api/invoices/open?hostId=${encodeURIComponent(props.hostId)}`, { cache: "no-store" })
++      .then((r) => (r.ok ? r.json() : { invoices: [] }))
++      .then((d: { invoices?: OpenRow[] }) => !off && setRows((d.invoices ?? []).filter((x) => x.invoice)))
++      .catch(() => {});
++    return () => {
++      off = true;
++    };
++  }, [props.hostId]);
++  if (hidden || !rows.length) return null;
++  return (
++    <div className="panel warn openinvoices" role="alert">
++      <div className="invoicehead">
++        <b>{L("Factuur nog niet verstuurd", "Invoice not sent yet")}</b>
++        <button className="linkbtn" onClick={() => setHidden(true)}>
++          {L("Later", "Later")}
++        </button>
++      </div>
++      {rows.map((r) => (
++        <div className="openinvoice" key={r.saleId}>
++          <span>
++            {new Date(r.createdAt).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Amsterdam" })}
++            {r.orderNumber ? ` · ${r.orderNumber}` : ""}
++          </span>
++          <InvoiceStatus saleId={r.saleId} hostId={props.hostId} initial={r.invoice!.status === "pending" ? { ...r.invoice!, status: "failed", canRetry: true } : r.invoice!} />
++        </div>
++      ))}
++    </div>
++  );
++}
+diff --git a/src/lib/env.ts b/src/lib/env.ts
+index aacdf7e..ec249ac 100644
+--- a/src/lib/env.ts
++++ b/src/lib/env.ts
+@@ -51,6 +51,8 @@ export function serverEnv() {
+      * because a sale with a tip writes that column.
+      */
+     tipsEnabled: flag("TIPS_ENABLED"),
++    /** "Factuur mailen naar..." in the cart (Rik, 2026-12-16). Off by default. Needs ORDERS_ENABLED. */
++    invoiceEmailEnabled: flag("INVOICE_EMAIL_ENABLED"),
+     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
+   };
+ }
+diff --git a/src/lib/order/invoice.ts b/src/lib/order/invoice.ts
+new file mode 100644
+index 0000000..230ac86
+--- /dev/null
++++ b/src/lib/order/invoice.ts
+@@ -0,0 +1,131 @@
++// "Factuur mailen naar..." (Rik, 2026-12-16; INVOICE_EMAIL_ENABLED, default off). Pure helpers.
++//
++// After a sale is booked, Quinbook sends the order's invoice to an address the host typed:
++//   PATCH /v2/order/{iOrder}/recipient   only when company fields were given (updateCustomerRecord:false:
++//                                        only this order changes, never the Quinbook contact)
++//   POST  /v2/order/{iOrder}/resend-invoice {recipient:"external", emailAddress}, only after the PATCH succeeded
++// Proven live by the quinbook stream (order 11942902, 2026-12-16): the PATCH re-creates the invoice
++// asynchronously, so a resend right after answers 409 ERR_9999 "Invoice document is not yet available"
++// (~15 s). That answer means "still waiting": retried on the paid screen's poll with backoff. The sale
++// always stands: an invoice that cannot be sent never touches the sale's status.
++
++import { maskEmail } from "@/lib/format";
++
++/** What the tablet sends. Email required; the rest optional. No person name (not printed on the invoice). */
++export type InvoiceRequest = {
++  email: string;
++  companyName?: string;
++  vatId?: string;
++  address?: string;
++  zip?: string;
++  city?: string;
++  /** ISO 3166-1 alpha-2, e.g. "NL". Defaults to NL when an address is given. */
++  country?: string;
++};
++
++/** Fields for PATCH recipient, by Quinbook's names. Only filled ones are sent (merge-patch). */
++export type InvoiceRecipient = { companyName?: string; ustId?: string; address1?: string; zip?: string; city?: string; country?: string };
++
++export type InvoiceState = {
++  status: "pending" | "sent" | "failed";
++  /** Full address until sent (needed for a retry); then null, and only `to` (masked) stays. */
++  email: string | null;
++  to: string;
++  /** Company fields until sent; then null. Never written to OS columns, only to the in-flight state. */
++  recipient: InvoiceRecipient | null;
++  recipientPatched: boolean;
++  /** Automatic tries in the current round (409 "not yet available" and the first try). */
++  autoAttempts: number;
++  /** Host taps on "Opnieuw versturen" / the login notice. */
++  manualRetries: number;
++  roundStartedAt: string | null;
++  nextAttemptAt: string | null;
++  claimAt: string | null;
++  lastError: string | null;
++  sentAt: string | null;
++};
++
++export const INVOICE_BACKOFF_S = [5, 10, 20, 30];
++/** A round gives up after this long of "not yet available": then failed, and the host can retry. */
++export const INVOICE_ROUND_MS = 65_000;
++/** An invoice claim older than this belongs to a crashed request and is taken over. */
++export const INVOICE_CLAIM_STALE_MS = 30_000;
++export const INVOICE_MAX_MANUAL_RETRIES = 3;
++
++const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
++const clean = (v: unknown, max: number): string | undefined => {
++  if (typeof v !== "string") return undefined;
++  const s = v.trim().replace(/\s+/g, " ");
++  return s ? s.slice(0, max) : undefined;
++};
++
++export type InvoiceProblem = "invoice_email" | "invoice_vat" | "invoice_country" | "invoice_field";
++
++/** Validates and normalises the tablet's input. Pure. */
++export function parseInvoiceRequest(raw: unknown): { ok: true; email: string; recipient: InvoiceRecipient | null } | { ok: false; problem: InvoiceProblem } {
++  if (!raw || typeof raw !== "object") return { ok: false, problem: "invoice_email" };
++  const r = raw as Record<string, unknown>;
++  const email = typeof r.email === "string" ? r.email.trim() : "";
++  if (!EMAIL_RE.test(email) || email.length > 120) return { ok: false, problem: "invoice_email" };
++  for (const [k, max] of [["companyName", 100], ["vatId", 20], ["address", 100], ["zip", 12], ["city", 60], ["country", 2]] as const) {
++    if (typeof r[k] === "string" && (r[k] as string).trim().length > max) return { ok: false, problem: k === "vatId" ? "invoice_vat" : k === "country" ? "invoice_country" : "invoice_field" };
++  }
++  const vat = clean(r.vatId, 20)?.replace(/[\s.]/g, "").toUpperCase();
++  if (vat && !/^[A-Z]{2}[A-Z0-9]{2,14}$/.test(vat)) return { ok: false, problem: "invoice_vat" };
++  const address = clean(r.address, 100);
++  const zip = clean(r.zip, 12);
++  const city = clean(r.city, 60);
++  let country = clean(r.country, 2)?.toUpperCase();
++  if (country && !/^[A-Z]{2}$/.test(country)) return { ok: false, problem: "invoice_country" };
++  if (!country && (address || zip || city)) country = "NL";
++  const recipient: InvoiceRecipient = {};
++  const companyName = clean(r.companyName, 100);
++  if (companyName) recipient.companyName = companyName;
++  if (vat) recipient.ustId = vat;
++  if (address) recipient.address1 = address;
++  if (zip) recipient.zip = zip;
++  if (city) recipient.city = city;
++  if (country && (address || zip || city)) recipient.country = country;
++  return { ok: true, email, recipient: Object.keys(recipient).length ? recipient : null };
++}
++
++export function newInvoiceState(email: string, recipient: InvoiceRecipient | null): InvoiceState {
++  return { status: "pending", email, to: maskEmail(email), recipient, recipientPatched: false, autoAttempts: 0, manualRetries: 0, roundStartedAt: null, nextAttemptAt: null, claimAt: null, lastError: null, sentAt: null };
++}
++
++/** Is a pending invoice due for a try now? Pure. */
++export function invoiceDue(inv: InvoiceState | null | undefined, now: Date): boolean {
++  if (!inv || inv.status !== "pending") return false;
++  return !inv.nextAttemptAt || inv.nextAttemptAt <= now.toISOString();
++}
++
++export type ResendOutcome = { kind: "sent" } | { kind: "not_ready" } | { kind: "error"; code: string };
++
++/** The next state after one try. Pure: `patchFailed` = the PATCH was needed and failed (then no resend happened). */
++export function afterAttempt(inv: InvoiceState, outcome: ResendOutcome | { kind: "patch_failed"; code: string }, now: Date): InvoiceState {
++  const n = { ...inv, claimAt: null, autoAttempts: inv.autoAttempts + 1, roundStartedAt: inv.roundStartedAt ?? now.toISOString() };
++  if (outcome.kind === "sent") return { ...n, status: "sent", email: null, recipient: null, nextAttemptAt: null, lastError: null, sentAt: now.toISOString() };
++  if (outcome.kind === "patch_failed") return { ...n, status: "failed", nextAttemptAt: null, lastError: `recipient_${outcome.code}` };
++  if (outcome.kind === "error") return { ...n, status: "failed", nextAttemptAt: null, lastError: outcome.code };
++  // Not ready yet: wait, unless this round has lasted long enough.
++  if (now.getTime() - Date.parse(n.roundStartedAt!) >= INVOICE_ROUND_MS) return { ...n, status: "failed", nextAttemptAt: null, lastError: "not_ready" };
++  const wait = INVOICE_BACKOFF_S[Math.min(n.autoAttempts - 1, INVOICE_BACKOFF_S.length - 1)];
++  return { ...n, nextAttemptAt: new Date(now.getTime() + wait * 1000).toISOString(), lastError: "not_ready" };
++}
++
++/** A new round after the host taps retry (failed) or "send" on the login notice (pending, nobody polling). */
++export function retryRound(inv: InvoiceState): InvoiceState | null {
++  if (inv.status === "sent") return null;
++  if (inv.status === "failed") {
++    if (inv.manualRetries >= INVOICE_MAX_MANUAL_RETRIES) return null;
++    return { ...inv, status: "pending", manualRetries: inv.manualRetries + 1, autoAttempts: 0, roundStartedAt: null, nextAttemptAt: null, lastError: null };
++  }
++  // Pending that nobody polled (the host left the paid screen): a fresh round.
++  return { ...inv, autoAttempts: 0, roundStartedAt: null, nextAttemptAt: null, claimAt: null };
++}
++
++/** What the tablet may see. */
++export function publicInvoice(inv: InvoiceState | null | undefined) {
++  if (!inv) return null;
++  return { status: inv.status, to: inv.to, canRetry: inv.status === "failed" && inv.manualRetries < INVOICE_MAX_MANUAL_RETRIES, error: inv.lastError ? inv.lastError.split(":")[0].slice(0, 40) : null };
++}
+diff --git a/src/lib/order/os-log.ts b/src/lib/order/os-log.ts
+index db240f9..5a21c60 100644
+--- a/src/lib/order/os-log.ts
++++ b/src/lib/order/os-log.ts
+@@ -200,6 +200,17 @@ export function createSessionStore(sql: SqlClient) {
+     async findByClientSaleId(clientSaleId: string) {
+       return parse(await sql.query(`select state from aftersales_app_sessions where ${STATE}->>'clientSaleId' = $1 limit 1`, [clientSaleId]));
+     },
++    /** The login notice: this host's booked sales of the last 7 days with an invoice still pending or failed. */
++    async openInvoices(hostId: string) {
++      const rows = await sql.query(
++        `select state from aftersales_app_sessions
++         where ${STATE}->>'hostId' = $1 and ${STATE}->>'status' = 'booked' and ${STATE}->'invoice'->>'status' in ('pending', 'failed')
++           and updated_at > now() - interval '7 days'
++         order by updated_at desc limit 10`,
++        [hostId],
++      );
++      return rows.map((r) => parse([r])!).filter(Boolean);
++    },
+     /** Voucher codes are kept only while a sale is in flight: drop state 7 days after it ended. */
+     async purgeFinished(days = 7) {
+       await sql.query(
+@@ -263,6 +274,7 @@ export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: s
+       return sale;
+     },
+     findByClientSaleId: (c) => sessions.findByClientSaleId(c),
++    openInvoices: (h) => sessions.openInvoices(h),
+   };
+ }
+ 
+@@ -280,5 +292,7 @@ export function updateIfQuery(sale: Sale, cond: SaleCondition): { text: string;
+   // ISO timestamps compare as text; no claim ('') sorts before any time.
+   if (cond.unclaimedBefore !== undefined) where.push(`coalesce(${STATE}->>'bookingClaimAt', '') < ` + param(cond.unclaimedBefore));
+   if (cond.notCancelled) where.push(`coalesce(${STATE}->>'cancelRequested', 'false') <> 'true'`);
++  if (cond.invoiceStatus !== undefined) where.push(`${STATE}->'invoice'->>'status' = ` + param(cond.invoiceStatus));
++  if (cond.invoiceUnclaimedBefore !== undefined) where.push(`coalesce(${STATE}->'invoice'->>'claimAt', '') < ` + param(cond.invoiceUnclaimedBefore));
+   return { text: "update aftersales_app_sessions set state = $2::text::jsonb, updated_at = now() where " + where.join(" and ") + " returning sale_id", params };
+ }
+diff --git a/src/lib/order/runtime.ts b/src/lib/order/runtime.ts
+index 471f883..f4096c7 100644
+--- a/src/lib/order/runtime.ts
++++ b/src/lib/order/runtime.ts
+@@ -5,6 +5,7 @@ import { bookingByRef, guestDirectory } from "@/lib/guests";
+ import { sumupProvider } from "@/lib/payment/sumup";
+ import { findHost } from "@/lib/hosts";
+ import { quinbookOrderBooker } from "@/lib/quinbook/orders";
++import { quinbookInvoiceSender } from "@/lib/quinbook/invoice";
+ import { playersQuotesFor } from "./pricing";
+ import { isPairedReader, readerStatus } from "@/lib/readers";
+ import { serverEnv } from "@/lib/env";
+@@ -41,6 +42,9 @@ export const memorySaleLog: SaleLog = {
+     for (const s of sales.values()) if (s.clientSaleId === c) return structuredClone(s);
+     return null;
+   },
++  async openInvoices(hostId) {
++    return [...sales.values()].filter((s) => s.hostId === hostId && s.status === "booked" && (s.invoice?.status === "pending" || s.invoice?.status === "failed")).map((s) => structuredClone(s));
++  },
+ };
+ 
+ // Sale log choice: OS_SALES_LOG_ENABLED (off by default) + DATABASE_URL -> the OS database
+@@ -64,6 +68,7 @@ const lazyLog: SaleLog = {
+   updateIf: async (s, c) => (await saleLog()).updateIf!(s, c),
+   get: async (id) => (await saleLog()).get(id),
+   findByClientSaleId: async (c) => (await saleLog()).findByClientSaleId(c),
++  openInvoices: async (h) => (await saleLog()).openInvoices?.(h) ?? [],
+ };
+ 
+ export const saleService = createSaleService({
+@@ -71,6 +76,8 @@ export const saleService = createSaleService({
+   findHost: (id, location) => findHost(id, location),
+   isReader: (id) => isPairedReader(id),
+   tipsEnabled: serverEnv().tipsEnabled,
++  invoiceEnabled: () => serverEnv().invoiceEmailEnabled,
++  invoices: quinbookInvoiceSender,
+   readerOnline: async (id) => (await readerStatus(id))?.online ?? null,
+   payment: sumupProvider,
+   orders: quinbookOrderBooker,
+diff --git a/src/lib/order/service.ts b/src/lib/order/service.ts
+index cdde7c4..99c2604 100644
+--- a/src/lib/order/service.ts
++++ b/src/lib/order/service.ts
+@@ -6,6 +6,8 @@ import type { PaymentProvider } from "@/lib/payment/types";
+ import type { BookingInfo, PlayersQuote } from "@/lib/players";
+ import { bookingRefs, quoteCart } from "./quote";
+ import { orderCentsOf, quoteWithTip } from "./tip";
++import { afterAttempt, INVOICE_CLAIM_STALE_MS, invoiceDue, newInvoiceState, parseInvoiceRequest, retryRound, type InvoiceState } from "./invoice";
++import type { InvoiceSender } from "@/lib/quinbook/invoice";
+ import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, type SaleCondition, type SaleLog, type SaleRequest, type StartSaleResult } from "./types";
+ 
+ // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
+@@ -45,6 +47,10 @@ export type SaleServiceDeps = {
+   readerOnline?: (readerId: string) => Promise<boolean | null>;
+   /** Tips on (TIPS_ENABLED). Off: a tip line is refused (not_allowed). */
+   tipsEnabled?: boolean;
++  /** "Factuur mailen naar..." on (INVOICE_EMAIL_ENABLED). Off: a sale with an invoice address is refused. */
++  invoiceEnabled?: () => boolean;
++  /** Sends the invoice after booking (Quinbook PATCH recipient + resend-invoice). */
++  invoices?: InvoiceSender;
+   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
+   findHost?: (id: string, location?: LocationId) => Promise<Host | null>;
+ };
+@@ -149,9 +155,45 @@ export function createSaleService(deps: SaleServiceDeps) {
+       reportRepair(sale);
+     }
+     await deps.log.update(sale);
++    // The invoice is its own step: whatever happens there, the booked sale stands.
++    if (sale.status === "booked" && invoiceDue(sale.invoice, now())) return advanceInvoice(sale);
+     return sale;
+   }
+ 
++  /**
++   * One try at "Factuur mailen naar..." for a booked sale: claim it (compare-and-set), PATCH the
++   * recipient once when company fields were given, then resend-invoice. Never throws, never changes
++   * the sale's status; a failure only marks the invoice failed (the host can retry).
++   */
++  async function advanceInvoice(sale: Sale): Promise<Sale> {
++    const inv = sale.invoice;
++    if (sale.status !== "booked" || !sale.order || !inv || !deps.invoices || !invoiceDue(inv, now())) return sale;
++    const t = now();
++    const claimed: Sale = { ...sale, invoice: { ...inv, claimAt: t.toISOString() } };
++    const cutoff = new Date(t.getTime() - INVOICE_CLAIM_STALE_MS).toISOString();
++    if (!(await writeIf(claimed, { status: "booked", invoiceStatus: "pending", invoiceUnclaimedBefore: cutoff }))) return stored(sale);
++    let next: InvoiceState = claimed.invoice!;
++    try {
++      const orderId = sale.order.orderId;
++      if (next.recipient && !next.recipientPatched) {
++        const p = await deps.invoices.patchRecipient(orderId, next.recipient, `invoice-recipient-${sale.id}-${next.manualRetries}`);
++        if (!p.ok) next = afterAttempt(next, { kind: "patch_failed", code: p.code }, now());
++        else next = { ...next, recipientPatched: true };
++      }
++      if (next.status === "pending") {
++        const r = await deps.invoices.resend(orderId, next.email!, `invoice-${sale.id}-${next.manualRetries}-${next.autoAttempts}`);
++        next = afterAttempt(next, r, now());
++      }
++    } catch (e) {
++      next = afterAttempt(next, { kind: "error", code: "error" }, now());
++      console.error("invoice step failed", { saleId: sale.id, message: e instanceof Error ? e.message.slice(0, 120) : "error" });
++    }
++    if (next.status === "failed") console.warn("invoice not sent", { saleId: sale.id, orderId: sale.order.orderId, to: next.to, error: next.lastError, retries: next.manualRetries });
++    const out: Sale = { ...claimed, invoice: next };
++    await deps.log.update(out);
++    return out;
++  }
++
+   return {
+     async start(req: SaleRequest): Promise<StartSaleResult> {
+       const existing = await deps.log.findByClientSaleId(req.clientSaleId);
+@@ -177,6 +219,17 @@ export function createSaleService(deps: SaleServiceDeps) {
+       }
+       if (!quote.noPayment && deps.maxAmountCents != null && quote.totalCents > deps.maxAmountCents) return { ok: false, error: "above_cap", capCents: deps.maxAmountCents };
+ 
++      // "Factuur mailen naar...": checked before anything is logged or charged.
++      let invoice: InvoiceState | null = null;
++      if (req.invoice !== undefined && req.invoice !== null) {
++        if (!deps.invoiceEnabled?.() || !deps.invoices) return { ok: false, error: "invoice_disabled" };
++        // Tip only: no Quinbook order, so no invoice.
++        if (!quote.lines.length) return { ok: false, error: "invoice_not_possible" };
++        const parsed = parseInvoiceRequest(req.invoice);
++        if (!parsed.ok) return { ok: false, error: parsed.problem };
++        invoice = newInvoiceState(parsed.email, parsed.recipient);
++      }
++
+       // Something to pay: it goes to this tablet's own reader, which must be a paired one.
+       let readerId: string | null = null;
+       if (!quote.noPayment) {
+@@ -228,6 +281,7 @@ export function createSaleService(deps: SaleServiceDeps) {
+         recipientEmail,
+         recipientCustomerId,
+         recipientName,
++        invoice,
+         status: "paying",
+         attempt: 0,
+         readerId,
+@@ -271,8 +325,25 @@ export function createSaleService(deps: SaleServiceDeps) {
+ 
+     poll,
+     cancel,
++    retryInvoice,
++    openInvoices: async (hostId: string) => (deps.log.openInvoices ? deps.log.openInvoices(hostId) : []),
+   };
+ 
++  /**
++   * Host taps "Opnieuw versturen" (failed, max 3) or "Versturen" on the login notice (pending, nobody
++   * polled it). Only the sale's own host. Starts a new round and tries once right away.
++   */
++  async function retryInvoice(saleId: string, hostId: string): Promise<{ ok: true; sale: Sale } | { ok: false; error: "not_found" | "forbidden" | "not_retryable" }> {
++    const sale = await deps.log.get(saleId);
++    if (!sale || !sale.invoice || sale.status !== "booked") return { ok: false, error: "not_found" };
++    if (sale.hostId !== hostId) return { ok: false, error: "forbidden" };
++    const round = retryRound(sale.invoice);
++    if (!round) return { ok: false, error: "not_retryable" };
++    const next: Sale = { ...sale, invoice: round };
++    if (!(await writeIf(next, { status: "booked", invoiceStatus: sale.invoice.status }))) return { ok: true, sale: await stored(sale) };
++    return { ok: true, sale: await advanceInvoice(next) };
++  }
++
+   /**
+    * A declined attempt: claim the next attempt (same checkout, not cancelled), then put the amount
+    * on the reader again. A request that loses the claim starts nothing.
+@@ -348,6 +419,7 @@ export function createSaleService(deps: SaleServiceDeps) {
+       sale.vouchers = await deps.orders.issuedVouchers(sale.order.orderId);
+       if (sale.vouchers.length) await deps.log.update(sale);
+     }
++    if (sale.status === "booked" && invoiceDue(sale.invoice, now())) return advanceInvoice(sale);
+     return sale;
+   }
+ 
+diff --git a/src/lib/order/types.ts b/src/lib/order/types.ts
+index c4d08ce..a5ad6f4 100644
+--- a/src/lib/order/types.ts
++++ b/src/lib/order/types.ts
+@@ -1,5 +1,6 @@
+ import type { LocationId } from "@/config/app";
+ import type { CartLineInput, QuotedLine, QuoteProblem } from "./quote";
++import type { InvoiceRequest, InvoiceState } from "./invoice";
+ 
+ /** email: "Ander e-mailadres"; name is required for R3 (the new Quinbook customer). */
+ export type Recipient = { type: "guest"; guestRef: string } | { type: "email"; email: string; name?: string };
+@@ -17,6 +18,8 @@ export type SaleRequest = {
+   readerId?: string;
+   /** Enrolled iPad that started the sale ("Beurs 1"); set by the server from the device gate. */
+   deviceName?: string;
++  /** "Factuur mailen naar..." (INVOICE_EMAIL_ENABLED): sent after the sale is booked. */
++  invoice?: InvoiceRequest;
+ };
+ 
+ export type SaleStatus =
+@@ -58,6 +61,8 @@ export type Sale = {
+   payment: { transactionCode: string; transactionId: string; tipCents: number } | null;
+   /** Set when one request claims the Quinbook booking of a paid sale (compare-and-set, see SaleLog.updateIf). */
+   bookingClaimAt?: string | null;
++  /** "Factuur mailen naar...": its own step after "booked"; never changes the sale's status. */
++  invoice?: InvoiceState | null;
+   /**
+    * What SumUp said on the poll that returned this sale (pending/successful/failed). Not stored: set on
+    * the returned copy only, so the tablet never shows "laat de gast pinnen" after SumUp says paid.
+@@ -129,6 +134,10 @@ export type SaleCondition = {
+   unclaimedBefore?: string;
+   /** Host has not tapped Annuleer. */
+   notCancelled?: boolean;
++  /** The stored invoice step has this status. */
++  invoiceStatus?: InvoiceState["status"];
++  /** No invoice claim, or one older than this ISO time. */
++  invoiceUnclaimedBefore?: string;
+ };
+ 
+ /** Pure check of a SaleCondition against the stored sale (memory log, fakes, tests). */
+@@ -137,6 +146,8 @@ export function matchesCondition(stored: Sale, c: SaleCondition): boolean {
+   if (c.checkoutId !== undefined && (stored.checkoutId ?? null) !== c.checkoutId) return false;
+   if (c.unclaimedBefore !== undefined && (stored.bookingClaimAt ?? "") >= c.unclaimedBefore) return false;
+   if (c.notCancelled && stored.cancelRequested) return false;
++  if (c.invoiceStatus !== undefined && stored.invoice?.status !== c.invoiceStatus) return false;
++  if (c.invoiceUnclaimedBefore !== undefined && (stored.invoice?.claimAt ?? "") >= c.invoiceUnclaimedBefore) return false;
+   return true;
+ }
+ 
+@@ -147,6 +158,8 @@ export interface SaleLog {
+   updateIf?(sale: Sale, cond: SaleCondition): Promise<boolean>;
+   get(id: string): Promise<Sale | null>;
+   findByClientSaleId(clientSaleId: string): Promise<Sale | null>;
++  /** Booked sales of this host whose invoice is still pending or failed (the login notice). Optional for fakes. */
++  openInvoices?(hostId: string): Promise<Sale[]>;
+ }
+ 
+ /** Resolves a guest button (masked on the tablet) to the real email, server-side. */
+@@ -164,4 +177,6 @@ export type StartSaleResult =
+   /** Total above the SumUp safety cap (SUMUP_MAX_AMOUNT_CENTS): refused before anything is logged or written. */
+   | { ok: false; error: "above_cap"; capCents: number }
+   | { ok: false; error: "payment_misconfigured" }
++  /** "Factuur mailen naar...": switched off, nothing to invoice (tip only), or a field is invalid. */
++  | { ok: false; error: "invoice_disabled" | "invoice_not_possible" | "invoice_email" | "invoice_vat" | "invoice_country" | "invoice_field" }
+   | { ok: false; error: "reader_offline" | "reader_busy" };
+diff --git a/src/lib/quinbook/invoice.ts b/src/lib/quinbook/invoice.ts
+new file mode 100644
+index 0000000..b94e03d
+--- /dev/null
++++ b/src/lib/quinbook/invoice.ts
+@@ -0,0 +1,45 @@
++import "server-only";
++import { QuinbookError, quinbookWrite } from "./client";
++import { quinbookErrorCode } from "./players";
++import type { InvoiceRecipient, ResendOutcome } from "@/lib/order/invoice";
++
++// "Factuur mailen naar..." (src/lib/order/invoice.ts). Proven live by the quinbook stream on order
++// 11942902 (2026-12-16, docs/streams/quinbook.md "Invoice"):
++//   PATCH /v2/order/{iOrder}/recipient  {companyName, ustId, address1, zip, city, country, updateCustomerRecord:false}
++//         -> 200, same iOrder, same iCustomer, no successor; the invoice is re-created asynchronously
++//   POST  /v2/order/{iOrder}/resend-invoice {recipient:"external", emailAddress}
++//         -> 409 ERR_9999 "Invoice document is not yet available" right after the PATCH, 200 {success:true} ~15 s later
++// Error texts may hold the address: only codes leave this module.
++
++export type InvoiceSender = {
++  patchRecipient(iOrder: number, recipient: InvoiceRecipient, key: string): Promise<{ ok: true } | { ok: false; code: string }>;
++  resend(iOrder: number, email: string, key: string): Promise<ResendOutcome>;
++};
++
++const codeOf = (e: unknown) => quinbookErrorCode(e) ?? (e instanceof QuinbookError ? (e.status === 0 ? "disabled" : `http_${e.status}`) : "error");
++
++/** 409 ERR_9999 whose message says the invoice document is not there yet. Pure. */
++export function isNotReady(e: unknown): boolean {
++  if (!(e instanceof QuinbookError) || e.status !== 409 || quinbookErrorCode(e) !== "ERR_9999") return false;
++  return /not yet available/i.test(JSON.stringify(e.body ?? ""));
++}
++
++export const quinbookInvoiceSender: InvoiceSender = {
++  async patchRecipient(iOrder, recipient, key) {
++    try {
++      await quinbookWrite("PATCH", `/v2/order/${iOrder}/recipient`, { ...recipient, updateCustomerRecord: false }, key);
++      return { ok: true };
++    } catch (e) {
++      return { ok: false, code: codeOf(e) };
++    }
++  },
++  async resend(iOrder, email, key) {
++    try {
++      await quinbookWrite("POST", `/v2/order/${iOrder}/resend-invoice`, { recipient: "external", emailAddress: email }, key);
++      return { kind: "sent" };
++    } catch (e) {
++      if (isNotReady(e)) return { kind: "not_ready" };
++      return { kind: "error", code: codeOf(e) };
++    }
++  },
++};
+diff --git a/tests/invoice.test.ts b/tests/invoice.test.ts
+new file mode 100644
+index 0000000..5e9c4be
+--- /dev/null
++++ b/tests/invoice.test.ts
+@@ -0,0 +1,192 @@
++import { describe, expect, it } from "vitest";
++import { HOSTS } from "@/config/app";
++import { buildCatalogue } from "@/lib/catalogue/build";
++import { demoStock } from "@/lib/catalogue/demo";
++import { createSaleService } from "@/lib/order/service";
++import { matchesCondition, type Sale, type SaleLog } from "@/lib/order/types";
++import { afterAttempt, INVOICE_ROUND_MS, invoiceDue, newInvoiceState, parseInvoiceRequest, publicInvoice, retryRound } from "@/lib/order/invoice";
++import { updateIfQuery } from "@/lib/order/os-log";
++import type { InvoiceSender } from "@/lib/quinbook/invoice";
++import type { ResendOutcome } from "@/lib/order/invoice";
++
++// "Factuur mailen naar..." (Rik, 2026-12-16, INVOICE_EMAIL_ENABLED). Quinbook mocked: never called live.
++
++describe("parsing the cart fields", () => {
++  it("email only: no recipient PATCH", () => {
++    expect(parseInvoiceRequest({ email: " Inkoop@Bedrijf.nl " })).toEqual({ ok: true, email: "Inkoop@Bedrijf.nl", recipient: null });
++  });
++  it("company fields map to Quinbook names; country defaults to NL with an address; VAT normalised", () => {
++    expect(parseInvoiceRequest({ email: "a@b.nl", companyName: " Acme  BV ", vatId: "nl 8573.344.14 b02", address: "Damrak 1", zip: "1012 LG", city: "Amsterdam" })).toEqual({
++      ok: true,
++      email: "a@b.nl",
++      recipient: { companyName: "Acme BV", ustId: "NL857334414B02", address1: "Damrak 1", zip: "1012 LG", city: "Amsterdam", country: "NL" },
++    });
++    expect(parseInvoiceRequest({ email: "a@b.nl", city: "Berlin", country: "de" })).toMatchObject({ recipient: { city: "Berlin", country: "DE" } });
++    expect(parseInvoiceRequest({ email: "a@b.nl", companyName: "Acme", country: "DE" })).toMatchObject({ recipient: { companyName: "Acme" } }); // no address: no country
++  });
++  it("refusals", () => {
++    expect(parseInvoiceRequest({ email: "nope" })).toEqual({ ok: false, problem: "invoice_email" });
++    expect(parseInvoiceRequest(null)).toEqual({ ok: false, problem: "invoice_email" });
++    expect(parseInvoiceRequest({ email: "a@b.nl", vatId: "123" })).toEqual({ ok: false, problem: "invoice_vat" });
++    expect(parseInvoiceRequest({ email: "a@b.nl", city: "X", country: "NLD" })).toEqual({ ok: false, problem: "invoice_country" });
++    expect(parseInvoiceRequest({ email: "a@b.nl", companyName: "x".repeat(101) })).toEqual({ ok: false, problem: "invoice_field" });
++  });
++});
++
++describe("state machine", () => {
++  const t0 = new Date("2026-12-16T12:00:00Z");
++  const at = (s: number) => new Date(t0.getTime() + s * 1000);
++  it("not ready: backoff 5/10/20/30 s, failed after ~65 s; sent clears the address", () => {
++    let inv = newInvoiceState("a@b.nl", null);
++    expect(invoiceDue(inv, t0)).toBe(true);
++    inv = afterAttempt(inv, { kind: "not_ready" }, t0);
++    expect([inv.status, inv.nextAttemptAt]).toEqual(["pending", at(5).toISOString()]);
++    expect(invoiceDue(inv, at(4))).toBe(false);
++    inv = afterAttempt(inv, { kind: "not_ready" }, at(5));
++    expect(inv.nextAttemptAt).toBe(at(15).toISOString());
++    inv = afterAttempt(inv, { kind: "not_ready" }, at(15));
++    expect(inv.nextAttemptAt).toBe(at(35).toISOString());
++    inv = afterAttempt(inv, { kind: "not_ready" }, at(35));
++    expect(inv.nextAttemptAt).toBe(at(65).toISOString());
++    const failed = afterAttempt(inv, { kind: "not_ready" }, new Date(t0.getTime() + INVOICE_ROUND_MS));
++    expect([failed.status, failed.lastError]).toEqual(["failed", "not_ready"]);
++    const sent = afterAttempt(inv, { kind: "sent" }, at(40));
++    expect(sent).toMatchObject({ status: "sent", email: null, recipient: null, to: "a***@b.nl" });
++  });
++  it("max 3 manual retries; a pending one gets a fresh round", () => {
++    let inv = afterAttempt(newInvoiceState("a@b.nl", null), { kind: "error", code: "http_500" }, t0);
++    for (let i = 1; i <= 3; i++) {
++      inv = retryRound(inv)!;
++      expect(inv).toMatchObject({ status: "pending", manualRetries: i });
++      inv = afterAttempt(inv, { kind: "error", code: "http_500" }, t0);
++    }
++    expect(retryRound(inv)).toBeNull();
++    expect(publicInvoice(inv)).toMatchObject({ status: "failed", canRetry: false });
++    const pending = { ...newInvoiceState("a@b.nl", null), roundStartedAt: t0.toISOString(), autoAttempts: 4, nextAttemptAt: at(60).toISOString() };
++    expect(retryRound(pending)).toMatchObject({ status: "pending", autoAttempts: 0, roundStartedAt: null, nextAttemptAt: null, manualRetries: 0 });
++  });
++  it("the tablet never sees the full address", () => {
++    expect(JSON.stringify(publicInvoice(newInvoiceState("inkoop@bedrijf.nl", { ustId: "NL1" })))).not.toMatch(/inkoop@|NL1/);
++  });
++  it("OS compare-and-set covers the invoice claim", () => {
++    const { text, params } = updateIfQuery({ id: "s" } as Sale, { status: "booked", invoiceStatus: "pending", invoiceUnclaimedBefore: "2026-12-16T12:00:00Z" });
++    expect(text).toContain("->'invoice'->>'status' = $4");
++    expect(text).toContain("coalesce((case when jsonb_typeof(state) = 'string' then (state #>> '{}')::jsonb else state end)->'invoice'->>'claimAt', '') < $5");
++    expect(params.slice(3)).toEqual(["pending", "2026-12-16T12:00:00Z"]);
++  });
++});
++
++function setup(opts: { enabled?: boolean; resend?: ResendOutcome[]; patch?: ({ ok: true } | { ok: false; code: string })[] } = {}) {
++  const catalogue = buildCatalogue(demoStock(), { source: "demo" });
++  const merch = catalogue.products.find((p) => p.kind === "merch" && p.variants.some((v) => (v.stock ?? 1) > 0))!;
++  const v = merch.variants.find((x) => (x.stock ?? 1) > 0)!;
++  const host = HOSTS.find((h) => !h.test)!;
++  const store = new Map<string, Sale>();
++  const log: SaleLog = {
++    create: async (s) => void store.set(s.id, structuredClone(s)),
++    update: async (s) => void store.set(s.id, structuredClone(s)),
++    updateIf: async (s, c) => {
++      const cur = store.get(s.id);
++      if (!cur || !matchesCondition(cur, c)) return false;
++      store.set(s.id, structuredClone(s));
++      return true;
++    },
++    get: async (id) => structuredClone(store.get(id) ?? null),
++    findByClientSaleId: async () => null,
++    openInvoices: async (h) => [...store.values()].filter((s) => s.hostId === h && s.status === "booked" && (s.invoice?.status === "pending" || s.invoice?.status === "failed")),
++  };
++  const calls: string[] = [];
++  const resend = [...(opts.resend ?? [{ kind: "sent" }])];
++  const patch = [...(opts.patch ?? [{ ok: true }])];
++  const invoices: InvoiceSender = {
++    patchRecipient: async (o, r, k) => (calls.push(`PATCH ${o} ${JSON.stringify(r)} ${k}`), patch.shift() ?? { ok: true }),
++    resend: async (o, e, k) => (calls.push(`RESEND ${o} ${e} ${k}`), resend.shift() ?? { kind: "sent" }),
++  };
++  let clock = new Date("2026-12-16T12:00:00Z");
++  const svc = createSaleService({
++    freshCatalogue: async () => catalogue,
++    payment: { name: "demo", startCheckout: async () => ({ checkoutId: "c" }), getResult: async () => ({ status: "successful", transactionCode: "TX", transactionId: "t", amountCents: v.priceCents, tipCents: 0 }), cancel: async () => {} },
++    orders: { book: async () => ({ orderId: 11942902, orderNumber: "N-1" }), issuedVouchers: async () => [] },
++    log,
++    guests: { emailFor: async () => null },
++    bookings: async () => null,
++    newId: () => "s1",
++    now: () => clock,
++    invoiceEnabled: () => opts.enabled ?? true,
++    invoices,
++  });
++  const start = (invoice?: unknown) => svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c1", lines: [{ itemId: v.itemId, qty: 1, priceCents: v.priceCents }], readerId: "r", invoice: invoice as never });
++  return { svc, store, calls, host, start, tick: (s: number) => (clock = new Date(clock.getTime() + s * 1000)) };
++}
++
++describe("sale flow", () => {
++  it("switch off: a sale with an invoice address is refused before anything happens", async () => {
++    const t = setup({ enabled: false });
++    expect(await t.start({ email: "a@b.nl" })).toEqual({ ok: false, error: "invoice_disabled" });
++    expect(t.store.size).toBe(0);
++  });
++  it("invalid fields are refused before the Solo", async () => {
++    const t = setup();
++    expect(await t.start({ email: "x" })).toEqual({ ok: false, error: "invoice_email" });
++    expect(t.store.size).toBe(0);
++  });
++  it("email only: booked, then resend-invoice external at once, no PATCH", async () => {
++    const t = setup();
++    const r = await t.start({ email: "inkoop@bedrijf.nl" });
++    if (!r.ok) throw new Error(JSON.stringify(r));
++    const s = (await t.svc.poll("s1"))!;
++    expect(s.status).toBe("booked");
++    expect(s.invoice).toMatchObject({ status: "sent", email: null, to: "in***op@bedrijf.nl" });
++    expect(t.calls).toEqual(["RESEND 11942902 inkoop@bedrijf.nl invoice-s1-0-0"]);
++  });
++  it("company fields: PATCH once, resend waits through 'not yet available', sale stays booked throughout", async () => {
++    const t = setup({ resend: [{ kind: "not_ready" }, { kind: "not_ready" }, { kind: "sent" }] });
++    await t.start({ email: "a@b.nl", companyName: "Acme BV", vatId: "NL857334414B02" });
++    let s = (await t.svc.poll("s1"))!;
++    expect([s.status, s.invoice?.status, s.invoice?.nextAttemptAt]).toEqual(["booked", "pending", "2026-12-16T12:00:05.000Z"]);
++    s = (await t.svc.poll("s1"))!; // not due yet: no call
++    expect(t.calls).toHaveLength(2);
++    t.tick(5);
++    s = (await t.svc.poll("s1"))!;
++    t.tick(10);
++    s = (await t.svc.poll("s1"))!;
++    expect(s.invoice?.status).toBe("sent");
++    expect(t.calls.filter((c) => c.startsWith("PATCH"))).toEqual(['PATCH 11942902 {"companyName":"Acme BV","ustId":"NL857334414B02"} invoice-recipient-s1-0']);
++    expect(t.calls.filter((c) => c.startsWith("RESEND"))).toHaveLength(3);
++    expect(s.status).toBe("booked");
++  });
++  it("PATCH fails: no resend (never a wrong invoice); retry repeats the PATCH", async () => {
++    const t = setup({ patch: [{ ok: false, code: "http_500" }, { ok: true }] });
++    await t.start({ email: "a@b.nl", companyName: "Acme BV" });
++    let s = (await t.svc.poll("s1"))!;
++    expect(s).toMatchObject({ status: "booked", invoice: { status: "failed", lastError: "recipient_http_500" } });
++    expect(t.calls.some((c) => c.startsWith("RESEND"))).toBe(false);
++    const r = await t.svc.retryInvoice("s1", t.host.id);
++    if (!r.ok) throw new Error(r.error);
++    expect(r.sale.invoice).toMatchObject({ status: "sent", manualRetries: 1 });
++    expect(t.calls.map((c) => c.split(" ")[0])).toEqual(["PATCH", "PATCH", "RESEND"]);
++    s = (await t.svc.poll("s1"))!;
++    expect(s.invoice?.status).toBe("sent");
++  });
++  it("still not ready after ~65 s: failed; only the sale's own host may retry", async () => {
++    const t = setup({ resend: Array(10).fill({ kind: "not_ready" }) });
++    await t.start({ email: "a@b.nl" });
++    await t.svc.poll("s1");
++    for (const w of [5, 10, 20, 30]) {
++      t.tick(w);
++      await t.svc.poll("s1");
++    }
++    const s = t.store.get("s1")!;
++    expect(s).toMatchObject({ status: "booked", invoice: { status: "failed", lastError: "not_ready" } });
++    expect(await t.svc.retryInvoice("s1", "someone-else")).toEqual({ ok: false, error: "forbidden" });
++    expect((await t.svc.openInvoices(t.host.id)).map((x) => x.id)).toEqual(["s1"]);
++  });
++  it("a claimed invoice is not sent twice by overlapping polls", async () => {
++    const t = setup({ resend: [{ kind: "not_ready" }, { kind: "sent" }] });
++    await t.start({ email: "a@b.nl" });
++    await t.svc.poll("s1");
++    t.tick(5);
++    await Promise.all([t.svc.poll("s1"), t.svc.poll("s1"), t.svc.poll("s1")]);
++    expect(t.calls.filter((c) => c.startsWith("RESEND"))).toHaveLength(2);
++  });
++});
+diff --git a/tests/os-log.pg.test.ts b/tests/os-log.pg.test.ts
+index 37497c1..cab13bc 100644
+--- a/tests/os-log.pg.test.ts
++++ b/tests/os-log.pg.test.ts
+@@ -127,4 +127,36 @@ describe.skipIf(!url)("OS sale log on real Postgres (postgres.js, prepare: false
+     expect(row).toEqual({ status: "booked", tip_cents: 500, quinbook_order_id: null });
+     expect((await pg!.unsafe("select count(*)::int as n from aftersales_sale_lines"))[0].n).toBe(0);
+   });
++
++  it("invoice step on real Postgres: CAS claim on state->invoice, then the login-notice query", async () => {
++    const catalogue = buildCatalogue(demoStock(), { source: "demo" });
++    const tote = catalogue.products.find((p) => p.name.startsWith("Tote"))!.variants[0];
++    let resends = 0;
++    const id = "22222222-2222-4333-8444-555555555555";
++    const svc = createSaleService({
++      freshCatalogue: async () => catalogue,
++      payment: { name: "demo", startCheckout: async () => ({ checkoutId: "co-inv" }), getResult: async () => ({ status: "successful", transactionCode: "TX", transactionId: "id", amountCents: tote.priceCents, tipCents: 0 }), cancel: async () => {} },
++      orders: { book: async () => ({ orderId: 8, orderNumber: "TEST-8" }), issuedVouchers: async () => [] },
++      log: createOsSaleLog(sql),
++      guests: { emailFor: async () => null },
++      bookings: async () => null,
++      newId: () => id,
++      invoiceEnabled: () => true,
++      invoices: { patchRecipient: async () => ({ ok: true }), resend: async () => (resends++, { kind: "error", code: "http_500" }) },
++    });
++    const host = HOSTS.find((h) => !h.test)!;
++    const r = await svc.start({ hostId: host.id, location: "beurs", clientSaleId: id, lines: [{ itemId: tote.itemId, qty: 1, priceCents: tote.priceCents }], readerId: "rdr", invoice: { email: "inkoop@bedrijf.nl", companyName: "Acme" } });
++    expect(r.ok).toBe(true);
++    const s = (await svc.poll(id))!;
++    expect(s.status).toBe("booked");
++    expect(s.invoice?.status).toBe("failed");
++    expect(resends).toBe(1);
++    expect((await svc.openInvoices(host.id)).map((x) => x.id)).toEqual([id]);
++    const retried = await svc.retryInvoice(id, host.id);
++    expect(retried.ok && retried.sale.invoice?.manualRetries).toBe(1);
++    expect(resends).toBe(2);
++    // No OS column holds the address or VAT data; only the in-flight state does.
++    const cols = await pg!.unsafe("select * from aftersales_sales where sale_id = $1", [id]);
++    expect(JSON.stringify(cols)).not.toMatch(/inkoop|Acme/);
++  });
+ });
+-- 
+2.43.0
+

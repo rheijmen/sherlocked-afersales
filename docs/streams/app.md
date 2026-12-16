@@ -653,3 +653,18 @@ Rik (via orchestrator, 2026-12-16): "ja, bouw Players bijboeken ook". Server sid
 - Settings › Solo row shows the same drawn Solo as the pay step (`src/components/SoloArt.tsx`, moved out of HostApp unchanged), with the green/orange/red/grey light on its top-right corner; dimmed when not connected. "Wijzig" / "Verbinden" / Refresh unchanged. Checked at 768x1024 and 1024x768 for all four states.
 - Help: On Call removed everywhere. Removed: the "Ander probleem: bel On Call" question; the captains list and phone links; the /api/help read of OS `app_settings` key `cockpit_on_call` (and `onCall`/`onCallSet` in its response); `parseOnCall`, `OnCall`, `CAPTAIN_ROOMS`, `linkPhones`, `PhoneText`, `ROOM_NAME`, the `.helptext` CSS and their tests. "meld het bij On Call" now reads "meld het de manager". OS itself is untouched.
 - Release patch: docs/patches/solo-help-release-909a6fb.patch.
+
+## "Factuur mailen naar..." (Rik 2026-12-16, option a; INVOICE_EMAIL_ENABLED, default off)
+
+- Cart: optional block "Factuur mailen naar…": email (required once opened), optional company, VAT id, address, postcode, city, country (2 letters, default NL with an address). No person name (not printed on the invoice). Hidden for tip-only carts. Works for clothing, Shop, Vrij bedrag, giveaway, Players and voucher carts (then the invoice also goes to this address).
+- Before the Solo the server validates it (`invoice_email`, `invoice_vat`, `invoice_country`, `invoice_field`, `invoice_not_possible`, `invoice_disabled`); nothing is logged or charged on a refusal.
+- After "booked" (its own step; the sale never changes because of it):
+  1. only with company fields: `PATCH /v2/order/{id}/recipient {companyName, ustId, address1, zip, city, country, updateCustomerRecord:false}` (Idempotency-Key `invoice-recipient-<sale>-<retry>`), once per sale;
+  2. only after that succeeded: `POST /v2/order/{id}/resend-invoice {recipient:"external", emailAddress}` (key `invoice-<sale>-<retry>-<try>`).
+  409 ERR_9999 "not yet available" = still waiting: backoff 5/10/20/30 s on the paid screen's poll (`nextAttemptAt`), failed after ~65 s. Any other error: failed at once. Compare-and-set claim on `state->invoice` (30 s stale), so overlapping polls never send twice.
+- Paid screen: "Factuur wordt verstuurd…" -> "Factuur verstuurd naar a***@b.nl", or "Factuur niet verstuurd." + "Opnieuw versturen" (max 3, own host only, `POST /api/sales/{id}/invoice {hostId}`), then "Meld het de manager."
+- Option a: after login, a panel "Factuur nog niet verstuurd" lists this host's booked sales of the last 7 days whose invoice is pending or failed (`GET /api/invoices/open?hostId=`), with a send button. No cron. Limited by the 7-day purge of the in-flight state.
+- Privacy: the full address and company/VAT/address fields live only in the in-flight state (`aftersales_app_sessions.state`), never in OS columns, and are cleared once sent; the tablet and logs only see the masked address.
+- Tests: tests/invoice.test.ts (Quinbook mocked); invoice case in tests/os-log.pg.test.ts (real Postgres: CAS on state->invoice, the login-notice query, no address in OS columns). Screenshots: docs/screenshots/invoice/ (1024x768 and 768x1024: login notice, cart, paid pending, paid sent).
+- Not tested live: the whole chain from the app; resend-invoice on a Players successor; the 409 text match ("not yet available") against a real response from our client; the Quinbook mail for a sale paid with handler `sumup`.
+- stream/app only: Pickup carts also show the field; not checked what the invoice of a pickup payment looks like. Production has no Pickup.
