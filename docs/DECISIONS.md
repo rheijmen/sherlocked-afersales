@@ -142,3 +142,4 @@
 - 2026-12-16: Invoice by email live (Rik: "Deploy factuur"): release 2b1a3c7, INVOICE_EMAIL_ENABLED=1. Not yet exercised live from the app itself; Rik to do one small real sale to his own address.
 - 2026-12-16 (Rik, in the upsell session; see stream/upsell 027077c): new round = no commission; book first, then pay, cancel the booking if payment fails; only offer a slot when a host is rostered for that room (L1NDA layer). Open: the rule for Sherlock's Brain Fog (no own shift in L1NDA).
 - 2026-12-16 (Rik, in the upsell session; stream/upsell 125500d): "Nog een ronde?" also offers the coming days, not only today. Open: how many days ahead (proposal: one week), and who acts when the roster changes after a future booking.
+- 2026-12-16 (Rik, in the upsell session; stream/upsell 86b6088): "Nog een ronde?" shows one week ahead (today plus 6 days).
