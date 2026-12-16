@@ -1,16 +1,16 @@
-# Voice-over script (v1, English)
+# Voice-over script (v2, English)
 
-One block per cue; the cue id is the file name for the audio (`audio/<id>.mp3`).
-
-## One sale, real time
-
-**c0-open**  
-One sweater. Sold and paid in under twenty seconds.
+One block per cue; the cue id is the file name of the audio (`audio/<id>.mp3`). Voice: ElevenLabs "Harriet - British Actress".
 
 ## Title / end card
 
 **c0-title**  
-This is the new After Sales Shop. Here is how it works.
+Sales should be easy. We tried to make that happen.
+
+## One sale, real time
+
+**c0-open**  
+One sweater. Sold and paid in under twenty seconds. Here is how it works.
 
 ## 1 · Open the shop
 
@@ -51,7 +51,10 @@ Tap a card and walk your guest through three short points: what it is worth, whe
 Your guest agrees, and the voucher is in the cart.
 
 **c4-guest**  
-Now choose the guest. Pick the room they just played, and there they are. No typing.
+Now choose the guest. The list comes straight from Quinbook, so give it a few seconds.
+
+**c4-room**  
+Pick the room they just played, and there they are. No typing.
 
 **c4-pay**  
 Check, and tap Checkout. The amount appears on the Solo, and your guest taps their card.
@@ -70,38 +73,43 @@ Tap Done, log out. The app goes back to the names, so the next sale lands on the
 **c5-clothing**  
 Everything else is even quicker. Clothing: tap the item, tap the size. You see the stock for every size.
 
-**c5-code**  
-Know the code on the label? Enter it at the top right.
-
 **c5-shop**  
 Shop: games and books. One tap, and it is in the cart.
 
 **c5-tip**  
 A guest who wants to thank you? Tip. Every tip goes straight to the hosts.
 
-**c5-players**  
-An extra player on a booking goes through Players.
-
 **c5-pay**  
 Open the cart, tap Checkout, and your guest pays on the Solo.
 
-## 6 · The Solo
+## 6 · Extra players
 
-**c6-solo**  
+**c6-find**  
+One more player joins at the last minute? Tap Players and find the group. The bookings also come from Quinbook, so again: a few seconds.
+
+**c6-add**  
+Add the extra player. The app works out the right price for that room and that group size.
+
+**c6-pay**  
+Checkout, and it is paid on the Solo right away. The booking is updated.
+
+## 7 · The Solo
+
+**c7-solo**  
 The Solo next to the iPad takes the card. Under Settings you see its light. Green means ready.
 
-## 7 · Settings
+## 8 · Settings
 
-**c7-settings**  
+**c8-settings**  
 Settings sits right under your name. Language: Dutch or English. Theme: dark or light.
 
-**c7-help**  
+**c8-help**  
 And Help. Short answers for when something goes wrong, and who to call.
 
-**c7-logout**  
+**c8-logout**  
 Finished? Log out. The app also logs you out after every sale, and after nine minutes without a touch.
 
 ## Title / end card
 
-**c8-end**  
+**c9-end**  
 Fast for you, clear for your guest. Questions? Open Help in the app.

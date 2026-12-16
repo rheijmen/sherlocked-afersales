@@ -11,7 +11,6 @@ font="$OUT/PermanentMarker.ttf"
 [ -f "$font" ] || curl -sL -o "$font" "$(curl -s -A curl "https://fonts.googleapis.com/css2?family=Permanent+Marker" | grep -o 'https://[^)]*' | head -1)"
 # Gift card stills: the value sold in the video and "valid until" = today + 3 years, as the app shows it.
 python3 "$here/giftcard.py" "$OUT" "$font" 200 "$(date +%d)" "$(date +%m)" "$(( $(date +%Y) + 3 ))"
-APP_DIR="$APP_DIR" OUT="$OUT" APP_URL="${APP_URL:-http://localhost:3111}" node "$here/record.js"
-# With voice-over files in docs/video/audio/<cue id>.mp3 the recorder holds each cue for the length of its file.
-# Laying the audio under the picture (ffmpeg, from timeline.json) is the next step, not built yet.
-echo "video: $OUT/raw.mp4   subtitles: $OUT/subtitles.srt"
+APP_DIR="$APP_DIR" OUT="$OUT" APP_URL="${APP_URL:-http://localhost:3111}" LIVE_CATALOGUE="${LIVE_CATALOGUE:-$OUT/live-catalogue.json}" node "$here/record.js"
+# LIVE_CATALOGUE: the live catalogue JSON for the real items and photos (see README); without it the demo items show.
+echo "video: $OUT/final.mp4 (with voice) or $OUT/raw.mp4 (picture only)   subtitles: $OUT/subtitles.srt"

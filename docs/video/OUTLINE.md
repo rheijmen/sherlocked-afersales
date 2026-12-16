@@ -76,7 +76,21 @@ What changed against the chapter table above, after walking through the real app
 - "Vrij bedrag" (Free amount) is not shown; Players is shown as one screen, without adding a player.
 - Clothing and shop items show the crossed-keys placeholder: the demo catalogue has no product photos.
 
+## Second cut v2 (2026-12-16, with voice)
+3 min 54 s, 1920x1080, English voice-over and burned-in subtitles. The MP4 (17.5 MB) is sent to Rik as a file, not in git. Script: `VOICEOVER.md`; subtitles: `subtitles-v2.srt`; audio per cue: `audio/`.
+
+Rik's feedback on v1 (2026-12-16) and what was done:
+- "Ik mis nog wel de plaatjes en de echtheid" / use the pictures from his screenshots: the real clothing and shop items with their photos, from the live catalogue read once, read-only (how: `src/README.md`).
+- No finger ("ongelooflijk lelijk"); an abstract gold glowing circle instead, translucent while it moves, smaller and solid when it presses, with a ripple.
+- One title screen at the start: "Sales should be easy. We tried to make that happen."
+- Do not show entering a product code (the SKUs): removed from the script and the picture.
+- Show Extra players, including paying the right price at once: new chapter 6 (find the group, +1 player, the price difference, cart, Checkout, Solo).
+- Fetching guests and rooms from Quinbook takes a few seconds: said in the voice-over and shown with the app's own spinner, in the voucher chapter and in Extra players.
+- Voice: ElevenLabs "Harriet - British Actress" (aAsWcN5jdLdiYG7Hq0YL), about 1,400 credits used.
+
+To know: in stream/app 29a8355 the live app still refuses a paid players line ("Adding players in the app is not available yet"), and clothing and shop sales wait for the walk-in route. The video shows both as working.
+
 ## Still open
-- Rik's feedback on the first cut.
-- Product photos: the live catalogue could be read once (read-only GET) to show the real items and photos; needs Rik's OK because the brief says demo data only.
+- Rik's feedback on the second cut (picture and voice).
+- A new photo of a gift card filled in with 200 and the matching date would replace the digitally rewritten one.
 - The name of the ElevenLabs voice, and Rik's OK before any speech is generated. The first cut has subtitles and no voice.
