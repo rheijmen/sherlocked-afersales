@@ -6,6 +6,7 @@ import { sumupProvider } from "@/lib/payment/sumup";
 import { findHost } from "@/lib/hosts";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
 import { invalidatePickupCache, pickupPayEnabled, pickupPayInfos } from "@/lib/pickup-server";
+import { quinbookInvoiceSender } from "@/lib/quinbook/invoice";
 import { playersQuotesFor } from "./pricing";
 import { isPairedReader, readerStatus } from "@/lib/readers";
 import { serverEnv } from "@/lib/env";
@@ -42,6 +43,9 @@ export const memorySaleLog: SaleLog = {
     for (const s of sales.values()) if (s.clientSaleId === c) return structuredClone(s);
     return null;
   },
+  async openInvoices(hostId) {
+    return [...sales.values()].filter((s) => s.hostId === hostId && s.status === "booked" && (s.invoice?.status === "pending" || s.invoice?.status === "failed")).map((s) => structuredClone(s));
+  },
 };
 
 // Sale log choice: OS_SALES_LOG_ENABLED (off by default) + DATABASE_URL -> the OS database
@@ -65,6 +69,7 @@ const lazyLog: SaleLog = {
   updateIf: async (s, c) => (await saleLog()).updateIf!(s, c),
   get: async (id) => (await saleLog()).get(id),
   findByClientSaleId: async (c) => (await saleLog()).findByClientSaleId(c),
+  openInvoices: async (h) => (await saleLog()).openInvoices?.(h) ?? [],
 };
 
 export const saleService = createSaleService({
@@ -72,6 +77,8 @@ export const saleService = createSaleService({
   findHost: (id, location) => findHost(id, location),
   isReader: (id) => isPairedReader(id),
   tipsEnabled: serverEnv().tipsEnabled,
+  invoiceEnabled: () => serverEnv().invoiceEmailEnabled,
+  invoices: quinbookInvoiceSender,
   readerOnline: async (id) => (await readerStatus(id))?.online ?? null,
   payment: sumupProvider,
   orders: {

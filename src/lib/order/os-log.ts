@@ -200,6 +200,17 @@ export function createSessionStore(sql: SqlClient) {
     async findByClientSaleId(clientSaleId: string) {
       return parse(await sql.query(`select state from aftersales_app_sessions where ${STATE}->>'clientSaleId' = $1 limit 1`, [clientSaleId]));
     },
+    /** The login notice: this host's booked sales of the last 7 days with an invoice still pending or failed. */
+    async openInvoices(hostId: string) {
+      const rows = await sql.query(
+        `select state from aftersales_app_sessions
+         where ${STATE}->>'hostId' = $1 and ${STATE}->>'status' = 'booked' and ${STATE}->'invoice'->>'status' in ('pending', 'failed')
+           and updated_at > now() - interval '7 days'
+         order by updated_at desc limit 10`,
+        [hostId],
+      );
+      return rows.map((r) => parse([r])!).filter(Boolean);
+    },
     /** Voucher codes are kept only while a sale is in flight: drop state 7 days after it ended. */
     async purgeFinished(days = 7) {
       await sql.query(
@@ -263,6 +274,7 @@ export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: s
       return sale;
     },
     findByClientSaleId: (c) => sessions.findByClientSaleId(c),
+    openInvoices: (h) => sessions.openInvoices(h),
   };
 }
 
@@ -280,5 +292,7 @@ export function updateIfQuery(sale: Sale, cond: SaleCondition): { text: string; 
   // ISO timestamps compare as text; no claim ('') sorts before any time.
   if (cond.unclaimedBefore !== undefined) where.push(`coalesce(${STATE}->>'bookingClaimAt', '') < ` + param(cond.unclaimedBefore));
   if (cond.notCancelled) where.push(`coalesce(${STATE}->>'cancelRequested', 'false') <> 'true'`);
+  if (cond.invoiceStatus !== undefined) where.push(`${STATE}->'invoice'->>'status' = ` + param(cond.invoiceStatus));
+  if (cond.invoiceUnclaimedBefore !== undefined) where.push(`coalesce(${STATE}->'invoice'->>'claimAt', '') < ` + param(cond.invoiceUnclaimedBefore));
   return { text: "update aftersales_app_sessions set state = $2::text::jsonb, updated_at = now() where " + where.join(" and ") + " returning sale_id", params };
 }

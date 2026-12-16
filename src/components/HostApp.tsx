@@ -27,6 +27,7 @@ import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
 import { railLocked } from "@/lib/rail";
 import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
 import { HelpModal } from "./HelpModal";
+import { invoiceBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
@@ -66,7 +67,8 @@ type CartLine = {
 type GuestButton = { ref: string; shortName: string; maskedEmail: string; room: string; start: string; when: "done" | "now" | "next"; players?: number };
 type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email: string; name: string };
 type PaidVoucher = { code: string; creditCents: number; validUntil: string | null };
-type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null; provider?: "pending" | "successful" | "failed" | null };
+type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null; provider?: "pending" | "successful" | "failed" | null; invoice?: PublicInvoice | null };
+type Paid = { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; pickup?: boolean; tipCents?: number; saleId?: string; invoice?: PublicInvoice | null };
 
 /** After this long without a final state, the pay screen offers "Controleer betaling". */
 const PAY_CHECK_AFTER_PAID_MS = 10_000;
@@ -113,6 +115,8 @@ type Config = {
   pickup?: boolean;
   /** Tips ("Fooi"), TIPS_ENABLED on the server. */
   tips?: boolean;
+  /** "Factuur mailen naar..." in the cart (INVOICE_EMAIL_ENABLED). */
+  invoiceEmail?: boolean;
   /** The location the host list is for. */
   location?: LocationId;
   scanEnabled?: boolean;
@@ -306,7 +310,9 @@ export default function HostApp() {
 
   // payment
   const [attempt, setAttempt] = useState(1);
-  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; pickup?: boolean; tipCents?: number } | null>(null);
+  const [paid, setPaid] = useState<Paid | null>(null);
+  // "Factuur mailen naar..." (null: closed). Sent with the sale; the invoice itself follows after booking.
+  const [invoice, setInvoice] = useState<InvoiceForm | null>(null);
   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
 
   useEffect(() => {
@@ -466,6 +472,7 @@ export default function HostApp() {
     setQuoteProblems(null);
     setRecipient(null);
     setCustom("");
+    setInvoice(null);
     setPaid(null);
     setAttempt(1);
     setMenuOpen(false);
@@ -603,6 +610,7 @@ export default function HostApp() {
 
   // Re-check price and stock on the server right before payment.
   async function checkout() {
+    if (invoice && !invoiceEmailOk(invoice)) return flash(L("Vul een geldig e-mailadres in voor de factuur, of kies “Geen factuur”.", "Enter a valid email address for the invoice, or choose “No invoice”."), "error");
     setChecking(true);
     try {
       const res = await fetch("/api/checkout/quote", {
@@ -673,6 +681,7 @@ export default function HostApp() {
       lines: cart.map(toInput),
       readerId: reader?.id,
       recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email, name: recipient.name }) : undefined,
+      invoice: config?.invoiceEmail && invoice && cart.some((l) => l.kind !== "tip") ? invoiceBody(invoice) : undefined,
     };
     try {
       const res = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -688,6 +697,19 @@ export default function HostApp() {
         if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => startPayment() });
         if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."), "error");
         if (data?.error === "invalid_name") return flash(L("Vul de naam van de gast in.", "Enter the guest's name."), "error");
+        if (typeof data?.error === "string" && data.error.startsWith("invoice_"))
+          return flash(
+            data.error === "invoice_email"
+              ? L("Het e-mailadres voor de factuur klopt niet.", "The invoice email address is not valid.")
+              : data.error === "invoice_vat"
+                ? L("Het btw-nummer klopt niet (bijv. NL123456789B01).", "The VAT number is not valid (e.g. NL123456789B01).")
+                : data.error === "invoice_country"
+                  ? L("Land: twee letters, bijv. NL of DE.", "Country: two letters, e.g. NL or DE.")
+                  : data.error === "invoice_not_possible"
+                    ? L("Voor alleen een fooi is er geen factuur.", "There is no invoice for a tip only.")
+                    : L("Factuur mailen kan nu niet. Kies “Geen factuur”.", "Emailing the invoice is not available now. Choose “No invoice”."),
+            "error",
+          );
         if (data?.error === "durable_log_required") return flash(L("Afrekenen staat uit. Meld het de manager.", "Checkout is switched off. Tell the manager."), "error");
         if (data?.error === "not_bookable")
           return flash(
@@ -732,7 +754,7 @@ export default function HostApp() {
         const { sale } = (await res.json()) as { sale?: PublicSale };
         if (!sale) throw new Error("no sale");
         setAttempt(sale.attempt);
-        if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient);
+        if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient, sale.id, sale.invoice ?? null);
         // SumUp says paid while the sale is not booked yet: show that, and offer a check if it lasts.
         if (sale.provider === "successful" || sale.status === "paid") paidSince ??= Date.now();
         const now = Date.now();
@@ -750,8 +772,8 @@ export default function HostApp() {
     timer = window.setTimeout(tick, 1500);
   }
 
-  function finishPaid(vouchers: PaidVoucher[], to: string | null) {
-    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0, pickup: cart.some((l) => l.kind === "pickup"), tipCents: cart.find((l) => l.kind === "tip")?.priceCents ?? 0 });
+  function finishPaid(vouchers: PaidVoucher[], to: string | null, saleId?: string, inv?: PublicInvoice | null) {
+    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0, pickup: cart.some((l) => l.kind === "pickup"), tipCents: cart.find((l) => l.kind === "tip")?.priceCents ?? 0, saleId, invoice: inv ?? null });
     setStep("done");
   }
 
@@ -1070,6 +1092,7 @@ export default function HostApp() {
         onFree={() => setFreeOpen(true)}
         checking={checking}
         goVouchers={() => setView("vouchers")}
+        invoice={config?.invoiceEmail && cart.some((l) => l.kind !== "tip") ? { value: invoice, onChange: setInvoice } : null}
       />
     );
   else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
@@ -1197,7 +1220,10 @@ export default function HostApp() {
             </span>
           </button>
         </nav>
-        <main className="main">{body}</main>
+        <main className="main">
+          {config?.invoiceEmail && config.ordersEnabled && step === null && <OpenInvoices hostId={host.id} />}
+          {body}
+        </main>
       </div>
       {(showChat || chatOpen) && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {helpOpen && <HelpModal lang={uiLang === "en" ? "en" : "nl"} onClose={() => setHelpOpen(false)} />}
@@ -1810,6 +1836,8 @@ function CartView(props: {
   checking: boolean;
   goVouchers: () => void;
   onFree: () => void;
+  /** "Factuur mailen naar..." (null: switched off or nothing to invoice). */
+  invoice?: { value: InvoiceForm | null; onChange: (v: InvoiceForm | null) => void } | null;
 }) {
   const { cart, setCart, problems } = props;
   const L = useL();
@@ -1888,6 +1916,7 @@ function CartView(props: {
             </button>
           </div>
         ))}
+        {props.invoice && <InvoiceFields value={props.invoice.value} onChange={props.invoice.onChange} />}
         <div className="tot">
           <div>
             <span className="note">{L("Totaal", "Total")}</span>
@@ -2599,7 +2628,7 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
   );
 }
 
-function DoneStep({ paid, host, onDone, onPickup }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; pickup?: boolean; tipCents?: number } | null; host: Host; onDone: () => void; onPickup: () => void }) {
+function DoneStep({ paid, host, onDone, onPickup }: { paid: Paid | null; host: Host; onDone: () => void; onPickup: () => void }) {
   const vouchers = paid?.vouchers ?? [];
   const L = useL();
   const ul = useUiLang();
@@ -2637,6 +2666,7 @@ function DoneStep({ paid, host, onDone, onPickup }: { paid: { vouchers: PaidVouc
             {L(`Fooi voor ${host.name.split(" ")[0]}`, `Tip for ${host.name.split(" ")[0]}`)}: <b>{eur(paid.tipCents, ul)}</b>
           </p>
         )}
+        {paid?.saleId && paid.invoice && <InvoiceStatus saleId={paid.saleId} hostId={host.id} initial={paid.invoice} />}
         <p className="actions">
           {paid?.pickup && (
             <button className="go" onClick={onPickup}>
