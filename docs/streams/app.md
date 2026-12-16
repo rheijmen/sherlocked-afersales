@@ -679,3 +679,11 @@ Rik (via orchestrator, 2026-12-16): "ja, bouw Players bijboeken ook". Server sid
 - Retry, login notice and privacy of the invoice step unchanged.
 - Tests: tests/cart-guest.test.ts. Screenshots: docs/screenshots/cart-guest/ (1024x768, 768x1024: cart, picker, picker with no bookings, confirm, confirm with invoice details).
 - Release patch: docs/patches/cart-guest-release-2b1a3c7.patch.
+
+## Cancel is never a decline (Rik 2026-12-16, bug on ed68ec6)
+
+- Symptom: tapping Annuleer on the pay step showed "3 KEER GEWEIGERD".
+- Cause (reproduced on ed68ec6 with intercepted responses, screenshot before-ed68ec6-cancel-1024.png): a poll already under way when the host tapped Annuleer came back with the sale `failed` (lastError `cancelled`, written by the cancel itself) and the tablet showed the failure screen. Its title was hard-coded "N keer geweigerd" whatever the reason. One cancel, not three attempts; earlier declines were not involved.
+- Fix: a poll answer for a sale that is no longer current is dropped; `failed` + `cancelled` (host or SumUp) goes straight back to the cart with "Betaling afgebroken. Er is niets afgeschreven."; a card tapped just before the cancel (paid/booked) keeps polling. Failure screen: "Betaling niet gelukt" / "Er is niets afgeschreven en niets geboekt. De winkelwagen staat er nog."; "Kaart N keer geweigerd: vraag om een andere pas of telefoon." only after real declines. Buttons unchanged.
+- SumUp: a Transactions `FAILED` is checked against the reader checkout; `cancelled` there is a cancel (no auto-retry). Not proven live which status a guest's X on the Solo gives there; the 2026-12-08 test only saw `FAILED` in the Transactions API. If it stays `failed`, an X on the Solo still counts as a decline (auto-retry), as before.
+- Tests: tests/pay-outcome.test.ts, tests/sumup-provider.test.ts, tests/sale-service.test.ts. Screenshots: docs/screenshots/cancel/. Patch: docs/patches/cancel-release-ed68ec6.patch.
