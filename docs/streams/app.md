@@ -697,3 +697,10 @@ Rik (via orchestrator, 2026-12-16): "ja, bouw Players bijboeken ook". Server sid
 - Verified in Chromium (next start, build sha faked, /api/version intercepted): idle reload with host back; no second reload; no reload while a cart is open, reload once it is emptied; refused sale -> message -> refresh -> cart restored. Screenshots: docs/screenshots/self-update/.
 - Not tested on a real iPad (iPadOS 15 Home Screen PWA, iPad mini 4): visibilitychange/pageshow on resume, sessionStorage across `location.replace` in standalone mode, service worker unregister there. Old tablets only get this once they load this version (one manual refresh or a restart of the app).
 - Patch: docs/patches/self-update-release-4e0891d.patch.
+
+## Pay step waiting line; "Klaar, uitloggen" waits for the invoice (Rik 2026-12-16)
+
+- Pay step: a small gold spinner (ring style) with "We wachten op de SumUp-lezer. Dat kan even duren." during the whole step; after SumUp reports paid "Betaling ontvangen, de app rondt hem af." under "Betaald. Even verwerken…". Hidden while "Controleer betaling" is offered.
+- Paid screen with an invoice: "Klaar, uitloggen" inactive while the invoice is pending, with "Wacht even tot de factuur is verstuurd."; active again on sent or failed (server ~65 s), or after 90 s on the tablet regardless. No idle logout meanwhile. Without an invoice: active at once.
+- Where the 4-5 s go: SumUp's own delay before the Transactions API shows the tapped card (not ours to change), up to 2 s poll gap (first poll 1.5 s after start, then every 2 s), and then the same poll request books Quinbook (cart, checkout, payment, order read) and, until now, also ran the invoice step (PATCH/resend-invoice) before answering. Change: the invoice step moved to the next poll, so "booked" no longer waits for it. Not changed (risk): a faster poll (more SumUp calls, rate limits unknown) or answering "paid" before booking.
+- Screenshots: docs/screenshots/pay-wait/. Patch: docs/patches/paywait-invoicewait-release-8cf901a.patch.
