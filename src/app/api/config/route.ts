@@ -35,6 +35,8 @@ export async function GET(req: Request) {
     tips: env.tipsEnabled,
     // "Factuur mailen naar..." in the cart (INVOICE_EMAIL_ENABLED).
     invoiceEmail: env.ordersEnabled && env.invoiceEmailEnabled,
+    // Every product sale tied to a guest (CART_GUEST_REQUIRED); the guest picker comes before checkout.
+    cartGuest: env.ordersEnabled && env.cartGuestRequired,
     testPayment: env.ordersEnabled && /^(1|true|on|yes)$/i.test((process.env.TEST_PAYMENT_ENABLED ?? "").trim()),
     scanEnabled: env.scanEnabled,
     // Log out after this many minutes without a touch (Rik, 2026-12-11: 9). Env now; later an OS setting.

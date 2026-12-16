@@ -66,7 +66,9 @@ export function customerRoute(
 ): CustomerRoute {
   if (input.hostIsTest) return { iCustomer: TEST_CUSTOMER_ID, silent: false, route: "test" };
   const hasVoucher = input.lines.some((l) => l.kind === "voucher");
-  if (hasVoucher) {
+  // CART_GUEST_REQUIRED (Rik 2026-12-16): every product sale goes to the chosen guest's account, as a
+  // voucher does (R1 / R3, Quinbook mails them). R2 walk-in is then never reached.
+  if (hasVoucher || on(env.CART_GUEST_REQUIRED)) {
     // R1: a guest picked from today's bookings.
     if (input.guestCustomerId && on(env.QUINBOOK_CUSTOMER_FROM_BOOKING)) return { iCustomer: input.guestCustomerId, silent: false, route: "booking" };
     // R3: "Ander e-mailadres" with a name.

@@ -393,3 +393,4 @@ input.codedisplay::placeholder{color:var(--line)}
 .openinvoices{margin-bottom:16px;display:grid;gap:8px}
 .openinvoice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
 .openinvoice .invoiceline{margin:0;justify-content:flex-end}
+.paybtns{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}

@@ -78,6 +78,7 @@ export const saleService = createSaleService({
   tipsEnabled: serverEnv().tipsEnabled,
   invoiceEnabled: () => serverEnv().invoiceEmailEnabled,
   invoices: quinbookInvoiceSender,
+  cartGuestRequired: () => serverEnv().cartGuestRequired,
   readerOnline: async (id) => (await readerStatus(id))?.online ?? null,
   payment: sumupProvider,
   orders: quinbookOrderBooker,

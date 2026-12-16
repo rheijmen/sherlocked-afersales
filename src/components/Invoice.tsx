@@ -56,6 +56,39 @@ export function InvoiceFields(props: { value: InvoiceForm | null; onChange: (v: 
   );
 }
 
+/** Company fields only; the email comes from the chosen guest (CART_GUEST_REQUIRED). */
+export function invoiceCompanyBody(f: InvoiceForm) {
+  const b = invoiceBody({ ...f, email: "" });
+  const { email: _drop, ...rest } = b;
+  void _drop;
+  return Object.values(rest).some((x) => x) ? rest : undefined;
+}
+
+export function CompanyFields(props: { value: InvoiceForm; onChange: (v: InvoiceForm | null) => void; to?: string }) {
+  const L = useL();
+  const v = props.value;
+  const set = (k: keyof InvoiceForm) => (e: React.ChangeEvent<HTMLInputElement>) => props.onChange({ ...v, [k]: e.target.value });
+  return (
+    <div className="invoicebox">
+      <div className="invoicehead">
+        <b>{L("Factuurgegevens", "Invoice details")}</b>
+        <button className="linkbtn" onClick={() => props.onChange(null)}>
+          {L("Zonder factuurgegevens", "Without invoice details")}
+        </button>
+      </div>
+      {props.to && <p className="note">{L(`Factuur gaat naar ${props.to}`, `Invoice goes to ${props.to}`)}</p>}
+      <div className="invoicegrid">
+        <input type="text" placeholder={L("Bedrijfsnaam", "Company name")} value={v.companyName} onChange={set("companyName")} maxLength={100} />
+        <input type="text" placeholder={L("Btw-nummer", "VAT number")} value={v.vatId} onChange={set("vatId")} maxLength={20} autoCapitalize="characters" />
+        <input type="text" className="wide" placeholder={L("Adres", "Address")} value={v.address} onChange={set("address")} maxLength={100} />
+        <input type="text" placeholder={L("Postcode", "Postcode")} value={v.zip} onChange={set("zip")} maxLength={12} autoCapitalize="characters" />
+        <input type="text" placeholder={L("Plaats", "City")} value={v.city} onChange={set("city")} maxLength={60} />
+        <input type="text" placeholder={L("Land (NL)", "Country (NL)")} value={v.country} onChange={set("country")} maxLength={2} autoCapitalize="characters" />
+      </div>
+    </div>
+  );
+}
+
 /** One line on the paid screen. Polls the sale while the invoice is pending; offers a retry when it failed. */
 export function InvoiceStatus(props: { saleId: string; hostId: string; initial: PublicInvoice }) {
   const L = useL();
