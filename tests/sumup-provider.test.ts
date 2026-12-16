@@ -95,6 +95,18 @@ describe("sumup provider", () => {
     expect(await p.getResult("rdr_TABLETA0001~ct-d~co-d")).toEqual({ status: "failed", reason: "declined" });
   });
 
+  it("every FAILED is logged with what could tell an X on the Solo from a decline (no card digits)", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    routes.push((u) => (u.pathname.endsWith("/transactions") ? json(200, { id: "tx-9", transaction_code: "TX9", status: "FAILED", amount: 1, currency: "EUR", entry_mode: "contactless", card: { type: "VISA", last_4_digits: "4242" } }) : undefined));
+    routes.push((u) => (u.pathname.includes("/checkout/co-9") ? json(200, { data: { checkout_id: "co-9", status: "failed", payment_status: "declined", payment_failure_reason: "Card declined by issuer" } }) : undefined));
+    const p = await load();
+    expect(await p.getResult("rdr_TABLETA0001~ct-9~co-9")).toEqual({ status: "failed", reason: "declined" });
+    const call = info.mock.calls.find((c) => c[0] === "sumup FAILED")!;
+    expect(call[1]).toEqual({ ctid: "ct-9", readerCheckout: "failed", paymentStatus: "declined", failureReason: "Card declined by issuer", entryMode: "contactless", cardSeen: true });
+    expect(JSON.stringify(call)).not.toContain("4242");
+    info.mockRestore();
+  });
+
   it("cancel terminates the reader and ignores 422 (reader no longer waiting)", async () => {
     routes.push((u) => (u.pathname.endsWith("/terminate") ? json(422, { errors: { type: "READER_OFFLINE", detail: "The device is offline." } }) : undefined));
     const p = await load();

@@ -114,6 +114,17 @@ export const sumupProvider: PaymentProvider = {
     // when it says cancelled, it was a cancel, never a decline to retry (Rik, 2026-12-16).
     if (tx?.status === "FAILED") {
       const co = checkoutId ? await client().getReaderCheckout(readerId, checkoutId).catch(() => null) : null;
+      // Evidence for Rik's "X on the Solo = cancel" (2026-12-16): on 2026-12-08 an X read FAILED, the
+      // same as a decline. Log what SumUp tells us on every FAILED, to find a signal that separates the
+      // two (reader checkout status, its failure reason, whether a card was presented). No card digits.
+      console.info("sumup FAILED", {
+        ctid,
+        readerCheckout: co?.status ?? null,
+        paymentStatus: co?.payment_status ?? null,
+        failureReason: (co?.payment_failure_reason ?? "").slice(0, 80) || null,
+        entryMode: tx.entryMode ?? null,
+        cardSeen: tx.cardSeen ?? null,
+      });
       return { status: "failed", reason: co?.status === "cancelled" ? "cancelled" : "declined" };
     }
     if (tx?.status === "CANCELLED") return { status: "failed", reason: "cancelled" };
