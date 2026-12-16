@@ -41,6 +41,16 @@ export function serverEnv() {
     osSalesLog: flag("OS_SALES_LOG_ENABLED"),
     /** QR scanning of care cards: an extra after launch (Rik, 2026-12-08). Off by default; code entry is primary. */
     scanEnabled: flag("QR_SCAN_ENABLED"),
+    /**
+     * The "Test Account" host (EUR 1 tests). Hidden in live mode unless TEST_HOST_ENABLED is on
+     * (security review 2026-12-15): anyone at the counter could pick it. Demo always shows it.
+     */
+    testHostEnabled: dataMode === "demo" || flag("TEST_HOST_ENABLED"),
+    /**
+     * Tips ("Fooi", Rik 2026-12-15). Off by default: only on once OS has aftersales_sales.tip_cents,
+     * because a sale with a tip writes that column.
+     */
+    tipsEnabled: flag("TIPS_ENABLED"),
     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
   };
 }

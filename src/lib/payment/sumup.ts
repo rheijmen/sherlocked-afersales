@@ -2,6 +2,7 @@ import "server-only";
 import { SumUpApiError, SumUpClient } from "@/lib/sumup";
 import { sumUpApiKey } from "@/lib/sumup/api-key";
 import type { CheckoutRequest, CheckoutStarted, PaymentProvider, PaymentResult } from "./types";
+import { parseCapCents } from "./cap";
 
 // SumUp Solo via the Cloud API, built on src/lib/sumup (sumup stream). Proven live on the
 // Solo on 2026-12-08: checkout, terminate, guest cancel, auto re-send, READER_BUSY right
@@ -32,6 +33,9 @@ function client(): SumUpClient {
   return cached;
 }
 
+/** The same SumUp client for reader administration (pair/unpair from Settings > Solo). */
+export const sumupClient = client;
+
 // SumUp reader ids look like "rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF"; checked because they go into the URL path.
 const READER_ID = /^rdr_[A-Z0-9]{8,64}$/;
 
@@ -60,7 +64,8 @@ export const sumupProvider: PaymentProvider = {
   name: "sumup",
 
   async startCheckout(req: CheckoutRequest): Promise<CheckoutStarted> {
-    const cap = Number(process.env.SUMUP_MAX_AMOUNT_CENTS ?? 100);
+    const cap = parseCapCents(process.env.SUMUP_MAX_AMOUNT_CENTS);
+    if (cap == null) throw new Error("SUMUP_MAX_AMOUNT_CENTS is not a whole number of cents: refusing to charge");
     if (!Number.isInteger(req.amountCents) || req.amountCents < MIN_CARD_CENTS) {
       throw new Error(`amount ${req.amountCents} cents is below the card minimum of EUR 1.00`);
     }
@@ -125,3 +130,18 @@ export const sumupProvider: PaymentProvider = {
     }
   },
 };
+
+/**
+ * Stop whatever checkout is open on this Solo (SumUp "Terminate a Reader Checkout"). Only works while
+ * the Solo is online and waiting for the guest; SumUp gives no confirmation. Returns false on 422
+ * (offline, or nothing waiting).
+ */
+export async function terminateReader(readerId: string): Promise<boolean> {
+  try {
+    await client().terminateReaderCheckout(readerFor(readerId));
+    return true;
+  } catch (e) {
+    if (e instanceof SumUpApiError && e.httpStatus === 422) return false;
+    throw e;
+  }
+}

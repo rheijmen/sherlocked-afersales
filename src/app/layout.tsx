@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import ServiceWorker from "@/components/ServiceWorker";
+import { DEBUG_OVERLAY_SCRIPT } from "@/lib/debug-overlay";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -31,6 +32,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet" />
       </head>
       <body>
+        {/* Diagnostics for a blank screen on an old tablet: only does something with ?debug=1. */}
+        <script dangerouslySetInnerHTML={{ __html: DEBUG_OVERLAY_SCRIPT }} />
         {children}
         <ServiceWorker />
       </body>

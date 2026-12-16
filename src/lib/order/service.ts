@@ -1,10 +1,12 @@
-import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host } from "@/config/app";
+import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host, type LocationId } from "@/config/app";
 import { DuplicateSaleError } from "./types";
+import { readerErrorCode } from "@/lib/payment/reader-errors";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
-import { bookingRefs, quoteCart } from "./quote";
-import type { GuestDirectory, OrderBooker, Sale, SaleLog, SaleRequest, StartSaleResult } from "./types";
+import { bookingRefs, pickupOrderIds, quoteCart, type PickupPayInfo } from "./quote";
+import { orderCentsOf, quoteWithTip } from "./tip";
+import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, type SaleCondition, type SaleLog, type SaleRequest, type StartSaleResult } from "./types";
 
 // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
 //   1. re-check price and stock against a fresh catalogue
@@ -27,18 +29,72 @@ export type SaleServiceDeps = {
   bookings: (ref: string) => Promise<BookingInfo | null>;
   /** Live players prices (Quinbook cart calculate); empty in demo, where the price table is used. */
   playersQuotes?: (lines: SaleRequest["lines"]) => Promise<Record<string, PlayersQuote>>;
+  /** Pickup payments: fresh order state from Quinbook (open amount), keyed by iOrder. */
+  pickupOrders?: (ids: number[]) => Promise<Record<number, PickupPayInfo | null>>;
+  /** PICKUP_PAY_ENABLED (default on in tests; the runtime reads the env). */
+  pickupPay?: () => boolean;
   newId: () => string;
   now?: () => Date;
   /** Is this a paired reader? Defaults to "any non-empty id" (tests, demo). */
   isReader?: (id: string) => Promise<boolean>;
+  /**
+   * SumUp safety cap per payment in cents (SUMUP_MAX_AMOUNT_CENTS); checked before the sale is logged.
+   * null: the configured value is invalid, so no card payment is started at all. Undefined: no cap (tests).
+   */
+  maxAmountCents?: number | null;
+  /**
+   * Is this Solo online right now (SumUp reader status)? false: refused before the sale is logged.
+   * null: unknown (older firmware, SumUp error): the start itself decides.
+   */
+  readerOnline?: (readerId: string) => Promise<boolean | null>;
+  /** Tips on (TIPS_ENABLED). Off: a tip line is refused (not_allowed). */
+  tipsEnabled?: boolean;
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
-  findHost?: (id: string) => Promise<Host | null>;
+  findHost?: (id: string, location?: LocationId) => Promise<Host | null>;
 };
+
+/**
+ * A booking claim older than this is taken over (the instance that held it crashed). Longer than
+ * any serverless run, so a live claim is never taken over while its book() still runs.
+ */
+export const BOOKING_CLAIM_STALE_MS = 15 * 60 * 1000;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * A paid sale that needs a person: one log line for the Vercel logs. Ids, host, device, the SumUp
+ * transaction code and the amount only; no guest data (emails are masked out of the error text).
+ */
+export function reportRepair(sale: Sale, log: (msg: string) => void = console.error) {
+  const error = (sale.lastError ?? "").replace(/[^\s@<>"']+@[^\s@<>"']+/g, "<email>").slice(0, 300);
+  log(
+    `NEEDS_REPAIR ${JSON.stringify({ saleId: sale.id, hostId: sale.hostId, device: sale.deviceName ?? null, location: sale.location, totalCents: sale.totalCents, sumup: sale.payment?.transactionCode ?? null, error })}`,
+  );
+}
+
 export function createSaleService(deps: SaleServiceDeps) {
   const now = () => (deps.now ? deps.now() : new Date());
+
+  /**
+   * Compare-and-set: write the sale only if the stored one still matches (security review
+   * 2026-12-15). Of two overlapping polls exactly one books, retries or settles a sale.
+   */
+  async function writeIf(sale: Sale, cond: SaleCondition): Promise<boolean> {
+    let ok: boolean;
+    if (deps.log.updateIf) ok = await deps.log.updateIf(sale, cond);
+    else {
+      // A log without compare-and-set (test fakes): check, then write. Not atomic.
+      const cur = await deps.log.get(sale.id);
+      ok = !!cur && matchesCondition(cur, cond);
+      if (ok) await deps.log.update(sale);
+    }
+    // Never silent (stuck EUR 1 sale, 2026-12-15): a miss is normal in a race, and a bug otherwise.
+    if (!ok) console.warn("sale CAS miss", { saleId: sale.id, want: cond, next: sale.status });
+    return ok;
+  }
+  const staleClaimCutoff = () => new Date(now().getTime() - BOOKING_CLAIM_STALE_MS).toISOString();
+  /** Lost a race: whatever the winner stored is the answer. */
+  const stored = async (sale: Sale) => (await deps.log.get(sale.id)) ?? sale;
 
   async function startAttempt(sale: Sale): Promise<Sale> {
     sale.attempt += 1;
@@ -59,7 +115,21 @@ export function createSaleService(deps: SaleServiceDeps) {
     return sale;
   }
 
+  /** Claim the booking of a paid sale, then book it in Quinbook. Only the claim holder books. */
+  async function claimAndBook(sale: Sale): Promise<Sale> {
+    const claimed: Sale = { ...sale, bookingClaimAt: now().toISOString() };
+    if (!(await writeIf(claimed, { status: "paid", unclaimedBefore: staleClaimCutoff() }))) return stored(sale);
+    return book(claimed);
+  }
+
   async function book(sale: Sale): Promise<Sale> {
+    // Tip only: SumUp took the tip, there is nothing for Quinbook.
+    if (!sale.lines.length) {
+      sale.status = "booked";
+      sale.lastError = null;
+      await deps.log.update(sale);
+      return sale;
+    }
     try {
       const order = await deps.orders.book({
         saleId: sale.id,
@@ -68,7 +138,10 @@ export function createSaleService(deps: SaleServiceDeps) {
         device: sale.deviceName ?? null,
         lines: sale.lines,
         recipientEmail: sale.recipientEmail,
-        amountCents: sale.totalCents,
+        recipientCustomerId: sale.recipientCustomerId ?? null,
+        recipientName: sale.recipientName ?? null,
+        // Quinbook gets the order amount only; the tip stays out (not revenue, no VAT).
+        amountCents: orderCentsOf(sale),
         transactionCode: sale.payment?.transactionCode ?? null,
       });
       sale.order = order;
@@ -77,6 +150,7 @@ export function createSaleService(deps: SaleServiceDeps) {
     } catch (e) {
       sale.status = "needs_repair";
       sale.lastError = e instanceof Error ? e.message : String(e);
+      reportRepair(sale);
     }
     await deps.log.update(sale);
     return sale;
@@ -87,14 +161,27 @@ export function createSaleService(deps: SaleServiceDeps) {
       const existing = await deps.log.findByClientSaleId(req.clientSaleId);
       if (existing) return { ok: true, sale: existing };
 
-      const host = deps.findHost ? await deps.findHost(req.hostId) : (HOSTS.find((h) => h.id === req.hostId) ?? null);
+      const host = deps.findHost ? await deps.findHost(req.hostId, req.location) : (HOSTS.find((h) => h.id === req.hostId) ?? null);
       if (!host) return { ok: false, error: "unknown_host" };
+
+      // Players lines that can never be booked are refused before pricing: no Quinbook calls for them.
+      if (deps.orders.playersBookable === false && req.lines.some((l) => l.type === "players")) return { ok: false, error: "not_bookable", reason: "players_not_bookable" };
 
       const refs = bookingRefs(req.lines);
       const bookings = Object.fromEntries(await Promise.all(refs.map(async (r) => [r, await deps.bookings(r)] as const)));
       const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};
-      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes);
+      const pickupIds = pickupOrderIds(req.lines);
+      const pickupOrders = pickupIds.length && deps.pickupOrders ? await deps.pickupOrders(pickupIds) : {};
+      const catalogue = await deps.freshCatalogue();
+      // The tip is added to what SumUp charges, never to the Quinbook order (src/lib/order/tip.ts).
+      const quote = quoteWithTip(req.lines, (rest) => quoteCart(catalogue, rest, host, bookings, playersQuotes, pickupOrders, deps.pickupPay ? deps.pickupPay() : true), { enabled: !!deps.tipsEnabled, host });
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
+      // Above the cap the reader would refuse it: say so now, before any OS row or Quinbook write.
+      if (!quote.noPayment && deps.maxAmountCents === null) {
+        console.error("sale refused: SUMUP_MAX_AMOUNT_CENTS is not a whole number of cents");
+        return { ok: false, error: "payment_misconfigured" };
+      }
+      if (!quote.noPayment && deps.maxAmountCents != null && quote.totalCents > deps.maxAmountCents) return { ok: false, error: "above_cap", capCents: deps.maxAmountCents };
 
       // Something to pay: it goes to this tablet's own reader, which must be a paired one.
       let readerId: string | null = null;
@@ -102,20 +189,34 @@ export function createSaleService(deps: SaleServiceDeps) {
         if (!req.readerId) return { ok: false, error: "reader_required" };
         const known = deps.isReader ? await deps.isReader(req.readerId) : true;
         if (!known) return { ok: false, error: "unknown_reader" };
+        // An empty or switched-off Solo still looks paired: ask SumUp before anything is logged.
+        if (deps.readerOnline && (await deps.readerOnline(req.readerId)) === false) return { ok: false, error: "reader_offline" };
         readerId = req.readerId;
       }
 
       let recipientEmail: string | null = null;
+      let recipientCustomerId: number | null = null;
+      let recipientName: string | null = null;
       if (quote.hasVoucher) {
         if (!req.recipient) return { ok: false, error: "recipient_required" };
         if (req.recipient.type === "email") {
           if (!EMAIL_RE.test(req.recipient.email)) return { ok: false, error: "invalid_email" };
           recipientEmail = req.recipient.email.trim();
+          // R3 creates a Quinbook customer with this name when the address is new.
+          const name = typeof req.recipient.name === "string" ? req.recipient.name.trim().replace(/\s+/g, " ") : "";
+          if (name && (name.length < 2 || name.length > 80)) return { ok: false, error: "invalid_name" };
+          recipientName = name || null;
         } else {
           recipientEmail = await deps.guests.emailFor(req.recipient.guestRef);
           if (!recipientEmail) return { ok: false, error: "unknown_guest" };
+          recipientCustomerId = (await deps.guests.customerFor?.(req.recipient.guestRef)) ?? null;
         }
       }
+
+      // A booking that is known to fail (no customer route, players not built yet) is refused BEFORE
+      // anything is logged or charged: otherwise the guest pays and the sale ends as needs_repair.
+      const notBookable = deps.orders.refusal?.({ hostIsTest: !!host.test, lines: quote.lines, guestCustomerId: recipientCustomerId, recipientEmail: recipientName ? recipientEmail : null }) ?? null;
+      if (notBookable) return { ok: false, error: "not_bookable", reason: notBookable };
 
       const sale: Sale = {
         // The tablet's per-checkout UUID doubles as the sale id, so two near-simultaneous taps
@@ -129,7 +230,10 @@ export function createSaleService(deps: SaleServiceDeps) {
         location: req.location,
         lines: quote.lines,
         totalCents: quote.totalCents,
+        tipCents: quote.tipCents,
         recipientEmail,
+        recipientCustomerId,
+        recipientName,
         status: "paying",
         attempt: 0,
         readerId,
@@ -153,47 +257,98 @@ export function createSaleService(deps: SaleServiceDeps) {
       if (quote.noPayment) {
         sale.status = "paid";
         sale.paidAt = now().toISOString();
-        await deps.log.update(sale);
+        // This request created the sale and books it: the claim goes in the same write.
+        sale.bookingClaimAt = sale.paidAt;
+        if (!(await writeIf(sale, { status: "paying", checkoutId: null }))) return { ok: true, sale: await stored(sale) };
         return { ok: true, sale: await book(sale) };
       }
-      return { ok: true, sale: await startAttempt(sale) };
+      try {
+        return { ok: true, sale: await startAttempt(sale) };
+      } catch (e) {
+        // Nothing was charged: the Solo refused the amount. Close the sale, tell the host why.
+        const code = readerErrorCode(e);
+        sale.status = "failed";
+        sale.lastError = code ?? "start_failed";
+        await deps.log.update(sale);
+        if (code) return { ok: false, error: code };
+        throw e;
+      }
     },
 
     poll,
     cancel,
   };
 
-  /** Advance a sale: read the payment result, auto-retry a decline, book after payment. */
+  /**
+   * A declined attempt: claim the next attempt (same checkout, not cancelled), then put the amount
+   * on the reader again. A request that loses the claim starts nothing.
+   */
+  async function retry(sale: Sale, lastError: string): Promise<Sale> {
+    const claimed: Sale = { ...sale, lastError, attempt: sale.attempt + 1, checkoutId: null, status: "paying" };
+    if (!(await writeIf(claimed, { status: "paying", checkoutId: sale.checkoutId, notCancelled: true }))) return stored(sale);
+    claimed.attempt -= 1; // startAttempt counts it
+    try {
+      return await startAttempt(claimed);
+    } catch (e) {
+      // Nothing was charged on this attempt; without a checkout it can only end here.
+      claimed.attempt += 1;
+      claimed.status = "failed";
+      claimed.lastError = `retry_not_started: ${e instanceof Error ? e.message : String(e)}`;
+      await deps.log.update(claimed);
+      return claimed;
+    }
+  }
+
+  /** Advance a sale and tell the caller what SumUp said on this poll (providerStatus, not stored). */
   async function poll(saleId: string): Promise<Sale | null> {
+    let seen: Sale["providerStatus"];
+    const out = await advance(saleId, (s) => (seen = s));
+    if (out && seen) out.providerStatus = seen;
+    return out;
+  }
+
+  /** Advance a sale: read the payment result, auto-retry a decline, book after payment. */
+  async function advance(saleId: string, onResult: (s: NonNullable<Sale["providerStatus"]>) => void): Promise<Sale | null> {
     const sale = await deps.log.get(saleId);
     if (!sale) return null;
 
     if (sale.status === "paying" && sale.checkoutId) {
-      const result = await deps.payment.getResult(sale.checkoutId);
+      const checkoutId = sale.checkoutId;
+      const result = await deps.payment.getResult(checkoutId);
+      onResult(result.status);
+      // Every transition below only applies while the sale is still on this checkout.
+      const onThisCheckout: SaleCondition = { status: "paying", checkoutId };
       if (result.status === "successful") {
-        sale.payment = { transactionCode: result.transactionCode, transactionId: result.transactionId, tipCents: result.tipCents };
+        const next: Sale = { ...sale, payment: { transactionCode: result.transactionCode, transactionId: result.transactionId, tipCents: result.tipCents } };
         if (result.amountCents - result.tipCents !== sale.totalCents) {
           // Never book on an amount we did not ask for: a person checks SumUp.
-          sale.status = "needs_repair";
-          sale.lastError = `amount_mismatch: paid ${result.amountCents} (tip ${result.tipCents}), expected ${sale.totalCents}`;
-          await deps.log.update(sale);
-          return sale;
+          next.status = "needs_repair";
+          next.lastError = `amount_mismatch: paid ${result.amountCents} (tip ${result.tipCents}), expected ${sale.totalCents}`;
+          if (!(await writeIf(next, onThisCheckout))) return stored(sale);
+          reportRepair(next);
+          return next;
         }
-        sale.status = "paid";
-        sale.paidAt = now().toISOString();
-        await deps.log.update(sale);
+        next.status = "paid";
+        next.paidAt = now().toISOString();
+        if (!(await writeIf(next, onThisCheckout))) {
+          const cur = await stored(sale);
+          // Another poll moved it on (normal), or the write is broken (the 2026-12-15 bug): say which.
+          if (cur.status === "paying" && cur.checkoutId === checkoutId) console.error("SumUp says paid but the sale could not be marked paid", { saleId: sale.id });
+          return cur;
+        }
+        return claimAndBook(next);
       } else if (result.status === "failed") {
-        sale.lastError = sale.cancelRequested ? "cancelled" : result.reason;
-        if (!sale.cancelRequested && result.reason === "declined" && sale.attempt < MAX_PAYMENT_ATTEMPTS) return startAttempt(sale);
-        sale.status = "failed";
-        await deps.log.update(sale);
-        return sale;
+        const reason = sale.cancelRequested ? "cancelled" : result.reason;
+        if (!sale.cancelRequested && result.reason === "declined" && sale.attempt < MAX_PAYMENT_ATTEMPTS) return retry(sale, reason);
+        const next: Sale = { ...sale, status: "failed", lastError: reason };
+        if (!(await writeIf(next, onThisCheckout))) return stored(sale);
+        return next;
       } else {
         return sale;
       }
     }
 
-    if (sale.status === "paid") return book(sale);
+    if (sale.status === "paid") return claimAndBook(sale);
 
     if (sale.status === "booked" && sale.order && sale.lines.some((l) => l.kind === "voucher") && !sale.vouchers.length) {
       sale.vouchers = await deps.orders.issuedVouchers(sale.order.orderId);
@@ -208,8 +363,9 @@ export function createSaleService(deps: SaleServiceDeps) {
     if (!sale || sale.status !== "paying" || !sale.checkoutId) return sale;
     // Mark first, so a FAILED result from the terminate is never retried as a decline
     // (SumUp reports a terminated checkout as FAILED, proven 2026-12-08).
-    sale.cancelRequested = true;
-    await deps.log.update(sale);
+    const marked: Sale = { ...sale, cancelRequested: true };
+    // Only while still on this checkout: a poll that just settled the sale wins.
+    if (!(await writeIf(marked, { status: "paying", checkoutId: sale.checkoutId }))) return stored(sale);
     await deps.payment.cancel(sale.checkoutId);
     // The final state still comes from the provider (a card may have been tapped just before).
     // Still pending: stay "paying"; the next poll settles it without a retry.

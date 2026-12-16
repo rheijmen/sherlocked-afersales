@@ -68,3 +68,14 @@ export function LogoutIcon() {
     </svg>
   );
 }
+
+/** Pickup: a shopping bag with a check. */
+export function PickupIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 8h14l-1 12H6L5 8z" />
+      <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+      <path d="M9.5 14l2 2 3.5-3.5" />
+    </svg>
+  );
+}

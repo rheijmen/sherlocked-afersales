@@ -73,7 +73,8 @@ export async function isPairedReader(id: unknown): Promise<boolean> {
   return (await pairedReaders()).some((r) => r.id === id);
 }
 
-export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null };
+/** state: what the Solo shows (IDLE, WAITING_FOR_CARD, WAITING_FOR_PIN, ...), null when not reported. */
+export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null; state: string | null };
 
 /**
  * Last known status of a reader: GET /v0.1/merchants/{code}/readers/{id}/status (SumUp "Get a Reader
@@ -89,9 +90,9 @@ export async function readerStatus(readerId: string): Promise<ReaderLiveStatus |
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return null;
-    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number } }).data;
+    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string } }).data;
     if (!d?.status) return null;
-    return { online: d.status === "ONLINE", batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null };
+    return { online: d.status === "ONLINE", batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null, state: typeof d.state === "string" ? d.state : null };
   } catch {
     return null;
   }
