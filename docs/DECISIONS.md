@@ -145,3 +145,4 @@
 - 2026-12-16 (Rik, in the upsell session; stream/upsell 86b6088): "Nog een ronde?" shows one week ahead (today plus 6 days).
 - 2026-12-16: Cart flow (Rik): every product sale is tied to a guest, picked from today's bookings or "Ander e-mailadres"; no anonymous/walk-in product sales. The sale goes on the guest's Quinbook account (R1/R3) and the guest receives the invoice. After picking: "Checkout" or "Checkout + custom invoice" (company details). Tips unchanged. Behind CART_GUEST_REQUIRED.
 - 2026-12-16: One guest per cart (Rik: "Ja, één gast per winkelwagen is goed en logisch"); a voucher in the cart goes to that guest as well.
+- 2026-12-16: Guest required for every sale is live (Rik: "Deploy gast kiezen"): release ed68ec6, CART_GUEST_REQUIRED=1. Not yet exercised live: merch on a guest's account and the possible double mail (confirmation plus invoice).
