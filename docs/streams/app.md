@@ -646,4 +646,4 @@ Rik (via orchestrator, 2026-12-16): "ja, bouw Players bijboeken ook". Server sid
 - Every error carries order, cart, successor and SumUp code (no guest data), so NEEDS_REPAIR in the logs is enough to fix it by hand.
 - Fixed on the way: live refs from today's bookings are `qb-<iOrder>-<roomIndex>-<startMinutes>`; `parseLiveRef` only understood `qb-<iOrder>-<iOrderItem>`, so the live players quote never resolved them. The room line is now found by its slot start.
 - Tests: tests/players-booking.test.ts (Quinbook mocked).
-- Not proven live yet: the whole chain in one go on a TEST booking with a EUR 1 SumUp payment (quinbook stream). Before switching on: Rik's OK.
+- Live proof (quinbook stream, 2026-12-16): the exact call sequence on TEST order 11940904 -> successor 11940907 (cancelled afterwards); `sumup` accepted on the successor, base order cancelled:true after adoption. Line ids may come as `id`: accepted since 5b0a1e3. Not exercised live: the 409/ERR_9999 rebuild. Before switching on: Rik's OK.
