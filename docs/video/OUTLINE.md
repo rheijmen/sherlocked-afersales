@@ -102,8 +102,8 @@ Rik's feedback on v2 and what was done:
 
 Not done, to decide by Rik: "The guest receives the invoice via email" for the quick sales. In the app (efd63d5, `src/lib/quinbook/orders.ts`) clothing, shop and free-amount sales are booked on the "Beurs walk-in" contact with `silent: true`: nobody gets mail. Only a voucher sale mails the guest. The line is left out so the video does not promise a mail that is not sent.
 
+## Approved (2026-12-16)
+Rik approved the third cut ("Helemaal top zo"). The invoice-by-email line stays out of the quick sales.
+
 ## Still open
-- Rik's feedback on the third cut.
-- The invoice-by-email line (see above).
-- A new photo of a gift card filled in with 200 and the matching date would replace the digitally rewritten one.
-- The name of the ElevenLabs voice, and Rik's OK before any speech is generated. The first cut has subtitles and no voice.
+- A new photo of a gift card filled in with 200 and the matching date would replace the digitally rewritten one (optional).
