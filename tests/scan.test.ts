@@ -6,8 +6,8 @@ import { parseScanCode, qrPayload } from "@/lib/scan";
 
 describe("care card QR codes", () => {
   it("round-trips the payload", () => {
-    expect(qrPayload(238525)).toBe("sherlocked:sku:238525");
-    expect(parseScanCode(qrPayload(238525))).toBe(238525);
+    expect(qrPayload(900001)).toBe("sherlocked:sku:900001");
+    expect(parseScanCode(qrPayload(900001))).toBe(900001);
   });
   it("accepts a bare iSku and sku:<n>, rejects anything else", () => {
     expect(parseScanCode(" 173547 ")).toBe(173547);

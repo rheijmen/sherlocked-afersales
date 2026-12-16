@@ -12,7 +12,7 @@ vi.mock("@/lib/quinbook/client", () => ({
   quinbookWrite: async (method: string, path: string, body: unknown) => {
     calls.push({ method, path, body });
     if (path === "/v2/order/cart/items") return { iCart: 9 };
-    if (path.endsWith("/checkout")) return { iOrder: 555, iCustomer: 7373968 };
+    if (path.endsWith("/checkout")) return { iOrder: 555, iCustomer: 7000001 };
     return {};
   },
 }));
@@ -25,7 +25,7 @@ afterEach(() => {
   calls.length = 0;
   searchRows = [];
 });
-const voucherLine = { key: "item:1", itemId: 1, sku: 238525, qty: 1, priceCents: 8500, creditCents: 10000, kind: "voucher", category: "vouchers", name: "Voucher", size: null, taxRate: 9 } as unknown as QuotedLine;
+const voucherLine = { key: "item:1", itemId: 1, sku: 900001, qty: 1, priceCents: 8500, creditCents: 10000, kind: "voucher", category: "vouchers", name: "Voucher", size: null, taxRate: 9 } as unknown as QuotedLine;
 const merchLine = { ...voucherLine, key: "item:2", itemId: 2, sku: 111, kind: "merch", creditCents: null, priceCents: 1250 } as unknown as QuotedLine;
 const R3 = { VOUCHER_TO_EMAIL_ENABLED: "1" };
 
@@ -64,13 +64,13 @@ describe("book() with R3 (Quinbook mocked)", () => {
   const input = { saleId: "s1", hostId: "h-anouk-bakker", location: "beurs" as const, lines: [voucherLine, merchLine], recipientEmail: "anna@example.com", recipientName: "Anna de Vries", recipientCustomerId: null, amountCents: 9750, transactionCode: "TX1" };
   it("known email: checkout on that iCustomer, mailed", async () => {
     vi.stubEnv("VOUCHER_TO_EMAIL_ENABLED", "1");
-    searchRows = [{ iOrder: 77, customer: { iCustomer: 7373968, emailAddress: "anna@example.com" } }];
+    searchRows = [{ iOrder: 77, customer: { iCustomer: 7000001, emailAddress: "anna@example.com" } }];
     await quinbookOrderBooker.book(input);
     const search = calls.find((c) => c.path.startsWith("/v2/order?search="))!;
     expect(search.path).toContain("search=anna%40example.com");
     expect(search.path).toContain("dateFrom=2020-01-01");
     const checkout = calls.find((c) => c.path.endsWith("/checkout"))!.body as { customer: unknown; silent: boolean };
-    expect(checkout.customer).toEqual({ iCustomer: 7373968 });
+    expect(checkout.customer).toEqual({ iCustomer: 7000001 });
     expect(checkout.silent).toBe(false);
     expect(calls.find((c) => c.path === "/v2/order/555/payments")!.body).toMatchObject({ amount: 97.5, reference: "TX1" });
   });

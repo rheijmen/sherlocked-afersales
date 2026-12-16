@@ -184,18 +184,23 @@ describe("hats renamed to 'Hat | Black' / 'Hat | Blue' (Rik, 2026-12-09)", () =>
   });
 });
 
-describe("TEST_SKUS: TEST-VOUCHER in Test for test hosts only (2026-12-10)", () => {
+describe("TEST_SKUS: pinned test items in Test for test hosts only (2026-12-10)", () => {
   const stock: QuinbookStockResponse = {
     categories: [{ iStockCategory: 5548, name: "Aftersale Specials", sort: 0 }] as never,
     items: [
-      it_({ name: "TEST-VOUCHER", price: 1, iSku: 238525, categoryIds: null, categorySorts: null, hasStock: false, totalStock: 2, type: "DIGITAL", digitalType: "VOUCHER", digitalValue: 1, taxrate: 0, iTaxgroup: 13136 } as never),
+      it_({ name: "TEST-VOUCHER", price: 1, iSku: 900001, categoryIds: null, categorySorts: null, hasStock: false, totalStock: 2, type: "DIGITAL", digitalType: "VOUCHER", digitalValue: 1, taxrate: 0, iTaxgroup: 13136 } as never),
       it_({ name: "Other uncategorised", price: 5, categoryIds: null, categorySorts: null }),
     ],
   } as never;
-  const c = buildCatalogue(stock, { source: "live" });
-  it("lists sku 238525 in Test even without a Quinbook category, and nothing else uncategorised", () => {
+  const c = buildCatalogue(stock, { source: "live", testSkus: [900001] });
+  it("production pins nothing since TEST-VOUCHER 238525 was deleted (2026-12-16)", async () => {
+    const { TEST_SKUS } = await import("@/config/app");
+    expect(TEST_SKUS).toEqual([]);
+    expect(buildCatalogue(stock, { source: "live" }).products.some((p) => p.category === "test" && p.name === "TEST-VOUCHER")).toBe(false);
+  });
+  it("lists a pinned sku in Test even without a Quinbook category, and nothing else uncategorised", () => {
     const test = c.products.filter((p) => p.category === "test");
-    expect(test.flatMap((p) => p.variants.map((v) => v.sku))).toEqual([238525]);
+    expect(test.flatMap((p) => p.variants.map((v) => v.sku))).toEqual([900001]);
     expect(c.products.some((p) => p.name === "Other uncategorised")).toBe(false);
     expect(test[0].variants[0].stock).toBeNull(); // hasStock false: not limited
   });
