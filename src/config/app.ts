@@ -68,9 +68,9 @@ export const HOSTS: Host[] = [
 
 /**
  * Quinbook items shown in the Test category (test hosts only) by iSku, whatever their Quinbook
- * category. 238525 = TEST-VOUCHER, EUR 1.00 price and value, for the EUR 1 real-payment test.
+ * category. Empty: TEST-VOUCHER (238525) was deleted in Quinbook on 2026-12-16 (quinbook stream).
  */
-export const TEST_SKUS: number[] = [238525];
+export const TEST_SKUS: number[] = [];
 
 /**
  * VAT rate (%) per Quinbook tax group. The live stock API returns taxrate 0 for every item, so the

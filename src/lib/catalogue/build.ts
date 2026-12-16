@@ -126,7 +126,7 @@ export function buildRoomPrices(items: QuinbookStockItem[]): RoomPriceRow[] {
 
 export function buildCatalogue(
   stock: QuinbookStockResponse,
-  opts: { source: "demo" | "live"; now?: Date; categories?: AppCategory[] },
+  opts: { source: "demo" | "live"; now?: Date; categories?: AppCategory[]; testSkus?: number[] },
 ): Catalogue {
   const categories = opts.categories ?? CATEGORIES;
   const warnings: string[] = [];
@@ -143,7 +143,7 @@ export function buildCatalogue(
     if (cat.flow) continue; // flows (Players) have no items of their own
     const qbCats = [...new Set(cat.quinbook.map((n) => byName.get(n.toLowerCase())).filter((c) => !!c))];
     // Test items by iSku, whatever their Quinbook category (TEST_SKUS; Test is shown to test hosts only).
-    const pinned = new Set(cat.id === "test" ? TEST_SKUS : []);
+    const pinned = new Set(cat.id === "test" ? (opts.testSkus ?? TEST_SKUS) : []);
     if (!qbCats.length) {
       warnings.push(`App category "${cat.name}": none of the Quinbook categories ${cat.quinbook.map((n) => `"${n}"`).join(", ")} exist`);
       if (!pinned.size) continue;

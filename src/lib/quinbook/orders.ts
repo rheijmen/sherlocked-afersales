@@ -52,7 +52,7 @@ const on = (v: string | undefined) => /^(1|true|on|yes)$/i.test((v ?? "").trim()
  *      typed by the host) goes to the Quinbook customer with that email (found via GET /v2/order?search=),
  *      else the checkout creates one from { firstName, lastName, emailAddress, language }; silent: false,
  *      so Quinbook mails the confirmation + voucher PDF to that address. Proven by the quinbook stream
- *      (docs/streams/quinbook.md "R3 live proof": order 11938021, new iCustomer 7373968).
+ *      (docs/streams/quinbook.md "R3 live proof": order 11938021, new iCustomer 7373968, deleted 2026-12-16).
  * Anything else is refused before the Solo by refusal() below, and book() throws as a last guard.
  */
 export type CustomerRoute =
