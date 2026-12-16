@@ -668,3 +668,14 @@ Rik (via orchestrator, 2026-12-16): "ja, bouw Players bijboeken ook". Server sid
 - Tests: tests/invoice.test.ts (Quinbook mocked); invoice case in tests/os-log.pg.test.ts (real Postgres: CAS on state->invoice, the login-notice query, no address in OS columns). Screenshots: docs/screenshots/invoice/ (1024x768 and 768x1024: login notice, cart, paid pending, paid sent).
 - Not tested live: the whole chain from the app; resend-invoice on a Players successor; any 409 ERR_9999 on resend counts as "not yet available" (text not matched; bounded by the 65 s round); the Quinbook mail for a sale paid with handler `sumup`.
 - stream/app only: Pickup carts also show the field; not checked what the invoice of a pickup payment looks like. Production has no Pickup.
+
+## Every product sale tied to a guest (Rik 2026-12-16; CART_GUEST_REQUIRED, default off)
+
+- With the switch on, a cart with a voucher, merch, Vrij bedrag or giveaway goes to the guest picker first ("Gast kiezen"), the same picker as vouchers: Net klaar / Speelt nu / Begint straks / Ander e-mailadres (name + email, R3). No bookings in today's list: only "Ander e-mailadres", with a note. One guest per cart: a voucher in the cart goes to that guest.
+- Confirm screen ("Op naam van"): "Afrekenen" (the invoice goes to the guest's email as is) and "Afrekenen + factuurgegevens" (company, VAT id, address; PATCH recipient, then resend-invoice to the guest's email). The typed "Factuur mailen naar…" field is not shown in this mode, and the server ignores a typed invoice email: it is always the guest's.
+- Quinbook: the sale goes on the guest's account: R1 (the booking's customer) or R3 (find or create by email), `silent:false` as for vouchers today, so Quinbook sends its confirmation; then the invoice step sends the invoice (resend-invoice external to the same email). Chosen for consistency with the R1/R3 voucher flow; open: whether the confirmation mail already carries the invoice PDF (then the guest gets it twice; quinbook stream to check).
+- R1 needs QUINBOOK_CUSTOMER_FROM_BOOKING, R3 needs VOUCHER_TO_EMAIL_ENABLED; otherwise refused before the Solo (customer_lookup_missing / voucher_needs_booked_guest, now worded "Ander e-mailadres kan nog niet").
+- R2 walk-in is no longer reached for product sales (code and switch kept). Tip-only: unchanged (no order, no guest). Players: on its own booking, no guest; only "Afrekenen + factuurgegevens" in the cart, invoice to the booker's email.
+- Retry, login notice and privacy of the invoice step unchanged.
+- Tests: tests/cart-guest.test.ts. Screenshots: docs/screenshots/cart-guest/ (1024x768, 768x1024: cart, picker, picker with no bookings, confirm, confirm with invoice details).
+- Release patch: docs/patches/cart-guest-release-2b1a3c7.patch.
