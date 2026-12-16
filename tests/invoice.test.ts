@@ -144,6 +144,10 @@ describe("sale flow", () => {
     const t = setup();
     const r = await t.start({ email: "inkoop@bedrijf.nl" });
     if (!r.ok) throw new Error(JSON.stringify(r));
+    const booked = (await t.svc.poll("s1"))!;
+    // The booking request returns without the invoice call (the tablet hears "booked" sooner).
+    expect([booked.status, booked.invoice?.status]).toEqual(["booked", "pending"]);
+    expect(t.calls).toEqual([]);
     const s = (await t.svc.poll("s1"))!;
     expect(s.status).toBe("booked");
     expect(s.invoice).toMatchObject({ status: "sent", email: null, to: "in***op@bedrijf.nl" });
@@ -152,6 +156,7 @@ describe("sale flow", () => {
   it("company fields: PATCH once, resend waits through 'not yet available', sale stays booked throughout", async () => {
     const t = setup({ resend: [{ kind: "not_ready" }, { kind: "not_ready" }, { kind: "sent" }] });
     await t.start({ email: "a@b.nl", companyName: "Acme BV", vatId: "NL857334414B02" });
+    await t.svc.poll("s1"); // books
     let s = (await t.svc.poll("s1"))!;
     expect([s.status, s.invoice?.status, s.invoice?.nextAttemptAt]).toEqual(["booked", "pending", "2026-12-16T12:00:05.000Z"]);
     s = (await t.svc.poll("s1"))!; // not due yet: no call
@@ -168,6 +173,7 @@ describe("sale flow", () => {
   it("PATCH fails: no resend (never a wrong invoice); retry repeats the PATCH", async () => {
     const t = setup({ patch: [{ ok: false, code: "http_500" }, { ok: true }] });
     await t.start({ email: "a@b.nl", companyName: "Acme BV" });
+    await t.svc.poll("s1"); // books
     let s = (await t.svc.poll("s1"))!;
     expect(s).toMatchObject({ status: "booked", invoice: { status: "failed", lastError: "recipient_http_500" } });
     expect(t.calls.some((c) => c.startsWith("RESEND"))).toBe(false);
@@ -181,6 +187,7 @@ describe("sale flow", () => {
   it("still not ready after ~65 s: failed; only the sale's own host may retry", async () => {
     const t = setup({ resend: Array(10).fill({ kind: "not_ready" }) });
     await t.start({ email: "a@b.nl" });
+    await t.svc.poll("s1"); // books
     await t.svc.poll("s1");
     for (const w of [5, 10, 20, 30]) {
       t.tick(w);
@@ -194,6 +201,7 @@ describe("sale flow", () => {
   it("a claimed invoice is not sent twice by overlapping polls", async () => {
     const t = setup({ resend: [{ kind: "not_ready" }, { kind: "sent" }] });
     await t.start({ email: "a@b.nl" });
+    await t.svc.poll("s1"); // books
     await t.svc.poll("s1");
     t.tick(5);
     await Promise.all([t.svc.poll("s1"), t.svc.poll("s1"), t.svc.poll("s1")]);

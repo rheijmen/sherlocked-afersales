@@ -147,6 +147,7 @@ describe.skipIf(!url)("OS sale log on real Postgres (postgres.js, prepare: false
     const host = HOSTS.find((h) => !h.test)!;
     const r = await svc.start({ hostId: host.id, location: "beurs", clientSaleId: id, lines: [{ itemId: tote.itemId, qty: 1, priceCents: tote.priceCents }], readerId: "rdr", invoice: { email: "inkoop@bedrijf.nl", companyName: "Acme" } });
     expect(r.ok).toBe(true);
+    expect((await svc.poll(id))!.status).toBe("booked"); // books; the invoice follows on the next poll
     const s = (await svc.poll(id))!;
     expect(s.status).toBe("booked");
     expect(s.invoice?.status).toBe("failed");

@@ -90,9 +90,13 @@ export function CompanyFields(props: { value: InvoiceForm; onChange: (v: Invoice
 }
 
 /** One line on the paid screen. Polls the sale while the invoice is pending; offers a retry when it failed. */
-export function InvoiceStatus(props: { saleId: string; hostId: string; initial: PublicInvoice }) {
+export function InvoiceStatus(props: { saleId: string; hostId: string; initial: PublicInvoice; onStatus?: (s: PublicInvoice["status"]) => void }) {
   const L = useL();
   const [inv, setInv] = useState<PublicInvoice>(props.initial);
+  const onStatus = props.onStatus;
+  useEffect(() => {
+    onStatus?.(inv.status);
+  }, [inv.status, onStatus]);
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
   useEffect(() => {

@@ -216,6 +216,8 @@ export default function HostApp() {
   const [idleWarn, setIdleWarn] = useState<number | null>(null);
   const lastActivity = useRef(Date.now());
   const idleBusy = useRef(false);
+  // Paid screen: the invoice is still being sent (no idle logout, "Klaar, uitloggen" waits).
+  const [invoiceWaiting, setInvoiceWaiting] = useState(false);
   const idleReset = useRef<() => void>(() => {});
   // Confirmations hide by themselves; refusals and errors stay until tapped away (Rik, 2026-12-15).
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
@@ -470,7 +472,7 @@ export default function HostApp() {
 
   // ---- idle logout ----
   // Never during a payment on the Solo or a test payment; the full time starts again afterwards.
-  idleBusy.current = step === "pay" || testPaying;
+  idleBusy.current = step === "pay" || testPaying || invoiceWaiting;
   const idleLimitMs = (config?.idleMinutes ?? IDLE_DEFAULT_MINUTES) * 60_000;
   useEffect(() => {
     if (!host) {
@@ -1117,6 +1119,7 @@ export default function HostApp() {
         paid={paid}
         host={host}
         onDone={reset}
+        onInvoiceWaiting={setInvoiceWaiting}
         // Pickup paid: back to Pickup to hand the items over (Rik: "Dan Meegegeven").
         onPickup={() => {
           setCart([]);
@@ -2360,6 +2363,13 @@ function PayStep(props: {
                 : L("Laat de gast pinnen", "Let the guest pay by card")}
           </h1>
           {retry && !sumupPaid && <p className="note">{L("Pas in de chipsleuf en pincode, of een andere pas.", "Card in the chip slot with PIN, or another card.")}</p>}
+          {/* The whole pay step (Rik, 2026-12-16): SumUp reports a tapped card only after a few seconds. */}
+          {props.check?.kind !== "check" && (
+            <p className="paywait" role="status">
+              <span className="spin" aria-hidden="true" />
+              {sumupPaid ? L("Betaling ontvangen, de app rondt hem af.", "Payment received, the app is finishing it.") : L("We wachten op de SumUp-lezer. Dat kan even duren.", "Waiting for the SumUp reader. This can take a moment.")}
+            </p>
+          )}
           {props.check?.kind === "check" && (
             <div className="paycheck">
               <p className="note">
@@ -2775,9 +2785,23 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
   );
 }
 
-function DoneStep({ paid, host, onDone, onPickup }: { paid: Paid | null; host: Host; onDone: () => void; onPickup: () => void }) {
+/** Never wait longer than this for the invoice, whatever the polls say (the server gives up after ~65 s). */
+const INVOICE_WAIT_MAX_MS = 90_000;
+
+function DoneStep({ paid, host, onDone, onPickup, onInvoiceWaiting }: { paid: Paid | null; host: Host; onDone: () => void; onPickup: () => void; onInvoiceWaiting?: (w: boolean) => void }) {
   const vouchers = paid?.vouchers ?? [];
   const L = useL();
+  // Rik, 2026-12-16: with an invoice, "Klaar, uitloggen" waits until it is sent, failed or timed out.
+  const [waiting, setWaiting] = useState(paid?.invoice?.status === "pending");
+  useEffect(() => {
+    if (!waiting) return;
+    const t = window.setTimeout(() => setWaiting(false), INVOICE_WAIT_MAX_MS);
+    return () => window.clearTimeout(t);
+  }, [waiting]);
+  useEffect(() => {
+    onInvoiceWaiting?.(waiting);
+  }, [waiting, onInvoiceWaiting]);
+  useEffect(() => () => onInvoiceWaiting?.(false), [onInvoiceWaiting]);
   const ul = useUiLang();
   return (
     <div className="center">
@@ -2813,17 +2837,18 @@ function DoneStep({ paid, host, onDone, onPickup }: { paid: Paid | null; host: H
             {L(`Fooi voor ${host.name.split(" ")[0]}`, `Tip for ${host.name.split(" ")[0]}`)}: <b>{eur(paid.tipCents, ul)}</b>
           </p>
         )}
-        {paid?.saleId && paid.invoice && <InvoiceStatus saleId={paid.saleId} hostId={host.id} initial={paid.invoice} />}
+        {paid?.saleId && paid.invoice && <InvoiceStatus saleId={paid.saleId} hostId={host.id} initial={paid.invoice} onStatus={(st) => setWaiting(st === "pending")} />}
         <p className="actions">
           {paid?.pickup && (
-            <button className="go" onClick={onPickup}>
+            <button className="go" onClick={onPickup} disabled={waiting}>
               {L("Nu meegeven", "Hand over now")}
             </button>
           )}
-          <button className={paid?.pickup ? "ghost" : "go"} onClick={onDone}>
+          <button className={paid?.pickup ? "ghost" : "go"} onClick={onDone} disabled={waiting}>
             {L("Klaar, uitloggen", "Done, log out")}
           </button>
         </p>
+        {waiting && <p className="note">{L("Wacht even tot de factuur is verstuurd.", "Please wait until the invoice has been sent.")}</p>}
       </div>
     </div>
   );

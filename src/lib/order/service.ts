@@ -164,8 +164,8 @@ export function createSaleService(deps: SaleServiceDeps) {
       reportRepair(sale);
     }
     await deps.log.update(sale);
-    // The invoice is its own step: whatever happens there, the booked sale stands.
-    if (sale.status === "booked" && invoiceDue(sale.invoice, now())) return advanceInvoice(sale);
+    // The invoice is its own step, on the next poll: whatever happens there, the booked sale stands,
+    // and the tablet hears "booked" without waiting for Quinbook's invoice calls (Rik, 2026-12-16).
     return sale;
   }
 
