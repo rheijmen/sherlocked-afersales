@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   const limit = lineLimitProblem(body.lines);
   if (limit) return NextResponse.json({ error: limit }, { status: 400 });
   let lines = sanitizeLines(body.lines);
-  // Live, players lines cannot be booked yet: refuse them before pricing (no Quinbook calls).
+  // Live with PLAYERS_ENABLED off, players lines cannot be booked: refuse them before pricing (no Quinbook calls).
   // The tablet drops a line with players_unavailable. Demo keeps the price table for walkthroughs.
   const refused: QuoteProblem[] = [];
   if (serverEnv().dataMode === "live" && quinbookOrderBooker.playersBookable === false) {

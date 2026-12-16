@@ -1,5 +1,6 @@
 import "server-only";
 import { playersDelta, resolveRoomBounds } from "@/lib/players";
+import { amsterdamToIso } from "./bookings";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
 import { matchCartLine, pickRoomItem, PlayersError, roomItems, type QbCartItem, type QbOrder } from "./players-pure";
 
@@ -12,20 +13,26 @@ import { matchCartLine, pickRoomItem, PlayersError, roomItems, type QbCartItem, 
 //   DELETE /v2/order/cart/{iCart} for a preview; keep it for checkout-adopt after payment.
 //
 // to-cart, PATCH and DELETE are writes on LIVE Quinbook (a cart, not the order), so they go
-// through quinbookWrite and are refused while ORDERS_ENABLED is off. Checkout-adopt of the cart
-// after the SumUp payment is not built: players lines stay refused by the live booker until
-// Rik OKs the quinbook stream's TEST run.
+// through quinbookWrite and are refused while ORDERS_ENABLED is off. Checkout-adopt after the
+// SumUp payment is commitAddPlayers() below, used by the live booker when PLAYERS_ENABLED is on.
 
 type OrderResponse = {
   iOrder: number;
+  orderNumber?: string;
   totalPayed: number;
-  items?: { iOrderItem: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null; eventName?: string | null; name?: string | null }[];
+  customer?: { iCustomer?: number | null } | null;
+  items?: OrderItemRaw[];
+  orderItems?: OrderItemRaw[];
 };
+type OrderItemRaw = { iOrderItem: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null; eventName?: string | null; name?: string | null };
 type CartResponse = { iCart: number; items: QbCartItem[] };
 type CalculateResponse = { total: number };
 
 export type LivePlayersDelta = {
   iCart: number | null;
+  /** The order the cart was made from (the newest id when the input id had a successor). */
+  iOrder: number;
+  iCustomer: number | null;
   currentQty: number;
   newQty: number;
   newTotalCents: number;
@@ -33,6 +40,16 @@ export type LivePlayersDelta = {
   deltaCents: number;
   max: number | null;
 };
+
+/** The room line that starts at this minute (Amsterdam slot time), when there is exactly one. */
+function roomAtStart(order: QbOrder, startMinutes?: number | null): number | null {
+  if (startMinutes == null) return null;
+  const hits = roomItems(order.items).filter((i) => {
+    const iso = amsterdamToIso(i.slotStart ?? "");
+    return iso !== null && Date.parse(iso) / 60000 === startMinutes;
+  });
+  return hits.length === 1 ? hits[0].iOrderItem : null;
+}
 
 async function tryDeleteCart(iCart: number) {
   try {
@@ -42,15 +59,26 @@ async function tryDeleteCart(iCart: number) {
   }
 }
 
-export async function calculateAddPlayers(input: { iOrder: number; iOrderItem?: number | null; add: number; keepCart?: boolean }): Promise<LivePlayersDelta> {
+export async function calculateAddPlayers(input: {
+  iOrder: number;
+  iOrderItem?: number | null;
+  add: number;
+  keepCart?: boolean;
+  /** Player count the host saw when quoting; anything else means the booking changed meanwhile. */
+  expectFrom?: number;
+  /** Slot start (epoch minutes) of the room line, from a today's-bookings ref; used when iOrderItem is not known. */
+  startMinutes?: number | null;
+}): Promise<LivePlayersDelta> {
   if (!Number.isInteger(input.add) || input.add < 1) throw new PlayersError("add must be a positive integer.", "INVALID_INPUT");
   const raw = await quinbookGet<OrderResponse>(`/v2/order/${input.iOrder}`);
   const order: QbOrder = {
     iOrder: raw.iOrder,
     totalPayed: raw.totalPayed,
-    items: (raw.items ?? []).map((i) => ({ ...i, eventName: i.eventName ?? i.name ?? null })),
+    items: (raw.items ?? raw.orderItems ?? []).map((i) => ({ ...i, eventName: i.eventName ?? i.name ?? null })),
   };
-  const room = pickRoomItem(order, input.iOrderItem);
+  const room = pickRoomItem(order, input.iOrderItem ?? roomAtStart(order, input.startMinutes));
+  if (input.expectFrom !== undefined && room.quantity !== input.expectFrom)
+    throw new PlayersError(`Booking changed: ${room.quantity} players now, ${input.expectFrom} when quoted.`, "CHANGED");
   const bounds = resolveRoomBounds(room.eventName ?? "");
   const newQty = room.quantity + input.add;
   if (bounds && newQty > bounds.max) throw new PlayersError(`Maximum ${bounds.max} players for ${room.eventName}.`, "ROOM_FULL");
@@ -71,6 +99,8 @@ export async function calculateAddPlayers(input: { iOrder: number; iOrderItem?: 
     if (!input.keepCart) await tryDeleteCart(cart.iCart);
     return {
       iCart: input.keepCart ? cart.iCart : null,
+      iOrder: order.iOrder,
+      iCustomer: raw.customer?.iCustomer ?? null,
       currentQty: room.quantity,
       newQty,
       newTotalCents,
@@ -83,6 +113,120 @@ export async function calculateAddPlayers(input: { iOrder: number; iOrderItem?: 
     if (e instanceof PlayersError) throw e;
     throw new PlayersError(`Quinbook price calculation failed: ${e instanceof Error ? e.message : String(e)}`, "QUINBOOK");
   }
+}
+
+/** Quinbook's error code on a failed write: body.code or body.error.code (e.g. V2_ORDER_CHANGED, ERR_9999). Pure. */
+export function quinbookErrorCode(e: unknown): string | null {
+  if (!(e instanceof QuinbookError)) return null;
+  const b = e.body as { code?: unknown; error?: { code?: unknown } | unknown } | null;
+  const code = b && typeof b === "object" ? (b.code ?? (b.error && typeof b.error === "object" ? (b.error as { code?: unknown }).code : undefined)) : undefined;
+  return typeof code === "string" ? code : null;
+}
+
+/** The successor order id from a 409 V2_ORDER_CHANGED (details.successorOrder), else null. Pure. */
+export function successorOf(e: unknown): number | null {
+  if (!(e instanceof QuinbookError) || e.status !== 409) return null;
+  const b = e.body as { details?: { successorOrder?: unknown }; successorOrder?: unknown } | null;
+  const id = Number(b?.details?.successorOrder ?? b?.successorOrder);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+export type CommitPlayersInput = {
+  iOrder: number;
+  iOrderItem: number | null;
+  startMinutes?: number | null;
+  add: number;
+  /** Player count when quoted (line.booking.from). */
+  from: number;
+  /** What the guest paid for this line, in cents: Quinbook must calculate exactly this again. */
+  expectedCents: number;
+  saleId: string;
+  hostId: string;
+  location: string;
+  device?: string | null;
+  /** SumUp transaction code; null when nothing was paid. */
+  transactionCode: string | null;
+};
+
+/**
+ * Book added players AFTER the SumUp payment (PLAYERS_ENABLED). The cart is rebuilt here instead of
+ * kept from the quote: a cancelled or declined payment then leaves no cart behind, and a stale cart
+ * cannot be checked out. Proven route (docs/streams/quinbook.md, TEST run 11895826 -> 11896420):
+ *   GET   /v2/order/{iOrder}
+ *   POST  /v2/order/{iOrder}/to-cart
+ *   PATCH /v2/order/cart/{iCart}/items/{iCartItem}  { quantity: from + add }
+ *   GET   /v2/order/cart/{iCart}/calculate          -> must give the paid delta again, else refuse
+ *   POST  /v2/order/cart/{iCart}/checkout           { iOrder, customer: { iCustomer }, silent: true, internalInfo } -> successor iOrder
+ *   POST  /v2/order/{successor}/payments            { amount, paymentHandler: "sumup", reference: <SumUp code> }
+ * Before the checkout at most one rebuild: on 409 V2_ORDER_CHANGED (follow details.successorOrder) or
+ * ERR_9999 (never a blind retry of the same call). The sku is never changed. Every error message
+ * carries the ids a person needs to repair it (order, cart, successor, SumUp code); no guest data.
+ */
+export async function commitAddPlayers(input: CommitPlayersInput): Promise<{ orderId: number; orderNumber: string | null }> {
+  const sumup = input.transactionCode ?? "none";
+  let iOrder = input.iOrder;
+  let iOrderItem = input.iOrderItem;
+  const startMinutes = input.startMinutes ?? null;
+  for (let round = 0; round < 2; round++) {
+    const d = await calculateAddPlayers({ iOrder, iOrderItem, startMinutes, add: input.add, keepCart: true, expectFrom: input.from }).catch((e) => {
+      throw new Error(`players: no cart for order ${iOrder} (sumup ${sumup}): ${e instanceof Error ? e.message : String(e)}`);
+    });
+    const iCart = d.iCart!;
+    const ids = `order ${d.iOrder} cart ${iCart} sumup ${sumup}`;
+    if (d.deltaCents !== input.expectedCents) {
+      await tryDeleteCart(iCart);
+      throw new Error(`players: price changed (paid ${input.expectedCents}, Quinbook now ${d.deltaCents} cents), nothing booked; ${ids}`);
+    }
+    if (!d.iCustomer) {
+      await tryDeleteCart(iCart);
+      throw new Error(`players: booking has no customer, nothing booked; ${ids}`);
+    }
+    let successor: number;
+    try {
+      const res = await quinbookWrite<{ iOrder: number }>(
+        "POST",
+        `/v2/order/cart/${iCart}/checkout`,
+        {
+          iOrder: d.iOrder,
+          customer: { iCustomer: d.iCustomer },
+          silent: true,
+          internalInfo: `aftersales players +${input.add} (${d.currentQty} -> ${d.newQty}) host ${input.hostId} sale=${input.saleId} location=${input.location}${input.device ? ` device="${input.device}"` : ""} sumup=${sumup}`,
+        },
+        `players-checkout-${input.saleId}-${round}`,
+      );
+      successor = res.iOrder;
+    } catch (e) {
+      await tryDeleteCart(iCart);
+      const next = successorOf(e);
+      const code = quinbookErrorCode(e);
+      if (round === 0 && (next || code === "ERR_9999")) {
+        console.warn("players: rebuilding the cart", { saleId: input.saleId, iOrder: d.iOrder, iCart, successor: next, code });
+        if (next) {
+          // The booking was changed meanwhile: its items have new ids; the slot start still finds the room.
+          iOrder = next;
+          iOrderItem = null;
+        }
+        continue;
+      }
+      throw new Error(`players: checkout failed (${code ?? (e instanceof QuinbookError ? `HTTP ${e.status}` : "error")}), nothing booked; ${ids}`);
+    }
+    if (!Number.isInteger(successor) || successor <= 0) throw new Error(`players: checkout gave no order id, check Quinbook; ${ids}`);
+    if (input.expectedCents > 0) {
+      try {
+        await quinbookWrite(
+          "POST",
+          `/v2/order/${successor}/payments`,
+          { amount: input.expectedCents / 100, paymentHandler: "sumup", reference: input.transactionCode },
+          `payment-${input.saleId}`,
+        );
+      } catch (e) {
+        throw new Error(`players: booked as order ${successor} but payment not recorded (${e instanceof QuinbookError ? `HTTP ${e.status}` : "error"}); ${ids}`);
+      }
+    }
+    const orderNumber = (await quinbookGet<OrderResponse>(`/v2/order/${successor}`).catch(() => null))?.orderNumber ?? null;
+    return { orderId: successor, orderNumber };
+  }
+  throw new Error(`players: booking kept changing, nothing booked; order ${iOrder} sumup ${sumup}`);
 }
 
 /**
