@@ -647,3 +647,9 @@ Rik (via orchestrator, 2026-12-16): "ja, bouw Players bijboeken ook". Server sid
 - Fixed on the way: live refs from today's bookings are `qb-<iOrder>-<roomIndex>-<startMinutes>`; `parseLiveRef` only understood `qb-<iOrder>-<iOrderItem>`, so the live players quote never resolved them. The room line is now found by its slot start.
 - Tests: tests/players-booking.test.ts (Quinbook mocked).
 - Live proof (quinbook stream, 2026-12-16): the exact call sequence on TEST order 11940904 -> successor 11940907 (cancelled afterwards); `sumup` accepted on the successor, base order cancelled:true after adoption. Line ids may come as `id`: accepted since 5b0a1e3. Not exercised live: the 409/ERR_9999 rebuild. Before switching on: Rik's OK.
+
+## Settings Solo icon and Help without On Call (Rik, 2026-12-16)
+
+- Settings › Solo row shows the same drawn Solo as the pay step (`src/components/SoloArt.tsx`, moved out of HostApp unchanged), with the green/orange/red/grey light on its top-right corner; dimmed when not connected. "Wijzig" / "Verbinden" / Refresh unchanged. Checked at 768x1024 and 1024x768 for all four states.
+- Help: On Call removed everywhere. Removed: the "Ander probleem: bel On Call" question; the captains list and phone links; the /api/help read of OS `app_settings` key `cockpit_on_call` (and `onCall`/`onCallSet` in its response); `parseOnCall`, `OnCall`, `CAPTAIN_ROOMS`, `linkPhones`, `PhoneText`, `ROOM_NAME`, the `.helptext` CSS and their tests. "meld het bij On Call" now reads "meld het de manager". OS itself is untouched.
+- Release patch: docs/patches/solo-help-release-909a6fb.patch.
