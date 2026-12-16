@@ -111,6 +111,7 @@ describe("book() after payment", () => {
       "POST /v2/order/cart/24379/checkout",
       "POST /v2/order/11896420/payments",
     ]);
+    expect(calls.find((c) => c.path.endsWith("/to-cart"))!.body).toEqual({}); // empty JSON body, as proven live
     expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ quantity: 5 });
     const checkout = calls.find((c) => c.path.endsWith("/checkout"))!;
     expect(checkout.body).toMatchObject({ iOrder: 11895826, customer: { iCustomer: 6736797 }, silent: true });
