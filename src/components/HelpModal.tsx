@@ -139,6 +139,18 @@ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () =>
       ),
     },
     {
+      q: L("Verkeerde locatie of verkeerde hosts?", "Wrong location or wrong hosts?"),
+      body: (
+        <Steps
+          items={[
+            L("De locatie staat op deze iPad; onderaan het inlogscherm (Beurs of Alchemist).", "The location is stored on this iPad; see the bottom of the login screen (Beurs or Alchemist)."),
+            L("Wijzigen: Instellingen › Locatie.", "Change it: Settings › Location."),
+            L("Na opnieuw installeren of Safari-gegevens wissen vraagt de app het opnieuw.", "After reinstalling or clearing Safari data the app asks again."),
+          ]}
+        />
+      ),
+    },
+    {
       q: L("“No access”", "“No access”"),
       body: <Steps items={[L("Zet de iPad op de Beurs-wifi.", "Put the iPad on the Beurs wifi."), L("Tik Refresh.", "Tap Refresh.")]} />,
     },
