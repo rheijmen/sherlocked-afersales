@@ -35,7 +35,8 @@ import { useCatalogue } from "./useCatalogue";
 import { LiveLoader } from "./LiveLoader";
 import { AppFooter, AppMenu } from "./AppFooter";
 import { applyTheme, loadHostPrefs, saveHostPrefs, type Theme } from "@/lib/host-prefs";
-import { hardRefresh, setAppBusy } from "./ServiceWorker";
+import { hardRefresh, outdatedBuild, setAppBusy, setResumeWriter, updateNow } from "./ServiceWorker";
+import { parseResume, RESUME_KEY } from "@/lib/app-version";
 import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, PickupIcon, ScanIcon } from "./icons";
 
 // Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
@@ -376,6 +377,58 @@ export default function HostApp() {
   const cartTotal = cart.reduce((a, l) => a + l.qty * l.priceCents, 0);
   const hasVoucher = cart.some((l) => l.kind === "voucher");
 
+  function loginAs(h: Host) {
+    setHost(h);
+    const prefs = loadHostPrefs(h.id); // language and light/dark, remembered per host
+    setLang(prefs.lang);
+    setUiLang(prefs.lang);
+    setTheme(prefs.theme);
+    void refresh(); // fresh prices, stock and items for every shift
+    void fetchGuests(); // warm the server cache and keep today's guests in memory
+  }
+
+  // Self-update (Rik, 2026-12-16): before the reload, note the logged-in host (and the cart when a
+  // refused sale triggered it) in sessionStorage; after the reload, log the host in again.
+  const live = useRef<{ host: Host | null; cart: CartLine[] }>({ host: null, cart: [] });
+  live.current = { host, cart };
+  useEffect(() => {
+    setResumeWriter((keepCart) => {
+      const h = live.current.host;
+      if (!h) return;
+      sessionStorage.setItem(RESUME_KEY, JSON.stringify({ hostId: h.id, cart: keepCart ? live.current.cart : undefined, at: Date.now() }));
+    });
+    return () => setResumeWriter(null);
+  }, []);
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (resumed.current || host || !hosts.length) return;
+    resumed.current = true;
+    let note: ReturnType<typeof parseResume> = null;
+    try {
+      note = parseResume(sessionStorage.getItem(RESUME_KEY), Date.now());
+      sessionStorage.removeItem(RESUME_KEY);
+    } catch {
+      /* private mode: no resume */
+    }
+    const h = note && hosts.find((x) => x.id === note!.hostId);
+    if (!note || !h) return;
+    loginAs(h);
+    if (note.cart?.length) {
+      setCart(note.cart as CartLine[]);
+      setView("cart");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hosts, host]);
+
+  /** A refused sale or quote: an outdated tablet refreshes itself and keeps the cart. True when it does. */
+  async function refreshIfOutdated(): Promise<boolean> {
+    const liveBuild = await outdatedBuild();
+    if (!liveBuild) return false;
+    flash(L("Nieuwe versie beschikbaar. De app wordt ververst.", "New version available. The app is refreshing."));
+    window.setTimeout(() => void updateNow(liveBuild, true), 1500);
+    return true;
+  }
+
   const flash = useCallback((t: string, kind: "ok" | "error" = "ok") => {
     const next = { text: t, error: kind === "error" };
     setToast(next);
@@ -706,6 +759,8 @@ export default function HostApp() {
       if (!res.ok || !data.ok) {
         setStep(null);
         setView("cart");
+        // Refused because this tablet runs an old version (e.g. no guest step yet): refresh, keep the cart.
+        if (res.status !== 401 && (await refreshIfOutdated())) return;
         if (data?.error === "reader_required" || data?.error === "unknown_reader") {
           setReaderModal("required");
           return flash(L("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.", "Card reader not connected or not reachable. Choose the card reader again."), "error");
@@ -962,15 +1017,7 @@ export default function HostApp() {
           hosts={hosts}
           letter={letter}
           setLetter={setLetter}
-          onHost={(h) => {
-            setHost(h);
-            const prefs = loadHostPrefs(h.id); // language and light/dark, remembered per host
-            setLang(prefs.lang);
-            setUiLang(prefs.lang);
-            setTheme(prefs.theme);
-            void refresh(); // fresh prices, stock and items for every shift
-            void fetchGuests(); // warm the server cache and keep today's guests in memory
-          }}
+          onHost={loginAs}
           catalogueInfo={{ fetchedAt, loading, error: catError, source: catalogue?.source ?? null, refresh }}
           location={location}
           dataMode={config?.dataMode ?? null}
