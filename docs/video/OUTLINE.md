@@ -1,6 +1,6 @@
 # Instruction video: After Sales Shop on the iPad mini
 
-Draft outline for Rik's approval (2026-12-16). Owner: the `video` stream. Nothing is produced before Rik approves this outline.
+Outline approved by Rik on 2026-12-16. Owner: the `video` stream.
 
 ## Goal
 Hosts get enthusiastic about the app: how fast a sale is (under 20 seconds), and a clear picture of how it works, including features they would not find on their own.
@@ -59,6 +59,10 @@ Hosts get enthusiastic about the app: how fast a sale is (under 20 seconds), and
 - In the video: at the end of chapter 4, after the payment, hold on the screen with the code, then a still of the card (assets/giftcard-front.jpg, assets/giftcard-inside.jpg; Rik's photos with the dummy code ABC123YM) with the three fields highlighted. Voice-over gist: "The guest gets the voucher by email. Want to hand over something nice? Write the code, the value and the date on a gift card." Then "Klaar, uitloggen".
 - To check while recording: that the demo build shows the code and the valid-until date on the done screen.
 
+## Approved by Rik (2026-12-16: "Go!")
+The outline is approved, with one instruction for the iPad mock-up:
+- Blend in the default iOS screen items: time and date on the lock screen; on the home screen the dock at the bottom centre with the crossed-keys app icon. The rest of the screen stays empty (only the background).
+- The app opens full screen (no browser bars).
+
 ## Still open
-- Rik's approval of this outline as a whole.
-- The name of the ElevenLabs voice, and Rik's OK before any speech is generated.
+- The name of the ElevenLabs voice, and Rik's OK before any speech is generated. The first cut has subtitles and no voice.
