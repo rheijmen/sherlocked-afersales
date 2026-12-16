@@ -327,7 +327,11 @@ input.codedisplay::placeholder{color:var(--line)}
 .setbtn svg{width:18px;height:18px}
 .setbtn:hover{border-color:var(--gold)}
 .whoname{font-size:18px;display:block}
-.solorow{cursor:default;gap:8px}
+.solorow{cursor:default;gap:4px 14px;display:grid;grid-template-columns:auto 1fr;align-items:center;text-align:left}
+.solorow>.soloicon{grid-row:1 / span 3;position:relative;width:52px;height:56px}
+.solorow .soloart{width:52px;height:56px;margin:0;display:block}
+.solorow .soloicon .dot{position:absolute;right:-5px;top:-5px;width:16px;height:16px;box-shadow:0 0 0 3px var(--tile)}
+.solorow>.solohead,.solorow>.solostate,.solorow>.solodevice{grid-column:2}
 .solohead{display:flex;align-items:center;gap:10px}
 .solostate{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:15px}
 .solostate span{font-size:15px;color:var(--ink)}
@@ -346,11 +350,8 @@ input.codedisplay::placeholder{color:var(--line)}
 .helpq{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 16px;background:none;border:0;color:inherit;font-size:16px;font-weight:700;text-align:left;cursor:pointer}
 .helpa{padding:0 16px 14px;text-align:left}
 .helpa .note{text-align:left}
-.helptext,.helptext span{color:var(--ink)}
 .helpsteps{margin:0;padding-left:20px;display:grid;gap:4px;font-size:15px}
 .helplist{margin:0 0 8px;padding-left:18px;display:grid;gap:4px;font-size:15px}
-.helptext{white-space:pre-line;margin:0 0 8px;font-size:15px}
-.helptext a{color:var(--gold2);font-weight:700}
 
 /* Voucher cards (Rik, 2026-12-15): two columns, taller, content at the top, coverage line at the bottom. */
 .vgrid2{grid-template-columns:repeat(2,minmax(0,1fr));max-width:900px;row-gap:18px}
