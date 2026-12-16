@@ -158,6 +158,16 @@ describe("sale service", () => {
     expect(calls.started).toBe(1);
   });
 
+  it("a cancel reported by SumUp (Solo) after one decline: no further retry, ends 'cancelled', not 'declined'", async () => {
+    const { svc, calls } = setup([declined, { status: "failed", reason: "cancelled" }]);
+    const r = await svc.start(voucherReq());
+    if (!r.ok) throw new Error();
+    expect((await svc.poll(r.sale.id))!.attempt).toBe(2); // the decline was retried once
+    const s = await svc.poll(r.sale.id);
+    expect([s!.status, s!.lastError, s!.attempt]).toEqual(["failed", "cancelled", 2]);
+    expect(calls.started).toBe(2);
+  });
+
   it("host cancel with a still-pending result stays paying and settles on the next poll without retry", async () => {
     const { svc, calls } = setup([{ status: "pending" }, declined]);
     const r = await svc.start(voucherReq());

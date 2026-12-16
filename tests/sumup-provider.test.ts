@@ -86,6 +86,15 @@ describe("sumup provider", () => {
     expect(await p.getResult("rdr_TABLETB0002~ct-wait~co-p")).toEqual({ status: "pending" });
   });
 
+  it("FAILED with the reader checkout 'cancelled' is a cancel, never a decline (Rik, 2026-12-16)", async () => {
+    routes.push((u) => (u.pathname.endsWith("/transactions") ? json(200, { id: "tx-3", transaction_code: "TX3", status: "FAILED", amount: 10, currency: "EUR" }) : undefined));
+    routes.push((u) => (u.pathname.includes("/readers/rdr_TABLETA0001/checkout/co-x") ? json(200, { data: { checkout_id: "co-x", status: "cancelled" } }) : undefined));
+    routes.push((u) => (u.pathname.includes("/readers/rdr_TABLETA0001/checkout/co-d") ? json(200, { data: { checkout_id: "co-d", status: "failed" } }) : undefined));
+    const p = await load();
+    expect(await p.getResult("rdr_TABLETA0001~ct-x~co-x")).toEqual({ status: "failed", reason: "cancelled" });
+    expect(await p.getResult("rdr_TABLETA0001~ct-d~co-d")).toEqual({ status: "failed", reason: "declined" });
+  });
+
   it("cancel terminates the reader and ignores 422 (reader no longer waiting)", async () => {
     routes.push((u) => (u.pathname.endsWith("/terminate") ? json(422, { errors: { type: "READER_OFFLINE", detail: "The device is offline." } }) : undefined));
     const p = await load();

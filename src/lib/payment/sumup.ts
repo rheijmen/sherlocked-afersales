@@ -108,9 +108,14 @@ export const sumupProvider: PaymentProvider = {
     if (tx?.status === "SUCCESSFUL") {
       return { status: "successful", transactionCode: tx.transactionCode, transactionId: tx.id, amountCents: tx.amountMinor, tipCents: tx.tipMinor };
     }
-    // A guest pressing X on the Solo, a host terminate and a card decline all read FAILED
-    // (proven 2026-12-08); the service tells them apart by its own cancel flag.
-    if (tx?.status === "FAILED") return { status: "failed", reason: "declined" };
+    // A guest pressing X on the Solo, a host terminate and a card decline all read FAILED in the
+    // Transactions API (proven 2026-12-08); the service tells the host's cancel apart by its own flag.
+    // The reader checkout has its own "cancelled" status (API docs: pending/successful/failed/cancelled):
+    // when it says cancelled, it was a cancel, never a decline to retry (Rik, 2026-12-16).
+    if (tx?.status === "FAILED") {
+      const co = checkoutId ? await client().getReaderCheckout(readerId, checkoutId).catch(() => null) : null;
+      return { status: "failed", reason: co?.status === "cancelled" ? "cancelled" : "declined" };
+    }
     if (tx?.status === "CANCELLED") return { status: "failed", reason: "cancelled" };
     if (checkoutId) {
       const co = await client().getReaderCheckout(readerId, checkoutId).catch(() => null);

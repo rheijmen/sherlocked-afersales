@@ -25,6 +25,7 @@ import { pick, UiLangContext, useL, useUiLang, type Pick2 } from "@/lib/ui-lang"
 import { enrolView, gateInfoFrom, mergeGateInfo, type GateInfo } from "@/lib/gate-refusal";
 import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
 import { railLocked } from "@/lib/rail";
+import { failedOutcome } from "@/lib/pay-outcome";
 import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
 import { HelpModal } from "./HelpModal";
 import { CompanyFields, emptyInvoice, invoiceBody, invoiceCompanyBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
@@ -76,6 +77,8 @@ const PAY_CHECK_AFTER_MS = 120_000;
 
 type Step = null | "guest" | "pay" | "nopay" | "fail" | "done" | "repair" | "unknown";
 type GuestStage = "mode" | "room" | "pick" | "other" | "confirm";
+/** Fail screen: how many card declines SumUp reported (0: another reason, no "other card" line). */
+type FailInfo = { declines: number };
 /** Cart lines that create a Quinbook order, so need a guest with CART_GUEST_REQUIRED (not Players, not a tip). */
 const GUEST_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
 type Terms = { itemId: number; creditCents: number; priceCents: number; label: string; step: number };
@@ -314,6 +317,10 @@ export default function HostApp() {
 
   // payment
   const [attempt, setAttempt] = useState(1);
+  // Why the payment did not go through (fail screen). Only real declines mention another card.
+  const [failInfo, setFailInfo] = useState<FailInfo>({ declines: 0 });
+  // Host tapped Annuleer: a FAILED result that arrives meanwhile is this cancel, never a decline.
+  const cancellingRef = useRef(false);
   const [paid, setPaid] = useState<Paid | null>(null);
   // "Factuur mailen naar..." (null: closed). Sent with the sale; the invoice itself follows after booking.
   const [invoice, setInvoice] = useState<InvoiceForm | null>(null);
@@ -764,6 +771,8 @@ export default function HostApp() {
         } else missing = 0;
         const { sale } = (await res.json()) as { sale?: PublicSale };
         if (!sale) throw new Error("no sale");
+        // Cancelled (or a new round started) while this poll was under way: its answer no longer applies.
+        if (saleRef.current?.id !== id) return;
         setAttempt(sale.attempt);
         if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient, sale.id, sale.invoice ?? null);
         // SumUp says paid while the sale is not booked yet: show that, and offer a check if it lasts.
@@ -772,7 +781,13 @@ export default function HostApp() {
         const at = new Date().toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
         if (paidSince != null) setPayCheck({ kind: now - paidSince > PAY_CHECK_AFTER_PAID_MS ? "check" : "paid", paidSince, at });
         else if (now - startedAt > PAY_CHECK_AFTER_MS) setPayCheck({ kind: "check", at });
-        if (sale.status === "failed") return setStep("fail");
+        if (sale.status === "failed") {
+          // A cancel (the host's Annuleer, or SumUp reporting the checkout cancelled) is never a decline.
+          const out = failedOutcome(sale.lastError, sale.attempt, cancellingRef.current);
+          if (out.kind === "cancelled") return backToCartCancelled();
+          setFailInfo({ declines: out.declines });
+          return setStep("fail");
+        }
         if (sale.status === "needs_repair") return setStep("repair");
       } catch {
         /* keep polling */
@@ -802,23 +817,39 @@ export default function HostApp() {
 
   function simulateDeclined() {
     // Auto-retry: the amount goes back on the reader, up to MAX_PAYMENT_ATTEMPTS.
-    if (attempt >= MAX_PAYMENT_ATTEMPTS) return setStep("fail");
+    if (attempt >= MAX_PAYMENT_ATTEMPTS) {
+      setFailInfo({ declines: attempt });
+      return setStep("fail");
+    }
     setAttempt((a) => a + 1);
   }
 
   async function cancelPayment() {
     const s = saleRef.current;
+    let after: PublicSale | null = null;
     if (s && config?.ordersEnabled) {
+      cancellingRef.current = true;
       try {
-        await fetch(`/api/sales/${s.id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const res = await fetch(`/api/sales/${s.id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        after = ((await res.json()) as { sale?: PublicSale }).sale ?? null;
       } catch {
         /* the poll shows the final state */
+      } finally {
+        cancellingRef.current = false;
       }
     }
+    // A card tapped just before the cancel: the payment went through. Stay and let the poll finish it.
+    if (after && saleRef.current?.id === after.id && (after.status === "paid" || after.status === "booked" || after.status === "needs_repair")) return pollNow.current?.();
+    backToCartCancelled();
+  }
+
+  /** After a cancel: straight back to the cart with a neutral line (Rik, 2026-12-16). */
+  function backToCartCancelled() {
     saleRef.current = null;
     setStep(null);
     setView("cart");
     setAttempt(1);
+    flash(L("Betaling afgebroken. Er is niets afgeschreven.", "Payment cancelled. Nothing was charged."));
   }
 
   // ---- render ----
@@ -1007,7 +1038,20 @@ export default function HostApp() {
         }}
       />
     );
-  else if (step === "fail") body = <FailStep onRetry={startPayment} onBack={cancelPayment} />;
+  else if (step === "fail")
+    body = (
+      <FailStep
+        info={failInfo}
+        onRetry={startPayment}
+        onBack={() => {
+          // The sale already ended (failed): nothing to cancel, just back to the cart.
+          saleRef.current = null;
+          setStep(null);
+          setView("cart");
+          setAttempt(1);
+        }}
+      />
+    );
   else if (step === "repair") body = <RepairStep onDone={reset} stuck={stuckAt} />;
   else if (step === "unknown") body = <UnknownStep onDone={reset} />;
   else if (step === "nopay")
@@ -2317,14 +2361,22 @@ function PayStep(props: {
   );
 }
 
-function FailStep({ onRetry, onBack }: { onRetry: () => void; onBack: () => void }) {
+/** Payment not completed (Rik, 2026-12-16): true in every case; another card only after real declines. */
+function FailStep({ info, onRetry, onBack }: { info: FailInfo; onRetry: () => void; onBack: () => void }) {
   const L = useL();
+  const declines = info.declines;
   return (
     <div className="center">
       <div>
-        <h1 className="bad">{L(`${MAX_PAYMENT_ATTEMPTS} keer geweigerd`, `Declined ${MAX_PAYMENT_ATTEMPTS} times`)}</h1>
-        <p className="note">{L("Er is niets afgeschreven, niets geboekt en geen voucher gemaakt. De winkelwagen staat er nog.", "Nothing was charged, nothing booked and no voucher made. The cart is still there.")}</p>
-        <p className="note">{L("Vraag om een andere pas of telefoon, of laat de gast later terugkomen.", "Ask for another card or phone, or let the guest come back later.")}</p>
+        <h1 className="bad">{L("Betaling niet gelukt", "Payment not completed")}</h1>
+        <p className="note">{L("Er is niets afgeschreven en niets geboekt. De winkelwagen staat er nog.", "Nothing was charged and nothing booked. The cart is still there.")}</p>
+        {declines > 0 && (
+          <p className="note">
+            {declines === 1
+              ? L("Kaart geweigerd: vraag om een andere pas of telefoon.", "Card declined: ask for another card or phone.")
+              : L(`Kaart ${declines} keer geweigerd: vraag om een andere pas of telefoon.`, `Card declined ${declines} times: ask for another card or phone.`)}
+          </p>
+        )}
         <p className="actions">
           <button className="go" onClick={onRetry}>
             {L("Nieuwe ronde starten", "Start a new round")}
