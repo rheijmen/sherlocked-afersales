@@ -64,5 +64,19 @@ The outline is approved, with one instruction for the iPad mock-up:
 - Blend in the default iOS screen items: time and date on the lock screen; on the home screen the dock at the bottom centre with the crossed-keys app icon. The rest of the screen stays empty (only the background).
 - The app opens full screen (no browser bars).
 
+## First cut v1 (2026-12-16, no voice)
+3 min 25 s, 1920x1080, English subtitles burned in, no audio. Sources in `docs/video/src` (see its README), script in `VOICEOVER.md`, subtitles in `subtitles-v1.srt`. The MP4 (13 MB) is sent to Rik as a file, not in git.
+
+What changed against the chapter table above, after walking through the real app:
+- Rik (2026-12-16, during the build): the picture must look like the live app, not the demo, above all the payment steps. The recording shows the live pay screens ("Let the guest pay by card" with only Cancel, "Paid. Processing…", "Paid"); the demo's DEMO tag and simulate/test buttons are not in the picture. How: `src/README.md`.
+- Cold open: a sweater sale, not a voucher sale. The "under 20 seconds" belongs to the quick sales; the take is real time, 10.8 s from the first tap to "Paid" (the card tap on the Solo is simulated at about 4 s).
+- The voucher has more steps than the table says: tap a card, three short points for the guest ("Got it" three times), "Agreed, I'll take the discount", cart, "Choose guest", "Just finished", the room, the guest, "Checkout". The video shows them all.
+- The Paid screen shows the voucher code, the value and the valid-until date; the gift card still shows the same three (value and date on Rik's photo rewritten to match: 200 and today + 3 years).
+- The Solo light is shown in Settings (green, "Connected"), not on a screen of its own.
+- "Vrij bedrag" (Free amount) is not shown; Players is shown as one screen, without adding a player.
+- Clothing and shop items show the crossed-keys placeholder: the demo catalogue has no product photos.
+
 ## Still open
+- Rik's feedback on the first cut.
+- Product photos: the live catalogue could be read once (read-only GET) to show the real items and photos; needs Rik's OK because the brief says demo data only.
 - The name of the ElevenLabs voice, and Rik's OK before any speech is generated. The first cut has subtitles and no voice.

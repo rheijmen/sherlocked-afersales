@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>video shell</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Manrope:wght@400;600;800&family=Inter:wght@200;300;400;600&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --gold:#d8a53a; --ivory:#f3efe6; --ink:#0c0c0e; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; width:1707px; height:960px; overflow:hidden; background:#08080a; color:var(--ivory); font-family: Manrope, Inter, sans-serif; }
+  #stage { position:absolute; inset:0; background: radial-gradient(1200px 700px at 50% 45%, #1b1b20 0%, #0b0b0d 60%, #060607 100%); }
+
+  /* chapter caption above the iPad */
+  #chapter { position:absolute; left:0; right:0; top:14px; text-align:center; font-family:Cinzel, serif; font-size:21px; letter-spacing:.14em; text-transform:uppercase; color:var(--gold); opacity:0; transition:opacity .35s; }
+  #chapter.on { opacity:1; }
+
+  /* iPad mini, landscape, home button on the right */
+  #ipadwrap { position:absolute; left:251px; top:50px; width:1204px; height:824px; perspective:2600px; transition: transform .6s cubic-bezier(.3,.1,.2,1); transform-origin:left center; }
+  #ipadwrap.aside { transform: translateX(-236px) scale(.74); }
+  #ipad { position:absolute; inset:0; border-radius:58px; background:linear-gradient(145deg,#1d1d21,#101013 55%,#17171a); box-shadow: 0 0 0 2px #3a3a40, 0 0 0 5px #0a0a0b, 0 40px 90px rgba(0,0,0,.65); transition: transform .9s cubic-bezier(.3,.1,.2,1); transform-style:preserve-3d; }
+  #screen { position:absolute; left:90px; top:28px; width:1024px; height:768px; overflow:hidden; background:#000; border-radius:3px; box-shadow:0 0 0 1px #000; }
+  #camera { position:absolute; left:40px; top:50%; width:11px; height:11px; margin-top:-5px; border-radius:50%; background:radial-gradient(circle at 35% 35%, #2b3140, #07080b 70%); box-shadow:0 0 0 2px #0b0b0d; }
+  #homebtn { position:absolute; right:19px; top:50%; width:54px; height:54px; margin-top:-27px; border-radius:50%; background:radial-gradient(circle at 40% 35%, #1b1b1f, #0b0b0d 75%); box-shadow: inset 0 0 0 2px #3b3b42, inset 0 0 0 4px #0c0c0e; transition: box-shadow .12s, transform .12s; }
+  #homebtn.down { transform:scale(.93); box-shadow: inset 0 0 0 2px var(--gold), inset 0 0 14px rgba(216,165,58,.45); }
+  #app { position:absolute; inset:0; width:1024px; height:768px; border:0; background:#16171a; }
+
+  .layer { position:absolute; inset:0; background-size:cover; background-position:center; transition: opacity .38s ease, transform .38s ease; }
+  .layer.off { opacity:0; pointer-events:none; }
+  #lock { background-image:url(/__v/assets/lockscreen-vault-architect.jpg); }
+  #lock.off { transform:scale(1.06); }
+  #home { background-image:url(/__v/assets/homescreen-vault-architect.jpg); }
+  #blackout { background:#000; transition:opacity .45s; }
+
+  .statusbar { position:absolute; left:0; right:0; top:0; height:22px; padding:0 10px; display:flex; align-items:center; justify-content:space-between; font:600 12px/1 Inter, sans-serif; color:#fff; letter-spacing:.01em; }
+  .statusbar .r, .statusbar .l { display:flex; align-items:center; gap:6px; }
+  .wifi { width:15px; height:11px; }
+  .batt { width:24px; height:11px; border:1px solid rgba(255,255,255,.75); border-radius:3px; position:relative; padding:1px; }
+  .batt::after { content:""; position:absolute; right:-3.5px; top:3px; width:2px; height:4px; background:rgba(255,255,255,.75); border-radius:0 1px 1px 0; }
+  .batt i { display:block; height:100%; width:84%; background:#fff; border-radius:1px; }
+  #locktime { position:absolute; left:0; right:0; top:26px; text-align:center; font:200 92px/1 Inter, sans-serif; letter-spacing:-.01em; color:#fff; }
+  #lockdate { position:absolute; left:0; right:0; top:124px; text-align:center; font:400 21px/1 Inter, sans-serif; color:#fff; }
+  #lockhint { position:absolute; left:0; right:0; bottom:20px; text-align:center; font:400 15px/1 Inter, sans-serif; color:rgba(255,255,255,.82); }
+  #dock { position:absolute; left:50%; bottom:13px; width:112px; height:96px; margin-left:-56px; border-radius:28px; background:rgba(255,255,255,.16); backdrop-filter: blur(18px); display:flex; align-items:center; justify-content:center; }
+  #dockicon { width:66px; height:66px; border-radius:15px; background:#000 url(/__v/app/apple-icon.png) center/cover; box-shadow:0 2px 8px rgba(0,0,0,.5); transition: transform .12s, filter .12s; }
+  #dockicon.down { transform:scale(.9); filter:brightness(.7); }
+  #launch { position:absolute; left:479px; top:674px; width:66px; height:66px; border-radius:15px; background:#16171a; opacity:0; pointer-events:none; }
+  #launch.go { opacity:1; transition: all .42s cubic-bezier(.2,.8,.2,1); left:0; top:0; width:1024px; height:768px; border-radius:0; }
+
+  /* finger */
+  #finger { position:absolute; left:1400px; top:1100px; width:0; height:0; z-index:50; transition:left .5s cubic-bezier(.3,.7,.2,1), top .5s cubic-bezier(.3,.7,.2,1), opacity .3s; pointer-events:none; opacity:0; }
+  #finger.on { opacity:1; }
+  #finger svg { position:absolute; left:-30px; top:-8px; width:120px; height:230px; transform-origin:30px 8px; transform:rotate(-24deg); transition:transform .12s; filter: drop-shadow(0 10px 14px rgba(0,0,0,.55)); }
+  #finger.down svg { transform:rotate(-24deg) scale(.93); }
+  #ripple { position:absolute; left:-26px; top:-26px; width:52px; height:52px; border-radius:50%; border:3px solid var(--gold); opacity:0; }
+  #finger.down #ripple { animation: rip .5s ease-out; }
+  @keyframes rip { from { opacity:.95; transform:scale(.35);} to { opacity:0; transform:scale(1.7);} }
+
+  /* subtitles */
+  #subs { position:absolute; left:160px; right:160px; top:884px; height:68px; display:flex; align-items:center; justify-content:center; text-align:center; font:600 25px/1.28 Manrope, Inter, sans-serif; color:#fff; text-shadow:0 2px 6px rgba(0,0,0,.8); opacity:0; transition:opacity .18s; }
+  #subs.on { opacity:1; }
+
+  /* timer */
+  #timer { position:absolute; left:1478px; top:70px; width:200px; text-align:left; opacity:0; transition:opacity .3s; }
+  #timer.on { opacity:1; }
+  #timer .lab { font:600 13px/1 Manrope; letter-spacing:.16em; text-transform:uppercase; color:#9a958b; }
+  #timer .val { font:700 54px/1.1 Cinzel, serif; color:var(--gold); font-variant-numeric:tabular-nums; }
+  #timer.done .val { color:#fff; }
+
+  /* note to the left of the iPad */
+  #note { position:absolute; left:26px; top:330px; width:205px; font:600 19px/1.35 Manrope; color:var(--ivory); opacity:0; transform:translateX(-12px); transition:all .35s; }
+  #note.on { opacity:1; transform:none; }
+  #note b { display:block; font:700 15px/1.2 Cinzel, serif; letter-spacing:.14em; text-transform:uppercase; color:var(--gold); margin-bottom:8px; }
+
+  /* highlight ring inside the screen */
+  #hl { position:absolute; border:3px solid var(--gold); border-radius:16px; box-shadow:0 0 0 4px rgba(216,165,58,.22), 0 0 26px rgba(216,165,58,.55); opacity:0; transition:opacity .25s; pointer-events:none; z-index:40; }
+  #hl.on { opacity:1; }
+
+  /* full-stage cards */
+  .card { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background: radial-gradient(1100px 650px at 50% 45%, #1b1b20 0%, #0a0a0c 65%, #050506 100%); opacity:0; pointer-events:none; transition:opacity .5s; z-index:60; }
+  .card.on { opacity:1; }
+  .card img.keys { width:150px; height:150px; border-radius:30px; }
+  .card h1 { font:700 62px/1.1 Cinzel, serif; letter-spacing:.04em; margin:26px 0 8px; color:#fff; font-variant:small-caps; }
+  .card p { font:600 25px/1.3 Manrope; color:var(--gold); letter-spacing:.14em; text-transform:uppercase; margin:0; }
+
+  /* gift card scene: slides in from the right, over the right half */
+  #gift { position:absolute; left:928px; top:104px; width:762px; height:718px; z-index:55; opacity:0; transform:translateX(60px) rotate(1.5deg); transition:all .5s cubic-bezier(.2,.8,.2,1); pointer-events:none; }
+  #gift.on { opacity:1; transform:rotate(-1.2deg); }
+  #gift .frame { position:absolute; inset:0; border-radius:18px; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.08); background:#111; }
+  #gift img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; transition:opacity .45s; }
+  #gift img.on { opacity:1; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="chapter"></div>
+  <div id="ipadwrap">
+    <div id="ipad">
+      <div id="camera"></div>
+      <div id="screen">
+        <iframe id="app" src="about:blank"></iframe>
+        <div id="hl"></div>
+        <div id="home" class="layer off">
+          <div class="statusbar"><div class="l"><span class="clk"></span><span class="day"></span></div><div class="r"><svg class="wifi" viewBox="0 0 15 11"><path fill="#fff" d="M7.5 2.1c2.2 0 4.2.9 5.7 2.3l1-1C12.400 1.700 10.100.700 7.500.700S2.600 1.700.8 3.400l1 1c1.500-1.400 3.500-2.300 5.700-2.300zm0 3c1.400 0 2.700.5 3.600 1.400l1-1C10.900 4.300 9.300 3.700 7.500 3.700S4.100 4.300 2.900 5.500l1 1c.9-.9 2.200-1.400 3.600-1.400zm0 3c-.7 0-1.300.3-1.700.7l1.700 1.700 1.700-1.700c-.4-.4-1-.7-1.700-.7z"/></svg><span>84%</span><div class="batt"><i></i></div></div></div>
+          <div id="dock"><div id="dockicon"></div></div>
+          <div id="launch"></div>
+        </div>
+        <div id="lock" class="layer off">
+          <div class="statusbar"><div class="l"><span>iPad</span><svg class="wifi" viewBox="0 0 15 11"><path fill="#fff" d="M7.5 2.1c2.2 0 4.2.9 5.7 2.3l1-1C12.400 1.700 10.100.700 7.500.700S2.600 1.700.8 3.400l1 1c1.500-1.400 3.500-2.300 5.700-2.300zm0 3c1.400 0 2.700.5 3.600 1.400l1-1C10.900 4.300 9.300 3.700 7.500 3.700S4.100 4.300 2.900 5.500l1 1c.9-.9 2.200-1.400 3.600-1.400zm0 3c-.7 0-1.300.3-1.700.7l1.700 1.700 1.700-1.700c-.4-.4-1-.7-1.700-.7z"/></svg></div><div class="r"><span>84%</span><div class="batt"><i></i></div></div></div>
+          <div id="locktime"></div>
+          <div id="lockdate"></div>
+          <div id="lockhint">Press home to open</div>
+        </div>
+        <div id="blackout" class="layer off"></div>
+      </div>
+      <div id="homebtn"></div>
+    </div>
+  </div>
+  <div id="note"></div>
+  <div id="timer"><div class="lab">Real time</div><div class="val">0.0 s</div></div>
+  <div id="gift"><div class="frame"></div></div>
+  <div id="subs"></div>
+  <div id="finger">
+    <div id="ripple"></div>
+    <svg viewBox="0 0 120 230">
+      <defs><linearGradient id="fg" x1="0" x2="1"><stop offset="0" stop-color="#fbf7ee"/><stop offset=".55" stop-color="#efe8d9"/><stop offset="1" stop-color="#cfc6b2"/></linearGradient></defs>
+      <path d="M30 2 C44 2 52 12 52 26 L52 150 C52 190 62 205 70 228 L-6 228 C4 200 8 185 8 150 L8 26 C8 12 16 2 30 2 Z" fill="url(#fg)" stroke="#8d8573" stroke-width="1.5"/>
+      <path d="M17 12 C20 6 40 6 43 12 L43 34 C40 40 20 40 17 34 Z" fill="#fffdf8" opacity=".75" stroke="#c9c0ad" stroke-width="1"/>
+      <path d="M14 78 C24 82 36 82 46 78 M14 86 C24 90 36 90 46 86" fill="none" stroke="#b9b09c" stroke-width="1.4" opacity=".8"/>
+    </svg>
+  </div>
+  <div id="titlecard" class="card"><img class="keys" src="/__v/app/apple-icon.png"><h1>After Sales Shop</h1><p>How it works</p></div>
+  <div id="endcard" class="card"><img class="keys" src="/__v/app/apple-icon.png"><h1>Fast for you. Clear for your guest.</h1><p>Questions? Open Help in the app</p></div>
+</div>
+<script>
+  const $ = (s) => document.querySelector(s);
+  const now = new Date();
+  const hm = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
+  $('#locktime').textContent = hm;
+  $('#lockdate').textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Amsterdam' });
+  $('#home .clk').textContent = hm;
+  $('#home .day').textContent = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Amsterdam' });
+
+  const V = (window.V = {});
+  V.layer = (id, on) => $('#' + id).classList.toggle('off', !on);
+  V.chapter = (t) => { const c = $('#chapter'); if (!t) return c.classList.remove('on'); c.textContent = t; c.classList.add('on'); };
+  V.card = (id, on) => $('#' + id).classList.toggle('on', on);
+  V.note = (title, text) => { const n = $('#note'); if (!title) return n.classList.remove('on'); n.innerHTML = '<b></b><span></span>'; n.firstChild.textContent = title; n.lastChild.textContent = text; n.classList.add('on'); };
+  V.finger = (x, y, ms) => { const f = $('#finger'); f.style.transitionDuration = (ms || 500) + 'ms'; f.classList.add('on'); f.style.left = x + 'px'; f.style.top = y + 'px'; };
+  V.fingerAway = () => { const f = $('#finger'); f.style.left = '1500px'; f.style.top = '1050px'; f.classList.remove('on'); };
+  V.press = () => { const f = $('#finger'); f.classList.remove('down'); void f.offsetWidth; f.classList.add('down'); setTimeout(() => f.classList.remove('down'), 260); };
+  V.cls = (sel, c, on) => $(sel).classList.toggle(c, on);
+  V.launch = () => $('#launch').classList.add('go');
+  V.tilt = (deg) => { $('#ipad').style.transform = deg ? `rotateY(${deg}deg) scale(.94)` : ''; };
+  V.hl = (r) => { const h = $('#hl'); if (!r) return h.classList.remove('on'); Object.assign(h.style, { left: r.x - 6 + 'px', top: r.y - 6 + 'px', width: r.w + 12 + 'px', height: r.h + 12 + 'px' }); h.classList.add('on'); };
+  let subT = [];
+  V.subs = (chunks) => { subT.forEach(clearTimeout); subT = []; const s = $('#subs'); for (const c of chunks) subT.push(setTimeout(() => { s.textContent = c.text; s.classList.add('on'); }, c.at)); };
+  V.subsOff = () => { subT.forEach(clearTimeout); $('#subs').classList.remove('on'); };
+  let tmr = null, t0 = 0;
+  V.timer = (cmd) => { const t = $('#timer'), v = t.querySelector('.val');
+    if (cmd === 'show') { t.classList.remove('done'); v.textContent = '0.0 s'; t.classList.add('on'); }
+    if (cmd === 'start') { t0 = performance.now(); tmr = setInterval(() => (v.textContent = ((performance.now() - t0) / 1000).toFixed(1) + ' s'), 50); }
+    if (cmd === 'stop') { clearInterval(tmr); v.textContent = ((performance.now() - t0) / 1000).toFixed(1) + ' s'; t.classList.add('done'); return (performance.now() - t0) / 1000; }
+    if (cmd === 'hide') t.classList.remove('on'); };
+  V.aside = (on) => $('#ipadwrap').classList.toggle('aside', on);
+  V.gift = (imgs) => { const f = $('#gift .frame'); f.innerHTML = ''; for (const src of imgs) { const i = new Image(); i.src = src; f.appendChild(i); } };
+  V.giftShow = (n) => { $('#gift').classList.toggle('on', n >= 0); [...$('#gift .frame').children].forEach((im, i) => im.classList.toggle('on', i <= n)); };
+</script>
+</body>
+</html>
