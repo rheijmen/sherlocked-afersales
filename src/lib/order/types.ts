@@ -1,5 +1,6 @@
 import type { LocationId } from "@/config/app";
 import type { CartLineInput, QuotedLine, QuoteProblem } from "./quote";
+import type { InvoiceRequest, InvoiceState } from "./invoice";
 
 /** email: "Ander e-mailadres"; name is required for R3 (the new Quinbook customer). */
 export type Recipient = { type: "guest"; guestRef: string } | { type: "email"; email: string; name?: string };
@@ -17,6 +18,8 @@ export type SaleRequest = {
   readerId?: string;
   /** Enrolled iPad that started the sale ("Beurs 1"); set by the server from the device gate. */
   deviceName?: string;
+  /** "Factuur mailen naar..." (INVOICE_EMAIL_ENABLED): sent after the sale is booked. */
+  invoice?: InvoiceRequest;
 };
 
 export type SaleStatus =
@@ -58,6 +61,8 @@ export type Sale = {
   payment: { transactionCode: string; transactionId: string; tipCents: number } | null;
   /** Set when one request claims the Quinbook booking of a paid sale (compare-and-set, see SaleLog.updateIf). */
   bookingClaimAt?: string | null;
+  /** "Factuur mailen naar...": its own step after "booked"; never changes the sale's status. */
+  invoice?: InvoiceState | null;
   /**
    * What SumUp said on the poll that returned this sale (pending/successful/failed). Not stored: set on
    * the returned copy only, so the tablet never shows "laat de gast pinnen" after SumUp says paid.
@@ -129,6 +134,10 @@ export type SaleCondition = {
   unclaimedBefore?: string;
   /** Host has not tapped Annuleer. */
   notCancelled?: boolean;
+  /** The stored invoice step has this status. */
+  invoiceStatus?: InvoiceState["status"];
+  /** No invoice claim, or one older than this ISO time. */
+  invoiceUnclaimedBefore?: string;
 };
 
 /** Pure check of a SaleCondition against the stored sale (memory log, fakes, tests). */
@@ -137,6 +146,8 @@ export function matchesCondition(stored: Sale, c: SaleCondition): boolean {
   if (c.checkoutId !== undefined && (stored.checkoutId ?? null) !== c.checkoutId) return false;
   if (c.unclaimedBefore !== undefined && (stored.bookingClaimAt ?? "") >= c.unclaimedBefore) return false;
   if (c.notCancelled && stored.cancelRequested) return false;
+  if (c.invoiceStatus !== undefined && stored.invoice?.status !== c.invoiceStatus) return false;
+  if (c.invoiceUnclaimedBefore !== undefined && (stored.invoice?.claimAt ?? "") >= c.invoiceUnclaimedBefore) return false;
   return true;
 }
 
@@ -147,6 +158,8 @@ export interface SaleLog {
   updateIf?(sale: Sale, cond: SaleCondition): Promise<boolean>;
   get(id: string): Promise<Sale | null>;
   findByClientSaleId(clientSaleId: string): Promise<Sale | null>;
+  /** Booked sales of this host whose invoice is still pending or failed (the login notice). Optional for fakes. */
+  openInvoices?(hostId: string): Promise<Sale[]>;
 }
 
 /** Resolves a guest button (masked on the tablet) to the real email, server-side. */
@@ -164,4 +177,6 @@ export type StartSaleResult =
   /** Total above the SumUp safety cap (SUMUP_MAX_AMOUNT_CENTS): refused before anything is logged or written. */
   | { ok: false; error: "above_cap"; capCents: number }
   | { ok: false; error: "payment_misconfigured" }
+  /** "Factuur mailen naar...": switched off, nothing to invoice (tip only), or a field is invalid. */
+  | { ok: false; error: "invoice_disabled" | "invoice_not_possible" | "invoice_email" | "invoice_vat" | "invoice_country" | "invoice_field" }
   | { ok: false; error: "reader_offline" | "reader_busy" };

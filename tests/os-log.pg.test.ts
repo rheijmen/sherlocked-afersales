@@ -127,4 +127,36 @@ describe.skipIf(!url)("OS sale log on real Postgres (postgres.js, prepare: false
     expect(row).toEqual({ status: "booked", tip_cents: 500, quinbook_order_id: null });
     expect((await pg!.unsafe("select count(*)::int as n from aftersales_sale_lines"))[0].n).toBe(0);
   });
+
+  it("invoice step on real Postgres: CAS claim on state->invoice, then the login-notice query", async () => {
+    const catalogue = buildCatalogue(demoStock(), { source: "demo" });
+    const tote = catalogue.products.find((p) => p.name.startsWith("Tote"))!.variants[0];
+    let resends = 0;
+    const id = "22222222-2222-4333-8444-555555555555";
+    const svc = createSaleService({
+      freshCatalogue: async () => catalogue,
+      payment: { name: "demo", startCheckout: async () => ({ checkoutId: "co-inv" }), getResult: async () => ({ status: "successful", transactionCode: "TX", transactionId: "id", amountCents: tote.priceCents, tipCents: 0 }), cancel: async () => {} },
+      orders: { book: async () => ({ orderId: 8, orderNumber: "TEST-8" }), issuedVouchers: async () => [] },
+      log: createOsSaleLog(sql),
+      guests: { emailFor: async () => null },
+      bookings: async () => null,
+      newId: () => id,
+      invoiceEnabled: () => true,
+      invoices: { patchRecipient: async () => ({ ok: true }), resend: async () => (resends++, { kind: "error", code: "http_500" }) },
+    });
+    const host = HOSTS.find((h) => !h.test)!;
+    const r = await svc.start({ hostId: host.id, location: "beurs", clientSaleId: id, lines: [{ itemId: tote.itemId, qty: 1, priceCents: tote.priceCents }], readerId: "rdr", invoice: { email: "inkoop@bedrijf.nl", companyName: "Acme" } });
+    expect(r.ok).toBe(true);
+    const s = (await svc.poll(id))!;
+    expect(s.status).toBe("booked");
+    expect(s.invoice?.status).toBe("failed");
+    expect(resends).toBe(1);
+    expect((await svc.openInvoices(host.id)).map((x) => x.id)).toEqual([id]);
+    const retried = await svc.retryInvoice(id, host.id);
+    expect(retried.ok && retried.sale.invoice?.manualRetries).toBe(1);
+    expect(resends).toBe(2);
+    // No OS column holds the address or VAT data; only the in-flight state does.
+    const cols = await pg!.unsafe("select * from aftersales_sales where sale_id = $1", [id]);
+    expect(JSON.stringify(cols)).not.toMatch(/inkoop|Acme/);
+  });
 });

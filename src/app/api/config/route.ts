@@ -33,6 +33,8 @@ export async function GET(req: Request) {
     // Testbetaling EUR 1.00 (refunded): only offered when the server allows it; the route re-checks everything.
     // Tips ("Fooi"): the rail entry shows only with TIPS_ENABLED (needs OS aftersales_sales.tip_cents).
     tips: env.tipsEnabled,
+    // "Factuur mailen naar..." in the cart (INVOICE_EMAIL_ENABLED).
+    invoiceEmail: env.ordersEnabled && env.invoiceEmailEnabled,
     testPayment: env.ordersEnabled && /^(1|true|on|yes)$/i.test((process.env.TEST_PAYMENT_ENABLED ?? "").trim()),
     scanEnabled: env.scanEnabled,
     // Log out after this many minutes without a touch (Rik, 2026-12-11: 9). Env now; later an OS setting.

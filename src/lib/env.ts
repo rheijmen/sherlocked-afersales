@@ -51,6 +51,8 @@ export function serverEnv() {
      * because a sale with a tip writes that column.
      */
     tipsEnabled: flag("TIPS_ENABLED"),
+    /** "Factuur mailen naar..." in the cart (Rik, 2026-12-16). Off by default. Needs ORDERS_ENABLED. */
+    invoiceEmailEnabled: flag("INVOICE_EMAIL_ENABLED"),
     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
   };
 }

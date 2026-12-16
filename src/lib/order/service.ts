@@ -6,6 +6,8 @@ import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
 import { bookingRefs, quoteCart } from "./quote";
 import { orderCentsOf, quoteWithTip } from "./tip";
+import { afterAttempt, INVOICE_CLAIM_STALE_MS, invoiceDue, newInvoiceState, parseInvoiceRequest, retryRound, type InvoiceState } from "./invoice";
+import type { InvoiceSender } from "@/lib/quinbook/invoice";
 import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, type SaleCondition, type SaleLog, type SaleRequest, type StartSaleResult } from "./types";
 
 // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
@@ -45,6 +47,10 @@ export type SaleServiceDeps = {
   readerOnline?: (readerId: string) => Promise<boolean | null>;
   /** Tips on (TIPS_ENABLED). Off: a tip line is refused (not_allowed). */
   tipsEnabled?: boolean;
+  /** "Factuur mailen naar..." on (INVOICE_EMAIL_ENABLED). Off: a sale with an invoice address is refused. */
+  invoiceEnabled?: () => boolean;
+  /** Sends the invoice after booking (Quinbook PATCH recipient + resend-invoice). */
+  invoices?: InvoiceSender;
   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
   findHost?: (id: string, location?: LocationId) => Promise<Host | null>;
 };
@@ -149,7 +155,43 @@ export function createSaleService(deps: SaleServiceDeps) {
       reportRepair(sale);
     }
     await deps.log.update(sale);
+    // The invoice is its own step: whatever happens there, the booked sale stands.
+    if (sale.status === "booked" && invoiceDue(sale.invoice, now())) return advanceInvoice(sale);
     return sale;
+  }
+
+  /**
+   * One try at "Factuur mailen naar..." for a booked sale: claim it (compare-and-set), PATCH the
+   * recipient once when company fields were given, then resend-invoice. Never throws, never changes
+   * the sale's status; a failure only marks the invoice failed (the host can retry).
+   */
+  async function advanceInvoice(sale: Sale): Promise<Sale> {
+    const inv = sale.invoice;
+    if (sale.status !== "booked" || !sale.order || !inv || !deps.invoices || !invoiceDue(inv, now())) return sale;
+    const t = now();
+    const claimed: Sale = { ...sale, invoice: { ...inv, claimAt: t.toISOString() } };
+    const cutoff = new Date(t.getTime() - INVOICE_CLAIM_STALE_MS).toISOString();
+    if (!(await writeIf(claimed, { status: "booked", invoiceStatus: "pending", invoiceUnclaimedBefore: cutoff }))) return stored(sale);
+    let next: InvoiceState = claimed.invoice!;
+    try {
+      const orderId = sale.order.orderId;
+      if (next.recipient && !next.recipientPatched) {
+        const p = await deps.invoices.patchRecipient(orderId, next.recipient, `invoice-recipient-${sale.id}-${next.manualRetries}`);
+        if (!p.ok) next = afterAttempt(next, { kind: "patch_failed", code: p.code }, now());
+        else next = { ...next, recipientPatched: true };
+      }
+      if (next.status === "pending") {
+        const r = await deps.invoices.resend(orderId, next.email!, `invoice-${sale.id}-${next.manualRetries}-${next.autoAttempts}`);
+        next = afterAttempt(next, r, now());
+      }
+    } catch (e) {
+      next = afterAttempt(next, { kind: "error", code: "error" }, now());
+      console.error("invoice step failed", { saleId: sale.id, message: e instanceof Error ? e.message.slice(0, 120) : "error" });
+    }
+    if (next.status === "failed") console.warn("invoice not sent", { saleId: sale.id, orderId: sale.order.orderId, to: next.to, error: next.lastError, retries: next.manualRetries });
+    const out: Sale = { ...claimed, invoice: next };
+    await deps.log.update(out);
+    return out;
   }
 
   return {
@@ -176,6 +218,17 @@ export function createSaleService(deps: SaleServiceDeps) {
         return { ok: false, error: "payment_misconfigured" };
       }
       if (!quote.noPayment && deps.maxAmountCents != null && quote.totalCents > deps.maxAmountCents) return { ok: false, error: "above_cap", capCents: deps.maxAmountCents };
+
+      // "Factuur mailen naar...": checked before anything is logged or charged.
+      let invoice: InvoiceState | null = null;
+      if (req.invoice !== undefined && req.invoice !== null) {
+        if (!deps.invoiceEnabled?.() || !deps.invoices) return { ok: false, error: "invoice_disabled" };
+        // Tip only: no Quinbook order, so no invoice.
+        if (!quote.lines.length) return { ok: false, error: "invoice_not_possible" };
+        const parsed = parseInvoiceRequest(req.invoice);
+        if (!parsed.ok) return { ok: false, error: parsed.problem };
+        invoice = newInvoiceState(parsed.email, parsed.recipient);
+      }
 
       // Something to pay: it goes to this tablet's own reader, which must be a paired one.
       let readerId: string | null = null;
@@ -228,6 +281,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         recipientEmail,
         recipientCustomerId,
         recipientName,
+        invoice,
         status: "paying",
         attempt: 0,
         readerId,
@@ -271,7 +325,24 @@ export function createSaleService(deps: SaleServiceDeps) {
 
     poll,
     cancel,
+    retryInvoice,
+    openInvoices: async (hostId: string) => (deps.log.openInvoices ? deps.log.openInvoices(hostId) : []),
   };
+
+  /**
+   * Host taps "Opnieuw versturen" (failed, max 3) or "Versturen" on the login notice (pending, nobody
+   * polled it). Only the sale's own host. Starts a new round and tries once right away.
+   */
+  async function retryInvoice(saleId: string, hostId: string): Promise<{ ok: true; sale: Sale } | { ok: false; error: "not_found" | "forbidden" | "not_retryable" }> {
+    const sale = await deps.log.get(saleId);
+    if (!sale || !sale.invoice || sale.status !== "booked") return { ok: false, error: "not_found" };
+    if (sale.hostId !== hostId) return { ok: false, error: "forbidden" };
+    const round = retryRound(sale.invoice);
+    if (!round) return { ok: false, error: "not_retryable" };
+    const next: Sale = { ...sale, invoice: round };
+    if (!(await writeIf(next, { status: "booked", invoiceStatus: sale.invoice.status }))) return { ok: true, sale: await stored(sale) };
+    return { ok: true, sale: await advanceInvoice(next) };
+  }
 
   /**
    * A declined attempt: claim the next attempt (same checkout, not cancelled), then put the amount
@@ -348,6 +419,7 @@ export function createSaleService(deps: SaleServiceDeps) {
       sale.vouchers = await deps.orders.issuedVouchers(sale.order.orderId);
       if (sale.vouchers.length) await deps.log.update(sale);
     }
+    if (sale.status === "booked" && invoiceDue(sale.invoice, now())) return advanceInvoice(sale);
     return sale;
   }
 

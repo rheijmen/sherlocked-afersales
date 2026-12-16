@@ -1,5 +1,6 @@
 import { maskEmail } from "@/lib/format";
 import type { Sale } from "@/lib/order/types";
+import { publicInvoice } from "@/lib/order/invoice";
 
 /** What the tablet may see of a sale: never the full guest email. */
 export function publicSale(s: Sale) {
@@ -14,6 +15,7 @@ export function publicSale(s: Sale) {
     orderNumber: s.order?.orderNumber ?? null,
     lastError: publicError(s.lastError),
     provider: s.providerStatus ?? null,
+    invoice: publicInvoice(s.invoice),
   };
 }
 
