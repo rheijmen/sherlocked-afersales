@@ -86,7 +86,8 @@ export async function calculateAddPlayers(input: {
 
   let cart: CartResponse;
   try {
-    cart = await quinbookWrite<CartResponse>("POST", `/v2/order/${order.iOrder}/to-cart`);
+    // Empty JSON body + Content-Type, as proven live (quinbook stream, 2026-12-16, order 11940904).
+    cart = await quinbookWrite<CartResponse>("POST", `/v2/order/${order.iOrder}/to-cart`, {});
   } catch (e) {
     if (e instanceof QuinbookError && e.status === 0) throw new PlayersError(e.message, "DISABLED");
     throw new PlayersError(`Could not open a cart for order ${order.iOrder}`, "QUINBOOK");
