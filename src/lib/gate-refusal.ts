@@ -19,8 +19,9 @@ export function gateInfoFrom(status: number, body: unknown): GateInfo | null {
   if (status === 503 && b.error === "device_gate_misconfigured") return { reason: "list_unavailable", ip, adminRoute: false };
   if (status !== 401) return null;
   const reason = b.reason === "ip_not_allowed" || b.reason === "no_code" ? b.reason : undefined;
-  // Since the security review (2026-12-15) the server sends neither ip nor adminRoute. "no_code" is
-  // only sent when valid codes exist (no whitelist), so that reason alone offers the code route.
+  // Since the security review (2026-12-15) the server sends no adminRoute; the caller's own ip is back
+  // for ip_not_allowed and list_unavailable (Rik, 2026-12-20). "no_code" is only sent when valid codes
+  // exist (no whitelist), so that reason alone offers the code route.
   return { reason, ip, adminRoute: b.adminRoute === true || reason === "no_code" };
 }
 

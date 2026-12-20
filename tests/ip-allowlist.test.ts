@@ -94,19 +94,24 @@ describe("proxy with an IP whitelist", () => {
     expect(forwarded(res, ACCESS_HEADER)).toBe("ip");
     expect(forwarded(res, DEVICE_HEADER)).toBeNull();
   });
-  it("any other address gets 401 with the reason only (no address, no admin route: review 2026-12-15)", async () => {
+  it("any other address gets 401 with the reason and its own address only (no list, no admin route)", async () => {
     vi.stubEnv("ALLOWED_IPS", BEURS);
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const res = await callProxy("/api/config", { ip: ELSEWHERE });
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed" });
-    // The refused address is in the server log, for an admin to add in OS.
+    const body = await res.json();
+    // Rik 2026-12-20: the caller's own address is back, for the blocked screen. Nothing of the list.
+    expect(body).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed", ip: ELSEWHERE });
+    expect(JSON.stringify(body)).not.toContain(BEURS);
+    // Also in the server log, for an admin to add in OS.
     expect(info).toHaveBeenCalledWith("gate refused", { ip: ELSEWHERE, path: "/api/config" });
     info.mockRestore();
   });
-  it("no address at all is refused", async () => {
+  it("no address at all is refused, and the body then carries no ip field", async () => {
     vi.stubEnv("ALLOWED_IPS", BEURS);
-    expect((await callProxy("/api/config")).status).toBe(401);
+    const res = await callProxy("/api/config");
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed" });
   });
   it("a visitor cannot claim a whitelisted address or ip access through their own headers", async () => {
     vi.stubEnv("ALLOWED_IPS", BEURS);
@@ -137,7 +142,7 @@ describe("proxy with an IP whitelist", () => {
     expect(passed(await callProxy("/api/config", { ip: BEURS }))).toBe(true);
     const res = await callProxy("/api/config", { ip: ELSEWHERE });
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed" });
+    expect(await res.json()).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed", ip: ELSEWHERE });
     err.mockRestore();
   });
   it("no whitelist: exactly the old behaviour (code only; misconfigured stays closed with 503)", async () => {
@@ -155,7 +160,7 @@ describe("proxy with an IP whitelist", () => {
     for (const path of ["/api/config", "/api/catalogue", "/api/guests"]) {
       const res = await callProxy(path, { ip: ELSEWHERE });
       expect(res.status).toBe(503);
-      expect(await res.json()).toEqual({ error: "device_gate_misconfigured", reason: "list_unavailable" });
+      expect(await res.json()).toEqual({ error: "device_gate_misconfigured", reason: "list_unavailable", ip: ELSEWHERE });
     }
     err.mockRestore();
   });
@@ -166,7 +171,7 @@ describe("proxy with an IP whitelist", () => {
     const a = await (await callProxy("/api/config", { ip: ELSEWHERE })).json();
     const b = await (await callProxy("/api/catalogue", { ip: ELSEWHERE })).json();
     expect(b).toEqual(a);
-    expect(b).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed" });
+    expect(b).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed", ip: ELSEWHERE });
     err.mockRestore();
   });
   it("the gate switched off stays open (local development)", async () => {

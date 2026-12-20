@@ -49,12 +49,19 @@ export async function proxy(request: NextRequest) {
   if (cfg.misconfigured) {
     logGateProblems(cfg.problems);
     // No whitelist and no usable codes: closed, never open by accident.
-    if (!allow.ips.length) return NextResponse.json({ error: "device_gate_misconfigured", reason: "list_unavailable" }, { status: 503 });
+    if (!allow.ips.length) return NextResponse.json({ error: "device_gate_misconfigured", reason: "list_unavailable", ...ownIp(ip) }, { status: 503 });
   }
-  // No IP address and no hint about the admin route in the body (security review 2026-12-15): the
-  // refused address goes to the server log, where an admin can find it to add it in OS.
-  if (allow.ips.length) console.info("gate refused", { ip, path: request.nextUrl.pathname });
-  return NextResponse.json({ error: "device_not_enrolled", reason: allow.ips.length ? "ip_not_allowed" : "no_code" }, { status: 401 });
+  // No hint about the admin route in the body (security review 2026-12-15). The caller's OWN address is
+  // back for ip_not_allowed (Rik, 2026-12-20): the blocked screen shows it, so an admin can copy it into
+  // OS Beurs Settings. Nothing else: no list contents. Also in the server log.
+  if (allow.ips.length) {
+    console.info("gate refused", { ip, path: request.nextUrl.pathname });
+    return NextResponse.json({ error: "device_not_enrolled", reason: "ip_not_allowed", ...ownIp(ip) }, { status: 401 });
+  }
+  return NextResponse.json({ error: "device_not_enrolled", reason: "no_code" }, { status: 401 });
 }
+
+/** The caller's own address as the server sees it, only when there is a valid one. */
+const ownIp = (ip: string | null) => (ip ? { ip } : {});
 
 export const config = { matcher: "/api/:path*" };

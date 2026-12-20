@@ -2717,8 +2717,10 @@ function EnrolScreen({ info }: { info?: GateInfo | null }) {
         </p>
       ))}
       {v.showIp && (
-        <p className="note">
-          IP: <b>{info?.ip ?? "?"}</b>
+        // Large enough to read off an iPad and copy into OS Beurs Settings (Rik, 2026-12-20).
+        <p className="gateip">
+          <span>This address | Dit adres</span>
+          <b>{info?.ip ?? "?"}</b>
         </p>
       )}
       {v.showCode && (
