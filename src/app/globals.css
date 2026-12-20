@@ -399,3 +399,7 @@ input.codedisplay::placeholder{color:var(--line)}
 .paywait .spin{width:20px;height:20px;border-radius:50%;border:3px solid var(--goldfaint);border-top-color:var(--gold);animation:spin .9s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.paywait .spin{animation-duration:3s}}
+/* Blocked screen: the caller's own address, readable from a distance (Rik, 2026-12-20) */
+.gateip{display:grid;gap:4px;justify-items:center;margin:18px auto;padding:14px 22px;border:1px solid var(--line);border-radius:14px;background:var(--tile);width:max-content;max-width:100%}
+.gateip span{font-size:14px;color:var(--mut)}
+.gateip b{font-size:32px;letter-spacing:.02em;font-variant-numeric:tabular-nums;word-break:break-all;user-select:all}
