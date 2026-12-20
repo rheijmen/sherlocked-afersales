@@ -17,6 +17,7 @@ Option C is chosen (see docs/DECISIONS.md): a touch-first host PWA (Next.js on V
 - Secrets only from environment variables. Never commit keys, tokens or passwords, never print them, never put them in docs. `.env` files are gitignored.
 - Check docs before using any API: use the Context7 tool and the SumUp documentation and tools where available. Do not assume an endpoint exists. If something is not found, say so.
 - Anything irreversible, anything that costs money, anything that touches real guests or hosts: stop and ask Rik first.
+- Verify before you report (Rik, 2026-12-20, general rule): never tell Rik something works, is live or is done on someone else's word or on an assumption. Establish it yourself first: run it, read the deployed code at the deployed sha, call the live endpoint, read the logs or the data. A relayed claim from another session is a lead, not a fact: check it before passing it on. If something cannot be verified from here, do not present it as done: say exactly what was checked, how, and what was not. No false positives.
 - Report in a table: question, what was tried, result, evidence (request/response, error code), conclusion. Evidence beats opinions.
 - Keep docs/DECISIONS.md current: only decisions Rik took, with date.
 - Deploys have one owner (Rik, 2026-12-11): the orchestrator. Streams never deploy and never change Vercel settings; production is built from `release/test-payment` only, one deploy at a time, each with Rik's OK in the orchestrator session. Rules and log: docs/DEPLOYS.md.

@@ -157,3 +157,4 @@
 - 2026-12-16: Measuring build for X-on-the-Solo live (Rik: "Deploy meetversie"); test payment temporarily on in production, to be switched off after the proof.
 - 2026-12-16: X on the Solo dropped (Rik: "laat maar - is niet belangrijk"): no proof, no change; behaviour stays as in 4e0891d, the FAILED logging stays in. Test payment off again. "Paid with" wording on the invoice: no change (Rik in the quinbook session, relayed: fine as it is).
 - 2026-12-16 (Rik): Commission and tips are stored in OS and shown in OS to admins (euros). Hosts see counts only (see 2026-12-10). Tips per host come from the SumUp tip on each app sale.
+- 2026-12-20: General rule (Rik: "zelf VASTSTELT dat de wijziging is doorgevoerd ... TEST voordat je mij ermee lastigvalt ... geen false positives meer"): verify before reporting; relayed claims from other sessions are checked first; what could not be verified is named as such. Added to CLAUDE.md.
