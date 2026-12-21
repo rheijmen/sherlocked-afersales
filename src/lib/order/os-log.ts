@@ -1,5 +1,5 @@
 import type { ReportCategory } from "@/config/app";
-import { DuplicateSaleError, type Sale, type SaleLog } from "./types";
+import { DuplicateSaleError, type Sale, type SaleCondition, type SaleLog } from "./types";
 
 // Sale log in the Sherlocked OS database (commission reporting) + durable in-flight sale state.
 // Contract: docs/streams/os.md on stream/os ("Write contract", "Answers to the app stream",
@@ -58,7 +58,7 @@ export type OsLineRow = {
   category_id: ReportCategory;
   quantity: number;
   unit_price_paid_cents: number;
-  vat_rate_bps: number;
+  vat_rate_bps: number | null;
 };
 
 /** Pure mapping of a sale to the OS rows (agreed answers a-e with the os stream). */
@@ -78,14 +78,16 @@ export function toOsRows(sale: Sale): { sale: OsSaleRow; lines: OsLineRow[] } {
       sale_id: sale.id,
       line_id: l.key,
       // (c) players: no item of ours, the booking ref instead.
-      product_id: l.kind === "players" ? `booking:${l.booking?.ref ?? ""}` : String(l.itemId),
+      product_id: l.kind === "players" ? `booking:${l.booking?.ref ?? ""}` : l.kind === "pickup" ? `pickup-payment:${l.pickupOrder ?? ""}` : String(l.itemId),
       // (e) the free-amount note never goes to OS; it stays on the Quinbook order.
       product_name: l.kind === "free" ? "Vrij bedrag" : `${l.name}${l.size ? ` · ${l.size}` : ""}`,
       // (d) every line of a Test Account sale is category "test".
       category_id: sale.testHost ? "test" : l.category,
       quantity: l.qty,
       unit_price_paid_cents: l.priceCents,
-      vat_rate_bps: Math.round(l.taxRate * 100),
+      // OS column is INTEGER NOT NULL (migration 0015). A EUR 0.00 giveaway has no VAT: 0. Unknown
+      // groups never get here (refused at sale start, quote "tax_unknown"); null would fail the insert.
+      vat_rate_bps: l.kind === "giveaway" ? 0 : l.taxRate == null ? null : Math.round(l.taxRate * 100),
     })),
   };
 }
@@ -98,7 +100,7 @@ export class OsLogError extends Error {
 }
 
 /** Writes and advances one sale in aftersales_sales / aftersales_sale_lines. */
-export function createOsWriter(sql: SqlClient) {
+export function createOsWriter(sql: SqlClient, opts: { tips?: boolean } = {}) {
   /** Returns false when the sale already existed (nothing written). */
   async function insertPending(sale: Sale): Promise<boolean> {
     const { sale: s, lines } = toOsRows(sale);
@@ -131,24 +133,37 @@ export function createOsWriter(sql: SqlClient) {
     }
     // paid (also on the way to booked, so payment time and reference are always written)
     if (sale.payment) {
+      // tip_cents (OS migration, owned by OS) only with TIPS_ENABLED: before the column exists the
+      // update must not name it. A tip counts once the Solo payment succeeded, also for needs_repair.
+      const tip = opts.tips ? ", tip_cents = $4" : "";
       await sql.query(
-        `update aftersales_sales set status = 'paid', sold_at = $2, payment_reference = $3, updated_at = now()
+        `update aftersales_sales set status = 'paid', sold_at = $2, payment_reference = $3${tip}, updated_at = now()
          where sale_id = $1 and status = 'pending'`,
-        [sale.id, sale.paidAt ?? new Date().toISOString(), sale.payment.transactionCode],
+        [sale.id, sale.paidAt ?? new Date().toISOString(), sale.payment.transactionCode, ...(opts.tips ? [sale.tipCents ?? 0] : [])],
       );
     }
-    if (target === "booked" && sale.order) {
-      // From "paid", or straight from "pending" for a EUR 0.00 giveaway-only sale (b).
+    if (target === "booked" && (sale.order || !sale.lines.length)) {
+      // From "paid", or straight from "pending" for a EUR 0.00 giveaway-only sale (b). A tip-only sale
+      // is booked without a Quinbook order (quinbook_order_id stays null).
       await sql.query(
         `update aftersales_sales set status = 'booked', quinbook_order_id = $2, updated_at = now()
          where sale_id = $1 and status in ('pending', 'paid')`,
-        [sale.id, String(sale.order.orderId)],
+        [sale.id, sale.order ? String(sale.order.orderId) : null],
       );
     }
   }
 
   return { insertPending, sync };
 }
+
+/**
+ * The stored state as a jsonb object. Root cause of the stuck EUR 1 sale (2026-12-15): postgres.js
+ * sends a string parameter typed jsonb through JSON.stringify again, so `$2::jsonb` with
+ * JSON.stringify(sale) stored a jsonb STRING ("{\"id\":...}"), on which state->>'status' is NULL.
+ * Reads still worked (parse() accepts a string), every condition on the state never matched.
+ * Writes now use $2::text::jsonb (an object); rows written before are read through this expression.
+ */
+export const STATE = "(case when jsonb_typeof(state) = 'string' then (state #>> '{}')::jsonb else state end)";
 
 /**
  * Durable in-flight sale state in aftersales_app_sessions (replaces the in-memory log, which is
@@ -163,24 +178,43 @@ export function createSessionStore(sql: SqlClient) {
   };
   return {
     async create(sale: Sale) {
-      await sql.query(`insert into aftersales_app_sessions (sale_id, state, updated_at) values ($1, $2::jsonb, now()) on conflict (sale_id) do nothing`, [
+      await sql.query(`insert into aftersales_app_sessions (sale_id, state, updated_at) values ($1, $2::text::jsonb, now()) on conflict (sale_id) do nothing`, [
         sale.id,
         JSON.stringify(sale),
       ]);
     },
     async update(sale: Sale) {
-      await sql.query(`update aftersales_app_sessions set state = $2::jsonb, updated_at = now() where sale_id = $1`, [sale.id, JSON.stringify(sale)]);
+      await sql.query(`update aftersales_app_sessions set state = $2::text::jsonb, updated_at = now() where sale_id = $1`, [sale.id, JSON.stringify(sale)]);
+    },
+    /**
+     * Compare-and-set on the existing state jsonb (no schema change): one UPDATE whose WHERE
+     * re-checks the stored state, so of two overlapping requests exactly one wins.
+     */
+    async updateIf(sale: Sale, cond: SaleCondition): Promise<boolean> {
+      const { text, params } = updateIfQuery(sale, cond);
+      return (await sql.query(text, params)).length > 0;
     },
     async get(id: string) {
       return parse(await sql.query(`select state from aftersales_app_sessions where sale_id = $1`, [id]));
     },
     async findByClientSaleId(clientSaleId: string) {
-      return parse(await sql.query(`select state from aftersales_app_sessions where state->>'clientSaleId' = $1 limit 1`, [clientSaleId]));
+      return parse(await sql.query(`select state from aftersales_app_sessions where ${STATE}->>'clientSaleId' = $1 limit 1`, [clientSaleId]));
+    },
+    /** The login notice: this host's booked sales of the last 7 days with an invoice still pending or failed. */
+    async openInvoices(hostId: string) {
+      const rows = await sql.query(
+        `select state from aftersales_app_sessions
+         where ${STATE}->>'hostId' = $1 and ${STATE}->>'status' = 'booked' and ${STATE}->'invoice'->>'status' in ('pending', 'failed')
+           and updated_at > now() - interval '7 days'
+         order by updated_at desc limit 10`,
+        [hostId],
+      );
+      return rows.map((r) => parse([r])!).filter(Boolean);
     },
     /** Voucher codes are kept only while a sale is in flight: drop state 7 days after it ended. */
     async purgeFinished(days = 7) {
       await sql.query(
-        `delete from aftersales_app_sessions where updated_at < now() - ($1 || ' days')::interval and state->>'status' in ('booked', 'failed')`,
+        `delete from aftersales_app_sessions where updated_at < now() - ($1 || ' days')::interval and ${STATE}->>'status' in ('booked', 'failed')`,
         [String(days)],
       );
     },
@@ -196,8 +230,8 @@ export function createSessionStore(sql: SqlClient) {
  *   update, and again on every read while it lags (a failed sync is retried on the next poll and
  *   never blocks a sale whose card was already charged).
  */
-export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: string, e: unknown) => void } = {}): SaleLog {
-  const os = createOsWriter(sql);
+export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: string, e: unknown) => void; tips?: boolean } = {}): SaleLog {
+  const os = createOsWriter(sql, { tips: opts.tips });
   const sessions = createSessionStore(sql);
   const synced = new Map<string, OsStatus>(); // per instance; only saves repeated no-op updates
 
@@ -229,11 +263,36 @@ export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: s
       await sessions.update(sale);
       await trySync(sale);
     },
+    async updateIf(sale, cond) {
+      const ok = await sessions.updateIf(sale, cond);
+      if (ok) await trySync(sale);
+      return ok;
+    },
     async get(id) {
       const sale = await sessions.get(id);
       if (sale) await trySync(sale);
       return sale;
     },
     findByClientSaleId: (c) => sessions.findByClientSaleId(c),
+    openInvoices: (h) => sessions.openInvoices(h),
   };
+}
+
+/** The compare-and-set UPDATE for SaleLog.updateIf (exported for tests). */
+export function updateIfQuery(sale: Sale, cond: SaleCondition): { text: string; params: unknown[] } {
+  const params: unknown[] = [sale.id, JSON.stringify(sale), cond.status];
+  const where = ["sale_id = $1", `${STATE}->>'status' = $3`];
+  const param = (v: unknown) => {
+    params.push(v);
+    return "$" + params.length;
+  };
+  if (cond.checkoutId !== undefined) {
+    where.push(cond.checkoutId === null ? `${STATE}->>'checkoutId' is null` : `${STATE}->>'checkoutId' = ` + param(cond.checkoutId));
+  }
+  // ISO timestamps compare as text; no claim ('') sorts before any time.
+  if (cond.unclaimedBefore !== undefined) where.push(`coalesce(${STATE}->>'bookingClaimAt', '') < ` + param(cond.unclaimedBefore));
+  if (cond.notCancelled) where.push(`coalesce(${STATE}->>'cancelRequested', 'false') <> 'true'`);
+  if (cond.invoiceStatus !== undefined) where.push(`${STATE}->'invoice'->>'status' = ` + param(cond.invoiceStatus));
+  if (cond.invoiceUnclaimedBefore !== undefined) where.push(`coalesce(${STATE}->'invoice'->>'claimAt', '') < ` + param(cond.invoiceUnclaimedBefore));
+  return { text: "update aftersales_app_sessions set state = $2::text::jsonb, updated_at = now() where " + where.join(" and ") + " returning sale_id", params };
 }

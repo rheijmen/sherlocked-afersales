@@ -1,0 +1,285 @@
+From 9f6d544bfced69556041af044c2f79df5a4053a4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 17:52:31 +0000
+Subject: [PATCH] Cancel is never a decline; general 'Betaling niet gelukt'
+ screen
+
+Rik 2026-12-16: tapping Annuleren showed '3 KEER GEWEIGERD'. Cause (reproduced on ed68ec6 with
+intercepted responses): a poll already under way when the host tapped Annuleer came back with the
+sale 'failed' (lastError 'cancelled', written by the cancel) and the tablet showed the failure screen,
+whose title was always 'N keer geweigerd' whatever the reason. Not three attempts counted: one cancel.
+- Tablet: a poll answer for a sale that is no longer current is dropped; a failed sale with
+  'cancelled' (host or SumUp) goes straight back to the cart with 'Betaling afgebroken. Er is niets
+  afgeschreven.' A card tapped just before the cancel (paid/booked) keeps polling instead.
+- Failure screen: 'Betaling niet gelukt' / 'Er is niets afgeschreven en niets geboekt. De winkelwagen
+  staat er nog.'; 'Kaart N keer geweigerd: vraag om een andere pas of telefoon.' only after real
+  declines. Buttons unchanged; 'Terug naar winkelwagen' no longer calls cancel on an ended sale.
+- SumUp: Transactions FAILED is checked against the reader checkout; 'cancelled' there is a cancel
+  (no auto-retry), not a decline.
+- Tests: tests/pay-outcome.test.ts, provider and service cases.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/components/HostApp.tsx   | 68 +++++++++++++++++++++++++++++++-----
+ src/lib/pay-outcome.ts       | 10 ++++++
+ src/lib/payment/sumup.ts     | 11 ++++--
+ tests/pay-outcome.test.ts    | 17 +++++++++
+ tests/sale-service.test.ts   | 10 ++++++
+ tests/sumup-provider.test.ts |  9 +++++
+ 6 files changed, 114 insertions(+), 11 deletions(-)
+ create mode 100644 src/lib/pay-outcome.ts
+ create mode 100644 tests/pay-outcome.test.ts
+
+diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
+index 9696e89..741ab63 100644
+--- a/src/components/HostApp.tsx
++++ b/src/components/HostApp.tsx
+@@ -25,6 +25,7 @@ import { pick, UiLangContext, useL, useUiLang, type Pick2 } from "@/lib/ui-lang"
+ import { enrolView, gateInfoFrom, mergeGateInfo, type GateInfo } from "@/lib/gate-refusal";
+ import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
+ import { railLocked } from "@/lib/rail";
++import { failedOutcome } from "@/lib/pay-outcome";
+ import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
+ import { HelpModal } from "./HelpModal";
+ import { CompanyFields, emptyInvoice, invoiceBody, invoiceCompanyBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
+@@ -74,6 +75,8 @@ const PAY_CHECK_AFTER_MS = 120_000;
+ 
+ type Step = null | "guest" | "pay" | "nopay" | "fail" | "done" | "repair" | "unknown";
+ type GuestStage = "mode" | "room" | "pick" | "other" | "confirm";
++/** Fail screen: how many card declines SumUp reported (0: another reason, no "other card" line). */
++type FailInfo = { declines: number };
+ /** Cart lines that create a Quinbook order, so need a guest with CART_GUEST_REQUIRED (not Players, not a tip). */
+ const GUEST_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
+ type Terms = { itemId: number; creditCents: number; priceCents: number; label: string; step: number };
+@@ -308,6 +311,10 @@ export default function HostApp() {
+ 
+   // payment
+   const [attempt, setAttempt] = useState(1);
++  // Why the payment did not go through (fail screen). Only real declines mention another card.
++  const [failInfo, setFailInfo] = useState<FailInfo>({ declines: 0 });
++  // Host tapped Annuleer: a FAILED result that arrives meanwhile is this cancel, never a decline.
++  const cancellingRef = useRef(false);
+   const [paid, setPaid] = useState<Paid | null>(null);
+   // "Factuur mailen naar..." (null: closed). Sent with the sale; the invoice itself follows after booking.
+   const [invoice, setInvoice] = useState<InvoiceForm | null>(null);
+@@ -758,6 +765,8 @@ export default function HostApp() {
+         } else missing = 0;
+         const { sale } = (await res.json()) as { sale?: PublicSale };
+         if (!sale) throw new Error("no sale");
++        // Cancelled (or a new round started) while this poll was under way: its answer no longer applies.
++        if (saleRef.current?.id !== id) return;
+         setAttempt(sale.attempt);
+         if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient, sale.id, sale.invoice ?? null);
+         // SumUp says paid while the sale is not booked yet: show that, and offer a check if it lasts.
+@@ -766,7 +775,13 @@ export default function HostApp() {
+         const at = new Date().toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+         if (paidSince != null) setPayCheck({ kind: now - paidSince > PAY_CHECK_AFTER_PAID_MS ? "check" : "paid", paidSince, at });
+         else if (now - startedAt > PAY_CHECK_AFTER_MS) setPayCheck({ kind: "check", at });
+-        if (sale.status === "failed") return setStep("fail");
++        if (sale.status === "failed") {
++          // A cancel (the host's Annuleer, or SumUp reporting the checkout cancelled) is never a decline.
++          const out = failedOutcome(sale.lastError, sale.attempt, cancellingRef.current);
++          if (out.kind === "cancelled") return backToCartCancelled();
++          setFailInfo({ declines: out.declines });
++          return setStep("fail");
++        }
+         if (sale.status === "needs_repair") return setStep("repair");
+       } catch {
+         /* keep polling */
+@@ -792,23 +807,39 @@ export default function HostApp() {
+ 
+   function simulateDeclined() {
+     // Auto-retry: the amount goes back on the reader, up to MAX_PAYMENT_ATTEMPTS.
+-    if (attempt >= MAX_PAYMENT_ATTEMPTS) return setStep("fail");
++    if (attempt >= MAX_PAYMENT_ATTEMPTS) {
++      setFailInfo({ declines: attempt });
++      return setStep("fail");
++    }
+     setAttempt((a) => a + 1);
+   }
+ 
+   async function cancelPayment() {
+     const s = saleRef.current;
++    let after: PublicSale | null = null;
+     if (s && config?.ordersEnabled) {
++      cancellingRef.current = true;
+       try {
+-        await fetch(`/api/sales/${s.id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
++        const res = await fetch(`/api/sales/${s.id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
++        after = ((await res.json()) as { sale?: PublicSale }).sale ?? null;
+       } catch {
+         /* the poll shows the final state */
++      } finally {
++        cancellingRef.current = false;
+       }
+     }
++    // A card tapped just before the cancel: the payment went through. Stay and let the poll finish it.
++    if (after && saleRef.current?.id === after.id && (after.status === "paid" || after.status === "booked" || after.status === "needs_repair")) return pollNow.current?.();
++    backToCartCancelled();
++  }
++
++  /** After a cancel: straight back to the cart with a neutral line (Rik, 2026-12-16). */
++  function backToCartCancelled() {
+     saleRef.current = null;
+     setStep(null);
+     setView("cart");
+     setAttempt(1);
++    flash(L("Betaling afgebroken. Er is niets afgeschreven.", "Payment cancelled. Nothing was charged."));
+   }
+ 
+   // ---- render ----
+@@ -997,7 +1028,20 @@ export default function HostApp() {
+         }}
+       />
+     );
+-  else if (step === "fail") body = <FailStep onRetry={startPayment} onBack={cancelPayment} />;
++  else if (step === "fail")
++    body = (
++      <FailStep
++        info={failInfo}
++        onRetry={startPayment}
++        onBack={() => {
++          // The sale already ended (failed): nothing to cancel, just back to the cart.
++          saleRef.current = null;
++          setStep(null);
++          setView("cart");
++          setAttempt(1);
++        }}
++      />
++    );
+   else if (step === "repair") body = <RepairStep onDone={reset} stuck={stuckAt} />;
+   else if (step === "unknown") body = <UnknownStep onDone={reset} />;
+   else if (step === "nopay")
+@@ -2260,14 +2304,22 @@ function PayStep(props: {
+   );
+ }
+ 
+-function FailStep({ onRetry, onBack }: { onRetry: () => void; onBack: () => void }) {
++/** Payment not completed (Rik, 2026-12-16): true in every case; another card only after real declines. */
++function FailStep({ info, onRetry, onBack }: { info: FailInfo; onRetry: () => void; onBack: () => void }) {
+   const L = useL();
++  const declines = info.declines;
+   return (
+     <div className="center">
+       <div>
+-        <h1 className="bad">{L(`${MAX_PAYMENT_ATTEMPTS} keer geweigerd`, `Declined ${MAX_PAYMENT_ATTEMPTS} times`)}</h1>
+-        <p className="note">{L("Er is niets afgeschreven, niets geboekt en geen voucher gemaakt. De winkelwagen staat er nog.", "Nothing was charged, nothing booked and no voucher made. The cart is still there.")}</p>
+-        <p className="note">{L("Vraag om een andere pas of telefoon, of laat de gast later terugkomen.", "Ask for another card or phone, or let the guest come back later.")}</p>
++        <h1 className="bad">{L("Betaling niet gelukt", "Payment not completed")}</h1>
++        <p className="note">{L("Er is niets afgeschreven en niets geboekt. De winkelwagen staat er nog.", "Nothing was charged and nothing booked. The cart is still there.")}</p>
++        {declines > 0 && (
++          <p className="note">
++            {declines === 1
++              ? L("Kaart geweigerd: vraag om een andere pas of telefoon.", "Card declined: ask for another card or phone.")
++              : L(`Kaart ${declines} keer geweigerd: vraag om een andere pas of telefoon.`, `Card declined ${declines} times: ask for another card or phone.`)}
++          </p>
++        )}
+         <p className="actions">
+           <button className="go" onClick={onRetry}>
+             {L("Nieuwe ronde starten", "Start a new round")}
+diff --git a/src/lib/pay-outcome.ts b/src/lib/pay-outcome.ts
+new file mode 100644
+index 0000000..791bc7f
+--- /dev/null
++++ b/src/lib/pay-outcome.ts
+@@ -0,0 +1,10 @@
++/**
++ * What the tablet does with a sale that ended without payment (Rik, 2026-12-16). Pure.
++ * - "cancelled": the host's Annuleer, or SumUp reporting the checkout cancelled -> back to the cart with a
++ *   neutral line; never the failure screen, never counted as a decline.
++ * - otherwise the failure screen; it mentions another card only when SumUp reported declines.
++ */
++export function failedOutcome(lastError: string | null, attempts: number, hostCancelling: boolean): { kind: "cancelled" } | { kind: "fail"; declines: number } {
++  if (hostCancelling || lastError === "cancelled") return { kind: "cancelled" };
++  return { kind: "fail", declines: lastError === "declined" ? Math.max(1, attempts) : 0 };
++}
+diff --git a/src/lib/payment/sumup.ts b/src/lib/payment/sumup.ts
+index bbee38b..140628e 100644
+--- a/src/lib/payment/sumup.ts
++++ b/src/lib/payment/sumup.ts
+@@ -108,9 +108,14 @@ export const sumupProvider: PaymentProvider = {
+     if (tx?.status === "SUCCESSFUL") {
+       return { status: "successful", transactionCode: tx.transactionCode, transactionId: tx.id, amountCents: tx.amountMinor, tipCents: tx.tipMinor };
+     }
+-    // A guest pressing X on the Solo, a host terminate and a card decline all read FAILED
+-    // (proven 2026-12-08); the service tells them apart by its own cancel flag.
+-    if (tx?.status === "FAILED") return { status: "failed", reason: "declined" };
++    // A guest pressing X on the Solo, a host terminate and a card decline all read FAILED in the
++    // Transactions API (proven 2026-12-08); the service tells the host's cancel apart by its own flag.
++    // The reader checkout has its own "cancelled" status (API docs: pending/successful/failed/cancelled):
++    // when it says cancelled, it was a cancel, never a decline to retry (Rik, 2026-12-16).
++    if (tx?.status === "FAILED") {
++      const co = checkoutId ? await client().getReaderCheckout(readerId, checkoutId).catch(() => null) : null;
++      return { status: "failed", reason: co?.status === "cancelled" ? "cancelled" : "declined" };
++    }
+     if (tx?.status === "CANCELLED") return { status: "failed", reason: "cancelled" };
+     if (checkoutId) {
+       const co = await client().getReaderCheckout(readerId, checkoutId).catch(() => null);
+diff --git a/tests/pay-outcome.test.ts b/tests/pay-outcome.test.ts
+new file mode 100644
+index 0000000..097bf6a
+--- /dev/null
++++ b/tests/pay-outcome.test.ts
+@@ -0,0 +1,17 @@
++import { describe, expect, it } from "vitest";
++import { failedOutcome } from "@/lib/pay-outcome";
++
++// Cancel vs decline on the tablet (Rik, 2026-12-16: a cancel showed "3 keer geweigerd").
++describe("failed sale on the tablet", () => {
++  it("a cancel never reaches the failure screen", () => {
++    expect(failedOutcome("cancelled", 1, false)).toEqual({ kind: "cancelled" });
++    expect(failedOutcome("cancelled", 3, false)).toEqual({ kind: "cancelled" });
++    // The host tapped Annuleer while a poll was under way: whatever that poll says, it is the cancel.
++    expect(failedOutcome("declined", 1, true)).toEqual({ kind: "cancelled" });
++  });
++  it("only real declines mention another card, with the real count", () => {
++    expect(failedOutcome("declined", 3, false)).toEqual({ kind: "fail", declines: 3 });
++    expect(failedOutcome("declined", 1, false)).toEqual({ kind: "fail", declines: 1 });
++    for (const e of ["timeout", "error", "retry_not_started", null]) expect(failedOutcome(e, 2, false)).toEqual({ kind: "fail", declines: 0 });
++  });
++});
+diff --git a/tests/sale-service.test.ts b/tests/sale-service.test.ts
+index bd90701..a3e629f 100644
+--- a/tests/sale-service.test.ts
++++ b/tests/sale-service.test.ts
+@@ -158,6 +158,16 @@ describe("sale service", () => {
+     expect(calls.started).toBe(1);
+   });
+ 
++  it("a cancel reported by SumUp (Solo) after one decline: no further retry, ends 'cancelled', not 'declined'", async () => {
++    const { svc, calls } = setup([declined, { status: "failed", reason: "cancelled" }]);
++    const r = await svc.start(voucherReq());
++    if (!r.ok) throw new Error();
++    expect((await svc.poll(r.sale.id))!.attempt).toBe(2); // the decline was retried once
++    const s = await svc.poll(r.sale.id);
++    expect([s!.status, s!.lastError, s!.attempt]).toEqual(["failed", "cancelled", 2]);
++    expect(calls.started).toBe(2);
++  });
++
+   it("host cancel with a still-pending result stays paying and settles on the next poll without retry", async () => {
+     const { svc, calls } = setup([{ status: "pending" }, declined]);
+     const r = await svc.start(voucherReq());
+diff --git a/tests/sumup-provider.test.ts b/tests/sumup-provider.test.ts
+index 401ec72..41ca7cc 100644
+--- a/tests/sumup-provider.test.ts
++++ b/tests/sumup-provider.test.ts
+@@ -86,6 +86,15 @@ describe("sumup provider", () => {
+     expect(await p.getResult("rdr_TABLETB0002~ct-wait~co-p")).toEqual({ status: "pending" });
+   });
+ 
++  it("FAILED with the reader checkout 'cancelled' is a cancel, never a decline (Rik, 2026-12-16)", async () => {
++    routes.push((u) => (u.pathname.endsWith("/transactions") ? json(200, { id: "tx-3", transaction_code: "TX3", status: "FAILED", amount: 10, currency: "EUR" }) : undefined));
++    routes.push((u) => (u.pathname.includes("/readers/rdr_TABLETA0001/checkout/co-x") ? json(200, { data: { checkout_id: "co-x", status: "cancelled" } }) : undefined));
++    routes.push((u) => (u.pathname.includes("/readers/rdr_TABLETA0001/checkout/co-d") ? json(200, { data: { checkout_id: "co-d", status: "failed" } }) : undefined));
++    const p = await load();
++    expect(await p.getResult("rdr_TABLETA0001~ct-x~co-x")).toEqual({ status: "failed", reason: "cancelled" });
++    expect(await p.getResult("rdr_TABLETA0001~ct-d~co-d")).toEqual({ status: "failed", reason: "declined" });
++  });
++
+   it("cancel terminates the reader and ignores 422 (reader no longer waiting)", async () => {
+     routes.push((u) => (u.pathname.endsWith("/terminate") ? json(422, { errors: { type: "READER_OFFLINE", detail: "The device is offline." } }) : undefined));
+     const p = await load();
+-- 
+2.43.0
+

@@ -14,7 +14,7 @@ export type QbOrder = { iOrder: number; totalPayed: number; items: QbOrderItem[]
 
 export type QbCartItem = { iCartItem: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null };
 
-export type PlayersErrorCode = "ROOM_FULL" | "MULTI_ITEM" | "UNKNOWN_ROOM" | "CART_MISMATCH" | "EMPTY_CART" | "QUINBOOK" | "INVALID_INPUT" | "DISABLED";
+export type PlayersErrorCode = "ROOM_FULL" | "MULTI_ITEM" | "UNKNOWN_ROOM" | "CART_MISMATCH" | "EMPTY_CART" | "QUINBOOK" | "INVALID_INPUT" | "DISABLED" | "CHANGED";
 
 export class PlayersError extends Error {
   constructor(

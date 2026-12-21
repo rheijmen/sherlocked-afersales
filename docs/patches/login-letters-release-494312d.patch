@@ -1,0 +1,154 @@
+From 41cf4f75a09a370e2fbe9fb3bfbb8a9a7c2b612d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 19:39:43 +0000
+Subject: [PATCH] Login alphabet on first name and surname; one large hint line
+
+Rik 2026-12-21: many hosts do not look themselves up by last name.
+- A letter is on when any host's first name or surname starts with it; the list for a letter shows
+  every such host once, rostered today first, then by first name.
+- Surname as before (surname(): Dutch particles skipped, 'Daan de Groot' -> G); a name whose surname
+  starts with a particle is also under the particle's letter ('de Groot' -> D).
+- The small note 'First letter of your last name' becomes one heading-sized line 'First letter of
+  your name | Eerste letter van je naam'.
+- Tests: loginLetters / hostsForLetter in tests/format.test.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/app/globals.css        |  2 ++
+ src/components/HostApp.tsx | 10 ++++++----
+ src/config/app.ts          | 26 ++++++++++++++++++++++++++
+ tests/format.test.ts       | 25 ++++++++++++++++++++++++-
+ 4 files changed, 58 insertions(+), 5 deletions(-)
+
+diff --git a/src/app/globals.css b/src/app/globals.css
+index d5a4e62..156bfb8 100644
+--- a/src/app/globals.css
++++ b/src/app/globals.css
+@@ -403,3 +403,5 @@ input.codedisplay::placeholder{color:var(--line)}
+ .gateip{display:grid;gap:4px;justify-items:center;margin:18px auto;padding:14px 22px;border:1px solid var(--line);border-radius:14px;background:var(--tile);width:max-content;max-width:100%}
+ .gateip span{font-size:14px;color:var(--mut)}
+ .gateip b{font-size:32px;letter-spacing:.02em;font-variant-numeric:tabular-nums;word-break:break-all;user-select:all}
++/* Login hint (Rik, 2026-12-21): one line, heading-sized, above the alphabet */
++.login h2.loginhint{font-family:Cinzel,serif;font-size:24px;font-weight:700;margin:14px 0 0;color:var(--ink);letter-spacing:.01em}
+diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
+index 12a428d..c48ee51 100644
+--- a/src/components/HostApp.tsx
++++ b/src/components/HostApp.tsx
+@@ -7,7 +7,8 @@ import {
+   MAX_PAYMENT_ATTEMPTS,
+   ROOMS,
+   VOUCHER_VALIDITY_MONTHS,
+-  surname,
++  hostsForLetter,
++  loginLetters,
+   visibleCategories,
+   type AppCategoryId,
+   type Host,
+@@ -1495,7 +1496,8 @@ function Login(props: {
+   dataMode: string | null;
+ }) {
+   const { hosts, letter, setLetter, onHost, catalogueInfo: ci } = props;
+-  const have = new Set(hosts.map((h) => surname(h.name)[0].toUpperCase()));
++  // A letter is on when any host's first name or surname starts with it (Rik, 2026-12-21).
++  const have = new Set(hosts.flatMap((h) => [...loginLetters(h.name)]));
+   // One refresh control only: the footer's hard refresh (AppFooter) replaces the catalogue refresh here.
+   const footer = (
+     <AppFooter
+@@ -1520,7 +1522,7 @@ function Login(props: {
+               ))}
+           </div>
+         )}
+-        <p className="note">First letter of your last name | Eerste letter van je achternaam</p>
++        <h2 className="loginhint">First letter of your name | Eerste letter van je naam</h2>
+         <div className="letters">
+           {"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => (
+             <button key={l} disabled={!have.has(l)} onClick={() => setLetter(l)}>
+@@ -1532,7 +1534,7 @@ function Login(props: {
+       </div>
+     );
+   }
+-  const list = hosts.filter((h) => surname(h.name)[0].toUpperCase() === letter);
++  const list = hostsForLetter(hosts, letter);
+   return (
+     <div className="login">
+       <h1>{letter}</h1>
+diff --git a/src/config/app.ts b/src/config/app.ts
+index f27ac8f..ff8e026 100644
+--- a/src/config/app.ts
++++ b/src/config/app.ts
+@@ -182,6 +182,32 @@ export function surname(name: string): string {
+   return parts.slice(1).join(" ") || name;
+ }
+ 
++const PARTICLE = /^(de|van|der|den|het|ter|te)$/i;
++const initial = (w: string | undefined) => (w ?? "").trim().charAt(0).toLocaleUpperCase("nl-NL");
++
++/**
++ * The login letters a host is found under (Rik, 2026-12-21: many hosts look for their first name):
++ * the first name, the surname without particles ("Daan de Groot" -> G), and, when the surname starts
++ * with a particle, that particle's letter too ("de Groot" -> D), because people file themselves both ways.
++ */
++export function loginLetters(name: string): Set<string> {
++  const words = name.trim().split(/\s+/).filter(Boolean);
++  const out = new Set<string>();
++  if (!words.length) return out;
++  out.add(initial(words[0]));
++  out.add(initial(surname(name)));
++  if (words.length > 1 && PARTICLE.test(words[1])) out.add(initial(words[1]));
++  out.delete("");
++  return out;
++}
++
++/** Hosts for one login letter: rostered today first, then by first name; each host once. */
++export function hostsForLetter<H extends { name: string; today?: boolean }>(hosts: H[], letter: string): H[] {
++  return hosts
++    .filter((h) => loginLetters(h.name).has(letter))
++    .sort((a, b) => Number(!!b.today) - Number(!!a.today) || a.name.localeCompare(b.name, "nl-NL"));
++}
++
+ /**
+  * Voucher cards at the desk (Rik, 2026-12-15: four cards, 100/150/200/250). Keyed by CREDIT in cents,
+  * not by Quinbook item, so a swapped item keeps its text. Which vouchers show is decided in Quinbook
+diff --git a/tests/format.test.ts b/tests/format.test.ts
+index ea17301..9920d7c 100644
+--- a/tests/format.test.ts
++++ b/tests/format.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from "vitest";
+ import { eur, eurShort, maskEmail, shortName } from "@/lib/format";
+-import { surname, visibleCategories, HOSTS } from "@/config/app";
++import { hostsForLetter, loginLetters, surname, visibleCategories, HOSTS } from "@/config/app";
+ 
+ describe("format", () => {
+   it("formats euros from cents", () => {
+@@ -40,3 +40,26 @@ describe("titleLines", () => {
+     expect(titleLines("T-shirt Creme - Embroidery Gold")).toEqual(["T-shirt Creme", "Embroidery Gold"]);
+   });
+ });
++
++describe("login letters: first name and surname (Rik, 2026-12-21)", () => {
++  it("first name, surname without particle, and the particle letter", () => {
++    expect([...loginLetters("Anouk Bakker")].sort()).toEqual(["A", "B"]);
++    expect([...loginLetters("Daan de Groot")].sort()).toEqual(["D", "G"]);
++    expect([...loginLetters("Fleur van der Wit")].sort()).toEqual(["F", "V", "W"]);
++    expect([...loginLetters("Bas Bakker")]).toEqual(["B"]); // both match: one letter
++    expect([...loginLetters("Cher")]).toEqual(["C"]);
++    expect([...loginLetters("  ")]).toEqual([]);
++  });
++  it("a letter lists every host once, rostered today first, then by first name", () => {
++    const hosts = [
++      { id: "1", name: "Tom Smit" },
++      { id: "2", name: "Sanne Vermeulen", today: true },
++      { id: "3", name: "Bas Smit" },
++      { id: "4", name: "Sara de Vries" },
++      { id: "5", name: "Saar Steen" },
++    ];
++    expect(hostsForLetter(hosts, "S").map((h) => h.name)).toEqual(["Sanne Vermeulen", "Bas Smit", "Saar Steen", "Sara de Vries", "Tom Smit"]);
++    expect(hostsForLetter(hosts, "V").map((h) => h.name)).toEqual(["Sanne Vermeulen", "Sara de Vries"]);
++    expect(hostsForLetter(hosts, "Q")).toEqual([]);
++  });
++});
+-- 
+2.43.0
+
