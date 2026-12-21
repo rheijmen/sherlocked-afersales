@@ -408,3 +408,5 @@ input.codedisplay::placeholder{color:var(--line)}
 .gateip{display:grid;gap:4px;justify-items:center;margin:18px auto;padding:14px 22px;border:1px solid var(--line);border-radius:14px;background:var(--tile);width:max-content;max-width:100%}
 .gateip span{font-size:14px;color:var(--mut)}
 .gateip b{font-size:32px;letter-spacing:.02em;font-variant-numeric:tabular-nums;word-break:break-all;user-select:all}
+/* Login hint (Rik, 2026-12-21): one line, heading-sized, above the alphabet */
+.login h2.loginhint{font-family:Cinzel,serif;font-size:24px;font-weight:700;margin:14px 0 0;color:var(--ink);letter-spacing:.01em}

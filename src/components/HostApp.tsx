@@ -7,7 +7,8 @@ import {
   MAX_PAYMENT_ATTEMPTS,
   ROOMS,
   VOUCHER_VALIDITY_MONTHS,
-  surname,
+  hostsForLetter,
+  loginLetters,
   visibleCategories,
   type AppCategoryId,
   type Host,
@@ -1545,7 +1546,8 @@ function Login(props: {
   dataMode: string | null;
 }) {
   const { hosts, letter, setLetter, onHost, catalogueInfo: ci } = props;
-  const have = new Set(hosts.map((h) => surname(h.name)[0].toUpperCase()));
+  // A letter is on when any host's first name or surname starts with it (Rik, 2026-12-21).
+  const have = new Set(hosts.flatMap((h) => [...loginLetters(h.name)]));
   // One refresh control only: the footer's hard refresh (AppFooter) replaces the catalogue refresh here.
   const footer = (
     <AppFooter
@@ -1570,7 +1572,7 @@ function Login(props: {
               ))}
           </div>
         )}
-        <p className="note">First letter of your last name | Eerste letter van je achternaam</p>
+        <h2 className="loginhint">First letter of your name | Eerste letter van je naam</h2>
         <div className="letters">
           {"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => (
             <button key={l} disabled={!have.has(l)} onClick={() => setLetter(l)}>
@@ -1582,7 +1584,7 @@ function Login(props: {
       </div>
     );
   }
-  const list = hosts.filter((h) => surname(h.name)[0].toUpperCase() === letter);
+  const list = hostsForLetter(hosts, letter);
   return (
     <div className="login">
       <h1>{letter}</h1>
