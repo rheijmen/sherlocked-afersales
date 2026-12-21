@@ -164,3 +164,4 @@
 - 2026-12-21: OS MCP server (admins only, read-only) gets two more tools: After Sales figures and stock (Rik: "Koppelen is gelukt, voeg After Sales-cijfers en voorraad toe"). No guest data in the output. Built by the OS orchestrator; merge and deploy with Rik's OK in that session.
 - 2026-12-21: OS After Sales, Per host table becomes editable by admins (Rik): "Edit table" turns the rows into inputs, Save per changed row, a note with the reason is required and shown in a log because the changes affect pay; the change flows into the commission overview. Built by the OS orchestrator.
 - 2026-12-21: OS After Sales corrections: the real sale lines stay visible under "All lines"; the correction lives in the log (Rik: "Regels blijven staan").
+- 2026-12-21: Start screen: the alphabet responds to first name and surname, and the instruction is one large line (Rik; "Deploy alfabet"). Live as 9dbf560.
