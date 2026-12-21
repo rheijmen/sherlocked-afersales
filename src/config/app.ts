@@ -182,6 +182,32 @@ export function surname(name: string): string {
   return parts.slice(1).join(" ") || name;
 }
 
+const PARTICLE = /^(de|van|der|den|het|ter|te)$/i;
+const initial = (w: string | undefined) => (w ?? "").trim().charAt(0).toLocaleUpperCase("nl-NL");
+
+/**
+ * The login letters a host is found under (Rik, 2026-12-21: many hosts look for their first name):
+ * the first name, the surname without particles ("Daan de Groot" -> G), and, when the surname starts
+ * with a particle, that particle's letter too ("de Groot" -> D), because people file themselves both ways.
+ */
+export function loginLetters(name: string): Set<string> {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const out = new Set<string>();
+  if (!words.length) return out;
+  out.add(initial(words[0]));
+  out.add(initial(surname(name)));
+  if (words.length > 1 && PARTICLE.test(words[1])) out.add(initial(words[1]));
+  out.delete("");
+  return out;
+}
+
+/** Hosts for one login letter: rostered today first, then by first name; each host once. */
+export function hostsForLetter<H extends { name: string; today?: boolean }>(hosts: H[], letter: string): H[] {
+  return hosts
+    .filter((h) => loginLetters(h.name).has(letter))
+    .sort((a, b) => Number(!!b.today) - Number(!!a.today) || a.name.localeCompare(b.name, "nl-NL"));
+}
+
 /**
  * Voucher cards at the desk (Rik, 2026-12-15: four cards, 100/150/200/250). Keyed by CREDIT in cents,
  * not by Quinbook item, so a swapped item keeps its text. Which vouchers show is decided in Quinbook
