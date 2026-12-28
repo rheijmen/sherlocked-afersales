@@ -171,3 +171,4 @@
 - 2026-12-28 (said by Rik in the Quinbook session, relayed to the orchestrator, not heard directly): Time Crimes and Parlay stay outside this project, also for tests ("Timecrimes en parlay blijven buiten dit project").
 - 2026-12-28 (said by Rik in the Quinbook session, relayed): route 2 applies the 15% with a one-time coupon per booking ("Eenmalige coupon"), not with a manual price adjustment. Not proven yet; test T1 waits for Rik's OK.
 - 2026-12-28 (said by Rik in the upsell session, relayed): a later-date booking made by the host in the app ("Volgende keer") earns host commission; "Nog een ronde?" for today stays without commission (2026-12-16). Amount still open.
+- 2026-12-28 (said by Rik in the upsell session, relayed): the route 2 discount does not stack ("Niet stapelen"): the guest gets at most 15% off the list price.
