@@ -836,3 +836,20 @@ Live tests needed (none run; each needs Rik's OK in this session):
 Rik, 2026-12-28: Time Crimes and Parlay stay out of this project, also for tests. Is a coupon needed at all? DECISIONS.md (2026-12-28) fixes route 2 (host books, guest pays on the Solo) but not how the 15% is applied. stream/upsell section 8.3 recommends a one-time coupon per booking (option A) and keeps `manualAdjustment` on the room line (option C) as a coupon-free fallback. Neither is proven on a room line. Coupon-free test T0: cart on a far-future Beurs slot, `manualAdjustment` = 85% of the line, calculate, delete the cart (no coupon, no booking, no mail).
 
 Rik, 2026-12-28 (in this session): the 15% for route 2 is applied with a **one-time coupon per booking** ("Eenmalige coupon"), option A of stream/upsell 8.3, not with a line price. Proof still open: T1 (coupon create + add to cart + calculate on a far-future Beurs slot, no checkout), waiting for Rik's OK.
+
+### T1: one-time 15% coupon on a room cart (2026-12-28 ~18:01 UTC, Rik's direct OK "Doe test T1"; cleaned up)
+
+Slot: The Architect, Wed 10 Feb 2027 10:00 (iEventSlot 22661704, sku 214764, no priceAdjustment), 4 players. No checkout, no booking, no mail.
+
+| Step | Call | Result | Request id |
+|---|---|---|---|
+| Open carts before | `GET /v2/order/cart` | 0 open carts (script stops if any exist, so app carts are never touched) | 7cceb5ce0e5e479e805b680692002c0a |
+| Create coupon | `POST /v1/Coupons/discount` {15%, availableCount 1, oncePerOrder true, valid now to +24 h, iValidCustomer 6736797 (Rik's test contact), alias TEST-NEXTROOM-15} | 200, **iCoupon 4627333**, code shape 8 chars, perc 15, availableCount 1, oncePerOrder true, iValidCustomer 6736797 | 7b1066974b554a78ac93e06a982459c8 |
+| Add room to cart | `POST /v2/order/cart/items` | 200, cart 26275, no coupon auto-attached | c9c694fd68b9452a9f2dfef11903755e |
+| Calculate without coupon | `GET /calculate` | total **159.00** (4p), totalDiscount 0, coupons null, VAT 9% | 058e1d87a72e4d729524a2fb2768323d |
+| Add coupon | `POST /v2/order/cart/26275/coupons {iCoupon}` | 200, coupon listed on the cart | 747ad32017194ae7a7ae5461e396ed2e |
+| Calculate with coupon | `GET /calculate` | total **still 159.00**, coupon totalDiscount 0, line `couponErrors: [{iCoupon 4627333, error 64}]` | a602d2b45c9a452a927fcdc79d2ac384 |
+| Delete cart | `DELETE /v2/order/cart/26275` | 200; open carts after: 0 | 0934b5ef3de24fd5ad9548e41bec4b6a, ab988b05c95542a1b75af104ccf4262e |
+| Disable coupon | `POST /v1/Coupons/4627333/disable {disabled:true}` | 200; read-back disabledAt set, usedCount 0, orderCount 0 | 5827908424524e2b8ff1406cd14bca15, ffd8be426aad40909c329849df000a90 |
+
+Proven: a 15% one-time coupon can be created by API and attached to a room cart; no other coupon auto-attaches (the May 2026 auto-attach issue did not show). **Not proven: the 15% being applied.** Quinbook refused it with coupon error **64**, which is not documented. Most likely cause: `iValidCustomer` (the cart has no customer until checkout, so a customer-bound coupon cannot match yet). Not verified. Next test T1b: the same with a coupon **without** iValidCustomer (company-wide, still 1 use, 24 h); if that applies 15%, error 64 = customer binding, and the app drops iValidCustomer (single use, short validity and the app-built cart still protect it). Needs Rik's OK. Left over: coupon 4627333 (disabled), nothing else.
