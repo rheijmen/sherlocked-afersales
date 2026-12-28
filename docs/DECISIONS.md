@@ -166,3 +166,4 @@
 - 2026-12-21: OS After Sales corrections: the real sale lines stay visible under "All lines"; the correction lives in the log (Rik: "Regels blijven staan").
 - 2026-12-21: Start screen: the alphabet responds to first name and surname, and the instruction is one large line (Rik; "Deploy alfabet"). Live as 9dbf560.
 - 2026-12-28: OS After Sales, December: revenue corrected to follow the voucher Rik moved on 21 Dec (Rik: "Omzet rechtzetten"): Ibrahim Naji EUR 170.00 -> 340.00, Jeroen van Duyvenbode EUR 340.00 -> 170.00, saved by claude@sherlocked.nl with a note; totals unchanged.
+- 2026-12-28: OS After Sales gets an admin action to move a sale to another host, so vouchers, revenue, commission and tips move together, with a required note and a log entry (Rik: "Bouw verplaatsknop"). Built by the OS orchestrator.
