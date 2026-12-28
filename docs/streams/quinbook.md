@@ -853,3 +853,22 @@ Slot: The Architect, Wed 10 Feb 2027 10:00 (iEventSlot 22661704, sku 214764, no 
 | Disable coupon | `POST /v1/Coupons/4627333/disable {disabled:true}` | 200; read-back disabledAt set, usedCount 0, orderCount 0 | 5827908424524e2b8ff1406cd14bca15, ffd8be426aad40909c329849df000a90 |
 
 Proven: a 15% one-time coupon can be created by API and attached to a room cart; no other coupon auto-attaches (the May 2026 auto-attach issue did not show). **Not proven: the 15% being applied.** Quinbook refused it with coupon error **64**, which is not documented. Most likely cause: `iValidCustomer` (the cart has no customer until checkout, so a customer-bound coupon cannot match yet). Not verified. Next test T1b: the same with a coupon **without** iValidCustomer (company-wide, still 1 use, 24 h); if that applies 15%, error 64 = customer binding, and the app drops iValidCustomer (single use, short validity and the app-built cart still protect it). Needs Rik's OK. Left over: coupon 4627333 (disabled), nothing else.
+
+### T1b: the same with a company-wide coupon (2026-12-28 ~18:05 UTC, Rik's direct OK "Doe test T1b"; cleaned up)
+
+Same slot (Architect, 10 Feb 2027 10:00, 4p) and script as T1, only `iValidCustomer` left out.
+
+| Step | Result | Request id |
+|---|---|---|
+| Open carts before | 0 | 9f1c9fb1abaa4b3d8ad1c04ece381f7d |
+| Create coupon | 200, **iCoupon 4627336**, 15%, availableCount 1, oncePerOrder true, valid 24 h, `iValidCustomer` filled in by Quinbook as **1905170 (the company)** = company-wide, alias TEST-NEXTROOM-15B | eaeeee1c098a4a3e8995f68fd703dce7 |
+| Add room to cart | 200, cart 26278, no coupon auto-attached | 215948a1bdc5452ebff4cfd80912c42d |
+| Calculate without coupon | total 159.00, discount 0 | 7b922119f3eb4bbbac462300a4fdaba5 |
+| Add coupon | 200, listed on the cart | db64d2507ff84fec8f076d753fd8cb64 |
+| Calculate with coupon | **total 135.15, totalDiscount 23.85 (exactly 15% of 159.00)**, coupon totalDiscount 23.85, taxFree false, line VAT 9% = **11.16** (on the paid 135.15), no couponErrors | 2785d7cbf62b427183d906f6c151d048 |
+| Delete cart | 200; open carts after 0 | 04878770c7c446838f367cc901f7c413, 91b1d95a6188433f93328e19254f756d |
+| Disable coupon | 200; read-back disabledAt set, usedCount 0 | 9971705345474a8d8fa5d59afdab06fc, e5c4dd54893d4eb986c33d83dfc0430c |
+
+Proven: a one-time company-wide 15% coupon applies on a room cart; Quinbook computes 15% off the list price and VAT on the paid amount. Together with T1 this shows **error 64 = the customer binding** (`iValidCustomer` set to a guest while the cart has no customer yet); the only difference between the runs was that field. So the app must **not** set `iValidCustomer`. Protection stays: availableCount 1, oncePerOrder, short validity, the app builds the cart itself, and the code is never shown to the guest.
+
+Still not proven (needs a checkout, so a real booking): that the discount survives checkout with the customer on the order, and a SumUp payment of the discounted total. Also not tested: a slot that already has a `priceAdjustment` (stacking). Left over from T1/T1b: coupons 4627333 and 4627336, both disabled and unused; nothing else.
