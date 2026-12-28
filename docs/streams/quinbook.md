@@ -872,3 +872,28 @@ Same slot (Architect, 10 Feb 2027 10:00, 4p) and script as T1, only `iValidCusto
 Proven: a one-time company-wide 15% coupon applies on a room cart; Quinbook computes 15% off the list price and VAT on the paid amount. Together with T1 this shows **error 64 = the customer binding** (`iValidCustomer` set to a guest while the cart has no customer yet); the only difference between the runs was that field. So the app must **not** set `iValidCustomer`. Protection stays: availableCount 1, oncePerOrder, short validity, the app builds the cart itself, and the code is never shown to the guest.
 
 Still not proven (needs a checkout, so a real booking): that the discount survives checkout with the customer on the order, and a SumUp payment of the discounted total. Also not tested: a slot that already has a `priceAdjustment` (stacking). Left over from T1/T1b: coupons 4627333 and 4627336, both disabled and unused; nothing else.
+
+### T3: real test booking with the 15% coupon, through checkout (2026-12-28 ~19:17 UTC, Rik's direct OK "Doe de echte testboeking met afrekenen"; cleaned up)
+
+The Architect, 10 Feb 2027 10:00 (iEventSlot 22661704), 4 players, Rik's test contact 6736797, `silent: true`. Payment is a **fake `sumup` record** (reference TEST-NEXTROOM-NO-REAL-MONEY); no card, no Solo, no real money.
+
+| Step | Result | Request id |
+|---|---|---|
+| Create coupon (company-wide, availableCount 1, oncePerOrder, 24 h) | iCoupon 4627369 | b08f7f1994fa4adb97e86a10fd492a3c |
+| Cart 26281 + coupon, calculate | 135.15, discount 23.85, VAT 11.16 | cfef6bf9764c4aea86b7d260400eb46a |
+| Checkout (customer 6736797, paymentHandler onsite) | order **12031675** (01905170.00027901), total 135.15 | f57135a59b7d4193a7d1679cd5549773 |
+| Order read-back, unpaid | status 4, total 135.15, net 123.99, VAT 11.16, discount 23.85, coupon listed; line total 159 with discount 23.85 | aae53944b32a45dea5fd7911728f5474 |
+| `POST payments` 135.15, handler `sumup` | totalPayed 135.15, completed true, status 6 | a8a7d788b80e4457b30a6870cda6870f, 8eeb1d0cd9cc497ab4131927d1332e20 |
+| Coupon after sale | **usedCount 4** (one per player), orderCount 1, usedAmount 23.85, **availableCount still 1** | 25e0483477f24f9e87423cfe237f65eb |
+| Slot while booked | isAvailable false | 9e9a36937774435785a057ed797d393c |
+| Cancel (refundMethod onsite) | status 8, cancelled, totalPayed 0 | 9c5c4b49e7bb4a0e83c9afc76c06e64b, 050c3334335541fc849c74194df8d1d9 |
+| Coupon after cancel | **released**: usedCount 0, orderCount 0, still enabled | fcce8294ae1f4ae1b035f098380485c6 |
+| Disable coupon; slot and carts after | disabledAt set; slot free again; 0 open carts | 4f49e36e1b5e4518ba212bb0095807ab, 9c83c3fd0a6745849f00904530cc9b55, 7454b0eb119a4be9b82365bc51b84372 |
+
+Proven: the discount survives checkout with a customer on the order, and a `sumup` payment of the discounted total completes it. Cancelling frees the slot and gives the coupon back.
+
+Not proven:
+- **That the coupon is really single-use.** availableCount stayed 1 after the sale and usedCount counts players, so earlier wording here ("1 use", "single use") is an assumption from the docs. No second order was tried. Cancelling also makes the coupon usable again until it expires. Until this is tested: keep validity short and have the app disable the coupon after the sale (effect of disabling on an existing order also untested).
+- A real card payment of the discounted amount on the Solo; the confirmation mail and invoice layout with the discount (the run was silent); a slot with its own `priceAdjustment`.
+
+Left over: cancelled order 12031675 and disabled coupons 4627333, 4627336, 4627369.
