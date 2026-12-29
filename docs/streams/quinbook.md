@@ -893,7 +893,7 @@ The Architect, 10 Feb 2027 10:00 (iEventSlot 22661704), 4 players, Rik's test co
 Proven: the discount survives checkout with a customer on the order, and a `sumup` payment of the discounted total completes it. Cancelling frees the slot and gives the coupon back.
 
 Not proven:
-- **That the coupon is really single-use.** availableCount stayed 1 after the sale and usedCount counts players, so earlier wording here ("1 use", "single use") is an assumption from the docs. No second order was tried. Cancelling also makes the coupon usable again until it expires. Until this is tested: keep validity short and have the app disable the coupon after the sale (effect of disabling on an existing order also untested).
+- **That the coupon is really single-use.** availableCount stayed 1 after the sale and usedCount counts players, so earlier wording here ("1 use", "single use") is an assumption from the docs. No second order was tried. Cancelling also makes the coupon usable again until it expires. (Superseded: T4 proves single use; T5 shows the coupon must NOT be disabled after the sale.)
 - A real card payment of the discounted amount on the Solo; the confirmation mail and invoice layout with the discount (the run was silent); a slot with its own `priceAdjustment`.
 
 Left over: cancelled order 12031675 and disabled coupons 4627333, 4627336, 4627369.
@@ -917,8 +917,29 @@ Proven: a coupon with availableCount 1 works for one booking (a group of 4 count
 
 For the app:
 1. `POST cart/{id}/coupons` returns 200 even for a used coupon. **Always check `calculate`** (discount > 0 and no couponErrors) before taking payment; otherwise the guest silently gets the full price.
-2. Disable the coupon after the sale: safe for the booking (proven), and it closes the gap that a cancelled booking releases the coupon (T3).
+2. ~~Disable the coupon after the sale.~~ **Withdrawn, see T5:** the booking itself stays intact, but adding a player later then loses the whole discount.
 
 Not tested: checkout of a second order with a used coupon (calculate already refuses it); two carts holding the same unused coupon at the same moment; adding players later to a booking made with a coupon (the booking portal reports wrong prices there, see quinbook-discount-bleed-bugreport.md).
 
 Left over: cancelled order 12037606 and disabled coupon 4627777.
+
+### T5: adding a player to a booking made with the 15% coupon (2026-12-29 ~15:52 UTC, Rik's direct OK "Test spelers bijboeken"; cleaned up)
+
+Architect, 10 Feb 2027 10:00, contact 6736797, silent, fake `sumup` payments. Coupon 4627846. Base order **12038470**: 3 players, 149.00 - 22.35 = 126.65 paid. Then the app's Players sequence: to-cart, PATCH quantity 4, calculate.
+
+| Variant | to-cart | Calculate for 4 players | Guest pays extra | Request ids (to-cart, calculate) |
+|---|---|---|---|---|
+| Coupon still **enabled** | coupon carried over | 135.15 (discount 23.85, no errors) | **8.50** (10.00 less 15%): correct | 63bede9323ad4dffab24451f1d555dff, f71b7bd19ca34c4c8cd7c1b9eb5b9267 |
+| Coupon **disabled** after the sale | **coupon dropped, no error** | 159.00, discount 0 | **32.35**: wrong, the guest pays back the original discount | d2409e2a344f453d886728e28ef862f8, ab1005b1646947068eb8b7a5c6d658d2 |
+| Re-enabled, then full run | coupon carried over | 135.15 | 8.50 | ca9e8e0db54e4ca08cea3c35ed592458, a4b134c0f0114f1e9fe59240fc78d93e |
+
+Full run with the enabled coupon: checkout with iOrder -> successor **12038473**, total 135.15, VAT 11.16, payments 126.65 + 8.50, status 6; base order closed (ec909c6338184ae18f80a87e6cccb14f, b13f94cb799147d7924b8cd65d4c6264). Clean-up: successor cancelled, coupon disabled, slot free, 0 open carts (06cb6df7b05d4d66bc8fa6c4f6a1d075, 25867f3f99934fc5ae736422d66e2fcd, b52e3247299642eda03515128d9f3a01).
+
+Conclusions:
+- Adding players works with the right price as long as the coupon stays enabled. The already used single-use coupon is accepted again for its own order.
+- **Do not disable the coupon after the sale.** This withdraws the advice given in T4. Disable it only when the sale fails or the booking is cancelled.
+- The app should not trust the delta blindly: if the order had `totalDiscount` > 0 and the new calculation has 0, stop and do not charge.
+
+Not tested, and it decides the design: **an expired coupon.** The upsell plan gives the coupon 30 minutes. If expiry behaves like disabling, every later Players sale on such a booking overcharges, so validity would have to run until the game. Also not tested: the same effect on ordinary online bookings whose coupon has since expired or been disabled; the app uses the same Players sequence there (src/lib/quinbook/players.ts on release/test-payment; read, not run).
+
+Left over: cancelled orders 12038470 and 12038473, disabled coupon 4627846.
