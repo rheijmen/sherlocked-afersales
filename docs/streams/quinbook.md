@@ -943,3 +943,13 @@ Conclusions:
 Not tested, and it decides the design: **an expired coupon.** The upsell plan gives the coupon 30 minutes. If expiry behaves like disabling, every later Players sale on such a booking overcharges, so validity would have to run until the game. Also not tested: the same effect on ordinary online bookings whose coupon has since expired or been disabled; the app uses the same Players sequence there (src/lib/quinbook/players.ts on release/test-payment; read, not run).
 
 Left over: cancelled orders 12038470 and 12038473, disabled coupon 4627846.
+
+### Open test list for the 15% coupon (2026-12-29; nothing here runs without Rik's direct OK)
+
+| Test | Question | Status |
+|---|---|---|
+| T6 expired coupon | Does adding a player keep the discount when the booking's coupon has expired? Decides the coupon validity (30 minutes or until the game) | Asked, Rik has not answered |
+| T7 Players guard live | Does the app block add-players on a booking whose coupon is disabled? Guard is live in release d1ae704 according to the orchestrator (not checked by this stream); the block itself is not proven live | The orchestrator asked Rik; no answer known here |
+| T8 no stacking | What does calculate return for the coupon on a slot that has its own discount? Cover **both** forms: `priceAdjustment`, and `options` (upsell stream, read-only: template "10% + 30 mins", discountPerc 10, offset 30, on 2 of 66 open slots 30 Dec - 6 Jan; the meaning of offset 30 is a guess) | Not asked yet |
+
+Correction to answer D (2026-12-28): "no dynamic or lead-time pricing active" was based on `priceAdjustment` only. Slot `options` were not checked, so that conclusion covers only one of the two forms.
