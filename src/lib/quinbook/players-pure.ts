@@ -14,7 +14,7 @@ export type QbOrder = { iOrder: number; totalPayed: number; items: QbOrderItem[]
 
 export type QbCartItem = { iCartItem: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null };
 
-export type PlayersErrorCode = "ROOM_FULL" | "MULTI_ITEM" | "UNKNOWN_ROOM" | "CART_MISMATCH" | "EMPTY_CART" | "QUINBOOK" | "INVALID_INPUT" | "DISABLED" | "CHANGED";
+export type PlayersErrorCode = "ROOM_FULL" | "MULTI_ITEM" | "UNKNOWN_ROOM" | "CART_MISMATCH" | "EMPTY_CART" | "QUINBOOK" | "INVALID_INPUT" | "DISABLED" | "CHANGED" | "DISCOUNT_LOST";
 
 export class PlayersError extends Error {
   constructor(
@@ -24,6 +24,31 @@ export class PlayersError extends Error {
     super(message);
     this.name = "PlayersError";
   }
+}
+
+/** The one host line when adding players would lose the booking's discount (Rik, 2026-12-29). */
+export const DISCOUNT_LOST_MESSAGE = "Add players is not possible for this booking. Tell the manager. | Spelers toevoegen kan niet bij deze boeking. Meld het de manager.";
+
+const money = (v: unknown): number => {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : 0;
+};
+
+/**
+ * Would adding players charge back the booking's discount? (Quinbook stream T5, 2026-12-29: when the
+ * booking's coupon has been disabled, to-cart silently drops it and calculate returns the full price;
+ * 3 players at 15% off + 1 player came to 32.35 instead of 8.50.) Pure.
+ * Blocks when the order carries a discount and the recalculated cart has none or less than the order
+ * had (more players never lower a percentage or fixed discount), or when calculate reports coupon errors.
+ * Field names as Quinbook returns them: order.totalDiscount (T5), calculate.totalDiscount and
+ * calculate.couponErrors (phase 0 q2). Euros, as Quinbook sends them.
+ */
+export function discountLost(order: { totalDiscount?: unknown }, calc: { totalDiscount?: unknown; couponErrors?: unknown }): { lost: boolean; orderDiscount: number; cartDiscount: number; couponErrors: number } {
+  const orderDiscount = money(order.totalDiscount);
+  const cartDiscount = money(calc.totalDiscount);
+  const couponErrors = Array.isArray(calc.couponErrors) ? calc.couponErrors.length : 0;
+  const lost = couponErrors > 0 || (orderDiscount > 0.004 && cartDiscount + 0.004 < orderDiscount);
+  return { lost, orderDiscount, cartDiscount, couponErrors };
 }
 
 /** Room lines are the ones with a slot; add-ons, fees and vouchers have none. */

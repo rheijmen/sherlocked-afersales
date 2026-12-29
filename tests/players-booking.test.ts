@@ -11,6 +11,9 @@ const q = {
   checkoutError: [] as unknown[], // thrown by the next checkouts, in order
   paymentError: null as unknown,
   successor: 11896420,
+  orderDiscount: undefined as number | undefined,
+  calcDiscount: undefined as number | undefined,
+  couponErrors: undefined as unknown[] | undefined,
 };
 vi.mock("@/lib/quinbook/client", async (orig) => {
   const real = await orig<typeof import("@/lib/quinbook/client")>();
@@ -18,12 +21,13 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
     QuinbookError: real.QuinbookError,
     quinbookGet: async (path: string) => {
       calls.push({ method: "GET", path });
-      if (path.endsWith("/calculate")) return { total: q.total };
+      if (path.endsWith("/calculate")) return { total: q.total, totalDiscount: q.calcDiscount, couponErrors: q.couponErrors };
       const id = Number(path.split("/").pop());
       return {
         iOrder: id,
         orderNumber: `TEST-${id}`,
         totalPayed: q.totalPayed,
+        totalDiscount: q.orderDiscount,
         customer: { iCustomer: 6736797 },
         items: [
           { ...(idStyle ? { id: 1 } : { iOrderItem: 1 }), iSku: 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00", eventName: "The Alchemist" },
@@ -47,7 +51,8 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
 
 import { QuinbookError } from "@/lib/quinbook/client";
 import { amsterdamToIso } from "@/lib/quinbook/bookings";
-import { commitAddPlayers, quinbookErrorCode, successorOf } from "@/lib/quinbook/players";
+import { calculateAddPlayers, commitAddPlayers, quinbookErrorCode, successorOf } from "@/lib/quinbook/players";
+import { DISCOUNT_LOST_MESSAGE, discountLost } from "@/lib/quinbook/players-pure";
 import { playersRefusal, quinbookOrderBooker } from "@/lib/quinbook/orders";
 import { parseLiveRef } from "@/lib/order/live-ref";
 import type { QuotedLine } from "@/lib/order/quote";
@@ -67,7 +72,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   calls.length = 0;
   idStyle = false;
-  Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420 });
+  Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420, orderDiscount: undefined, calcDiscount: undefined, couponErrors: undefined });
 });
 const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
 
@@ -201,5 +206,58 @@ describe("helpers", () => {
     const out = await commitAddPlayers({ iOrder: 11895826, iOrderItem: 1, add: 1, from: 4, expectedCents: 0, saleId: "s-2", hostId: "h1", location: "beurs", transactionCode: null });
     expect(out.orderId).toBe(11896420);
     expect(writes().some((w) => w.endsWith("/payments"))).toBe(false);
+  });
+});
+
+// Quinbook stream T5 (2026-12-29): a booking's disabled coupon is dropped by to-cart without an error,
+// so the delta would charge back the discount (3 players at 15% off + 1: 32.35 instead of 8.50).
+describe("never charge back a booking's discount", () => {
+  it("pure rule", () => {
+    expect(discountLost({}, {})).toMatchObject({ lost: false });
+    expect(discountLost({ totalDiscount: 0 }, { totalDiscount: 0 })).toMatchObject({ lost: false });
+    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 23.85 })).toMatchObject({ lost: false }); // kept (15% of more players)
+    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 22.35 })).toMatchObject({ lost: false }); // fixed amount kept
+    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 0 })).toMatchObject({ lost: true, orderDiscount: 22.35, cartDiscount: 0 });
+    expect(discountLost({ totalDiscount: "22.35" }, {})).toMatchObject({ lost: true }); // dropped field
+    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 10 })).toMatchObject({ lost: true });
+    expect(discountLost({}, { couponErrors: [{ code: "EXPIRED" }] })).toMatchObject({ lost: true, couponErrors: 1 });
+  });
+
+  it("no discount on the booking: unchanged (booked and paid as before)", async () => {
+    const out = await quinbookOrderBooker.book(input);
+    expect(out.orderId).toBe(11896420);
+  });
+
+  it("discount kept by the cart (T5 coupon enabled: 126.65 paid, 135.15 for 4): allowed", async () => {
+    Object.assign(q, { quantity: 3, totalPayed: 126.65, total: 135.15, orderDiscount: 22.35, calcDiscount: 23.85 });
+    const d = await calculateAddPlayers({ iOrder: 12038470, iOrderItem: 1, add: 1 });
+    expect(d.deltaCents).toBe(850);
+    expect(writes()).toEqual(["POST /v2/order/12038470/to-cart", "PATCH /v2/order/cart/24379/items/44029", "DELETE /v2/order/cart/24379"]);
+  });
+
+  it("discount dropped (T5 coupon disabled: 159.00, no discount): preview blocked, cart deleted, nothing charged", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    Object.assign(q, { quantity: 3, totalPayed: 126.65, total: 159, orderDiscount: 22.35, calcDiscount: 0 });
+    await expect(calculateAddPlayers({ iOrder: 12038470, iOrderItem: 1, add: 1 })).rejects.toMatchObject({ code: "DISCOUNT_LOST", message: DISCOUNT_LOST_MESSAGE });
+    expect(writes()).toEqual(["POST /v2/order/12038470/to-cart", "PATCH /v2/order/cart/24379/items/44029", "DELETE /v2/order/cart/24379"]);
+    expect(warn).toHaveBeenCalledWith("players: blocked, the booking's discount would be lost", expect.objectContaining({ iOrder: 12038470, orderDiscount: 22.35, cartDiscount: 0 }));
+    warn.mockRestore();
+  });
+
+  it("discount smaller: blocked at commit too, before checkout and payment", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    Object.assign(q, { orderDiscount: 30, calcDiscount: 12 });
+    await expect(quinbookOrderBooker.book(input)).rejects.toThrow(/Spelers toevoegen kan niet bij deze boeking/);
+    expect(writes().some((w) => w.endsWith("/checkout") || w.endsWith("/payments"))).toBe(false);
+    expect(writes()).toContain("DELETE /v2/order/cart/24379");
+    warn.mockRestore();
+  });
+
+  it("the tablet's quote gets the one host line (reason blocked)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    Object.assign(q, { quantity: 4, orderDiscount: 22.35, calcDiscount: 0 });
+    const { livePlayersQuote } = await import("@/lib/order/pricing");
+    expect(await livePlayersQuote(ref, 1)).toEqual({ ok: false, reason: "blocked", max: null, message: DISCOUNT_LOST_MESSAGE });
+    warn.mockRestore();
   });
 });
