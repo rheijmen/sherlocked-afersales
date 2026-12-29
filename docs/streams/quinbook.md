@@ -950,7 +950,7 @@ Left over: cancelled orders 12038470 and 12038473, disabled coupon 4627846.
 |---|---|---|
 | T6 expired coupon | Does adding a player keep the discount when the booking's coupon has expired? | **Done 2026-12-29: no, the discount is lost.** See T6 below |
 | T7 Players guard | Does the release code block add-players when the booking's discount is lost? | **Done 2026-12-29: yes, release code d1ae704 against live Quinbook.** See T7 below; the deployed app and tablet screen were not exercised |
-| T8 no stacking | What does calculate return for the coupon on a slot that has its own discount? Cover **both** forms: `priceAdjustment`, and `options` (upsell stream, read-only: template "10% + 30 mins", discountPerc 10, offset 30, on 2 of 66 open slots 30 Dec - 6 Jan; the meaning of offset 30 is a guess) | Not asked yet |
+| T8 no stacking | What does calculate return for the coupon on a slot that has its own discount? | **Done 2026-12-29: no stacking, Quinbook refuses the coupon.** See T8 below |
 
 Correction to answer D (2026-12-28): "no dynamic or lead-time pricing active" was based on `priceAdjustment` only. Slot `options` were not checked, so that conclusion covers only one of the two forms.
 
@@ -990,3 +990,22 @@ Order status went from 6 to 9 during the run. That is Quinbook's own COMPLETED s
 Not proven: the deployed instance, how the message looks on the tablet, an expired coupon through the release code (T6 shows the same drop to 0), and a real online booking with a discount code. Left over: cancelled order 12041377, disabled coupon 4627966.
 
 Rik, 2026-12-29 (in this session): the "Volgende keer" coupon is valid **"Tot en met speeldatum"** (up to and including the play date). Replaces the 30 minutes in the upsell plan. For the build: `validUntil` = end of the play date in Amsterdam time, sent in UTC (`Z`); do not disable the coupon after the sale; disable it when the sale fails or the booking is cancelled. Known limit: if the booking moves to a later date, the coupon expires before the new date and adding players is then blocked, unless `validUntil` is moved along with `PUT /v1/Coupons/{id}` (extending is proven in T6; rescheduling a coupon booking is not tested).
+
+### T8: the 15% coupon on a slot that already has a discount (2026-12-29 ~20:39 UTC, Rik's direct OK "Test dubbele korting"; cleaned up)
+
+Read-only scan first: 826 free slots of the four rooms from 30 Dec to 12 Feb, **3 with their own discount** (2 through `options`, template "10% + 30 mins"; 1 through `priceAdjustment` only). For the `options` form, Quinbook also fills `priceAdjustment` (type `options_simulation`), so reading `priceAdjustment.discountPerc` covered both forms here. Then carts only, 4 players, one coupon (4627978), no checkout; each slot was held for under 1 second.
+
+| Slot | List price | Own discount | Calculate without coupon | Calculate with 15% coupon | Request ids (without, with) |
+|---|---|---|---|---|---|
+| Architect, 1 Jan 20:00 | 169.00 | 10% (`options`) | 152.10 | **152.10**, coupon refused: items[].couponErrors error **-444** | ceccebda9d514676938453cb7e977c44, a1b1a0142d4f44f9917eb46a7ebc1693 |
+| Vault, 31 Dec 10:00 | 199.00 | 5% (`priceAdjustment`) | 189.05 | **189.05**, coupon refused: error **-444** | 82e26eb8042c443585e41c6e83a1b501, b1754bb5de324dfcb1a3e81c712706ad |
+
+Clean-up: both carts deleted, coupon disabled and never used, both slots free, 0 open carts (e2d2c0e5776d499fa710b23e2e1a5209, 41e10c5539294c7aa60e6cf16b4b42d8, a7a0b9cf5bb34e00ad7c6ee553fa7f45).
+
+Proven: discounts do not stack. The slot's own discount wins, **even when it is lower than 15%**; the guest does not get the better of the two. A slot discount is not in `totalDiscount` (0) but in `subtotal` and `items[].adjustedPrice`. Adding the coupon still returns 200.
+
+For the app:
+- On a slot with its own discount, 15% cannot be promised. Rik decides: sell at the slot's own price, or hide such slots, or top up to 15% another way (`manualAdjustment` on a room line, untested).
+- The check "coupon applied" (totalDiscount > 0, no couponErrors) correctly fails here; treat error -444 as "slot has its own discount", not as a failure.
+
+Not tested, inferred risk: a slot that gets its own discount **after** it was booked with a coupon. If -444 then also hits the add-players cart, the Players guard blocks. Also untested: adding players to a booking made at a slot discount; the guard cannot see that discount in `totalDiscount`. Left over: disabled coupon 4627978.
