@@ -13,7 +13,7 @@ const q = {
   successor: 11896420,
   orderDiscount: undefined as number | undefined,
   calcDiscount: undefined as number | undefined,
-  couponErrors: undefined as unknown[] | undefined,
+  couponErrors: null as unknown[] | null,
 };
 vi.mock("@/lib/quinbook/client", async (orig) => {
   const real = await orig<typeof import("@/lib/quinbook/client")>();
@@ -21,7 +21,8 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
     QuinbookError: real.QuinbookError,
     quinbookGet: async (path: string) => {
       calls.push({ method: "GET", path });
-      if (path.endsWith("/calculate")) return { total: q.total, totalDiscount: q.calcDiscount, couponErrors: q.couponErrors };
+      // Real shape (quinbook stream raw responses): totalDiscount top level, couponErrors per line.
+      if (path.endsWith("/calculate")) return { items: [{ iCartItem: 44029, couponErrors: q.couponErrors }], coupons: null, subtotal: q.total, totalDiscount: q.calcDiscount ?? 0, taxTotal: 0, totalFee: 0, totalQuantity: 1, total: q.total, currency: "EUR" };
       const id = Number(path.split("/").pop());
       return {
         iOrder: id,
@@ -72,7 +73,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   calls.length = 0;
   idStyle = false;
-  Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420, orderDiscount: undefined, calcDiscount: undefined, couponErrors: undefined });
+  Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420, orderDiscount: undefined, calcDiscount: undefined, couponErrors: null });
 });
 const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
 
@@ -220,7 +221,15 @@ describe("never charge back a booking's discount", () => {
     expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 0 })).toMatchObject({ lost: true, orderDiscount: 22.35, cartDiscount: 0 });
     expect(discountLost({ totalDiscount: "22.35" }, {})).toMatchObject({ lost: true }); // dropped field
     expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 10 })).toMatchObject({ lost: true });
-    expect(discountLost({}, { couponErrors: [{ code: "EXPIRED" }] })).toMatchObject({ lost: true, couponErrors: 1 });
+    // Coupon applies (T5 enabled): discount carried, no line errors.
+    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 23.85, items: [{ couponErrors: null }] })).toMatchObject({ lost: false, couponErrors: 0 });
+    // Silently dropped (T5 disabled): total 159, totalDiscount 0, coupons null, line errors null.
+    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 0, items: [{ couponErrors: null }] })).toMatchObject({ lost: true, couponErrors: 0 });
+    // On the cart but refused: line error 2 (used up) or 64 (other customer).
+    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 23.85, items: [{ couponErrors: [{ iCoupon: 4627846, error: 2 }] }] })).toMatchObject({ lost: true, couponErrors: 1, errorCodes: [2] });
+    expect(discountLost({}, { totalDiscount: 0, items: [{ couponErrors: null }, { couponErrors: [{ iCoupon: 1, error: 64 }] }] })).toMatchObject({ lost: true, errorCodes: [64] });
+    // A top-level couponErrors field does not exist on calculate: it is ignored.
+    expect(discountLost({}, { totalDiscount: 0, couponErrors: [{ error: 2 }] } as never)).toMatchObject({ lost: false });
   });
 
   it("no discount on the booking: unchanged (booked and paid as before)", async () => {
@@ -241,6 +250,15 @@ describe("never charge back a booking's discount", () => {
     await expect(calculateAddPlayers({ iOrder: 12038470, iOrderItem: 1, add: 1 })).rejects.toMatchObject({ code: "DISCOUNT_LOST", message: DISCOUNT_LOST_MESSAGE });
     expect(writes()).toEqual(["POST /v2/order/12038470/to-cart", "PATCH /v2/order/cart/24379/items/44029", "DELETE /v2/order/cart/24379"]);
     expect(warn).toHaveBeenCalledWith("players: blocked, the booking's discount would be lost", expect.objectContaining({ iOrder: 12038470, orderDiscount: 22.35, cartDiscount: 0 }));
+    warn.mockRestore();
+  });
+
+  it("coupon on the cart but refused (line error 2): blocked before any payment", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    Object.assign(q, { quantity: 3, totalPayed: 126.65, total: 135.15, orderDiscount: 22.35, calcDiscount: 23.85, couponErrors: [{ iCoupon: 4627846, error: 2 }] });
+    await expect(calculateAddPlayers({ iOrder: 12038470, iOrderItem: 1, add: 1 })).rejects.toMatchObject({ code: "DISCOUNT_LOST" });
+    expect(warn).toHaveBeenCalledWith("players: blocked, the booking's discount would be lost", expect.objectContaining({ couponErrors: 1, errorCodes: [2] }));
+    expect(writes()).toContain("DELETE /v2/order/cart/24379");
     warn.mockRestore();
   });
 

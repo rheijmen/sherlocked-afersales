@@ -1,4 +1,4 @@
-From 3f4bc54dd3f4c9e987ce6d71dcc9ca7754975713 Mon Sep 17 00:00:00 2001
+From 0018d8d2e79fd4becae39a3ea3393f3f6411a6df Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 29 Dec 2026 15:56:42 +0000
 Subject: [PATCH] Players: never charge back a booking's discount
@@ -7,12 +7,15 @@ Quinbook stream T5 (2026-12-29): when a booking's coupon has been disabled, POST
 drops it and calculate returns the full price (3 players at 15% off + 1 player: 32.35 instead of
 8.50). calculateAddPlayers used the delta blindly.
 - calculateAddPlayers (preview and commit) compares the order's totalDiscount with the cart's
-  calculate totalDiscount; none or less, or any couponErrors, stops with PlayersError DISCOUNT_LOST
-  before any payment or checkout; the cart is deleted; a warning is logged (ids and amounts only).
+  calculate totalDiscount (numbers in euros, 0 without a discount); none or less, or any coupon
+  error on a cart line (items[].couponErrors: [{iCoupon, error}], 2 = used up, 64 = other customer),
+  stops with PlayersError DISCOUNT_LOST before any payment or checkout; the cart is deleted; a
+  warning is logged (ids, amounts, error numbers only).
 - The tablet gets one line: 'Add players is not possible for this booking. Tell the manager. |
   Spelers toevoegen kan niet bij deze boeking. Meld het de manager.' (quote reason 'blocked').
-- Tests: pure rule; no discount (unchanged), kept (T5 numbers, 8.50 allowed), dropped (blocked,
-  cart deleted), smaller (blocked at commit before checkout/payment), quote reason for the tablet.
+- Tests with the real calculate shape: coupon applies (8.50 allowed), silently dropped (blocked),
+  on the cart but refused with error 2 (blocked), smaller (blocked at commit before checkout and
+  payment), no discount (unchanged), quote reason for the tablet.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
@@ -21,10 +24,10 @@ Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
  src/lib/order/pricing.ts         |  2 +
  src/lib/order/quote.ts           |  2 +-
  src/lib/players.ts               |  2 +-
- src/lib/quinbook/players-pure.ts | 27 +++++++++++++-
- src/lib/quinbook/players.ts      | 12 +++++-
- tests/players-booking.test.ts    | 64 ++++++++++++++++++++++++++++++--
- 7 files changed, 103 insertions(+), 8 deletions(-)
+ src/lib/quinbook/players-pure.ts | 32 ++++++++++++-
+ src/lib/quinbook/players.ts      | 12 ++++-
+ tests/players-booking.test.ts    | 82 ++++++++++++++++++++++++++++++--
+ 7 files changed, 126 insertions(+), 8 deletions(-)
 
 diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
 index c48ee51..cdc9bc3 100644
@@ -79,7 +82,7 @@ index 73211bf..9ad7a06 100644
  /**
   * Preview from the room price table (demo, and the tablet before the live route exists).
 diff --git a/src/lib/quinbook/players-pure.ts b/src/lib/quinbook/players-pure.ts
-index c7ba878..49139f3 100644
+index c7ba878..e119604 100644
 --- a/src/lib/quinbook/players-pure.ts
 +++ b/src/lib/quinbook/players-pure.ts
 @@ -14,7 +14,7 @@ export type QbOrder = { iOrder: number; totalPayed: number; items: QbOrderItem[]
@@ -91,7 +94,7 @@ index c7ba878..49139f3 100644
  
  export class PlayersError extends Error {
    constructor(
-@@ -26,6 +26,31 @@ export class PlayersError extends Error {
+@@ -26,6 +26,36 @@ export class PlayersError extends Error {
    }
  }
  
@@ -108,23 +111,28 @@ index c7ba878..49139f3 100644
 + * booking's coupon has been disabled, to-cart silently drops it and calculate returns the full price;
 + * 3 players at 15% off + 1 player came to 32.35 instead of 8.50.) Pure.
 + * Blocks when the order carries a discount and the recalculated cart has none or less than the order
-+ * had (more players never lower a percentage or fixed discount), or when calculate reports coupon errors.
-+ * Field names as Quinbook returns them: order.totalDiscount (T5), calculate.totalDiscount and
-+ * calculate.couponErrors (phase 0 q2). Euros, as Quinbook sends them.
++ * had (more players never lower a percentage or fixed discount), or when a cart line reports a coupon
++ * error. Shapes from the quinbook stream's raw responses (2026-12-29): order.totalDiscount and
++ * calculate.totalDiscount are numbers in euros (0 without a discount); coupon errors sit per line,
++ * calculate.items[].couponErrors = null or [{ iCoupon, error }] with error a number (2 = used up,
++ * 64 = bound to another customer). A silently dropped coupon shows only as totalDiscount 0.
 + */
-+export function discountLost(order: { totalDiscount?: unknown }, calc: { totalDiscount?: unknown; couponErrors?: unknown }): { lost: boolean; orderDiscount: number; cartDiscount: number; couponErrors: number } {
++export function discountLost(order: { totalDiscount?: unknown }, calc: { totalDiscount?: unknown; items?: unknown }): { lost: boolean; orderDiscount: number; cartDiscount: number; couponErrors: number; errorCodes: number[] } {
 +  const orderDiscount = money(order.totalDiscount);
 +  const cartDiscount = money(calc.totalDiscount);
-+  const couponErrors = Array.isArray(calc.couponErrors) ? calc.couponErrors.length : 0;
++  const items = Array.isArray(calc.items) ? (calc.items as { couponErrors?: unknown }[]) : [];
++  const errors = items.flatMap((i) => (Array.isArray(i?.couponErrors) ? (i.couponErrors as { error?: unknown }[]) : []));
++  const errorCodes = errors.map((e) => Number(e?.error)).filter((n) => Number.isFinite(n));
++  const couponErrors = errors.length;
 +  const lost = couponErrors > 0 || (orderDiscount > 0.004 && cartDiscount + 0.004 < orderDiscount);
-+  return { lost, orderDiscount, cartDiscount, couponErrors };
++  return { lost, orderDiscount, cartDiscount, couponErrors, errorCodes };
 +}
 +
  /** Room lines are the ones with a slot; add-ons, fees and vouchers have none. */
  export const roomItems = (items: QbOrderItem[]) => items.filter((i) => !!i.slotStart);
  
 diff --git a/src/lib/quinbook/players.ts b/src/lib/quinbook/players.ts
-index 27bacf1..c840976 100644
+index 27bacf1..b07f6a8 100644
 --- a/src/lib/quinbook/players.ts
 +++ b/src/lib/quinbook/players.ts
 @@ -2,7 +2,7 @@ import "server-only";
@@ -150,7 +158,7 @@ index 27bacf1..c840976 100644
  // Quinbook names line ids iCartItem / iOrderItem, on some responses just id (quinbook stream, 2026-12-16).
  type CartResponse = { iCart: number; items: (Omit<QbCartItem, "iCartItem"> & { iCartItem?: number; id?: number })[] };
 -type CalculateResponse = { total: number };
-+type CalculateResponse = { total: number; totalDiscount?: number | string | null; couponErrors?: unknown[] | null };
++type CalculateResponse = { total: number; totalDiscount?: number | string | null; items?: { couponErrors?: { iCoupon?: number; error?: number }[] | null }[] | null };
  
  export type LivePlayersDelta = {
    iCart: number | null;
@@ -168,7 +176,7 @@ index 27bacf1..c840976 100644
      const paidCents = Math.round(order.totalPayed * 100);
      if (!input.keepCart) await tryDeleteCart(cart.iCart);
 diff --git a/tests/players-booking.test.ts b/tests/players-booking.test.ts
-index 4b16802..09f7473 100644
+index 4b16802..5eac505 100644
 --- a/tests/players-booking.test.ts
 +++ b/tests/players-booking.test.ts
 @@ -11,6 +11,9 @@ const q = {
@@ -177,16 +185,17 @@ index 4b16802..09f7473 100644
    successor: 11896420,
 +  orderDiscount: undefined as number | undefined,
 +  calcDiscount: undefined as number | undefined,
-+  couponErrors: undefined as unknown[] | undefined,
++  couponErrors: null as unknown[] | null,
  };
  vi.mock("@/lib/quinbook/client", async (orig) => {
    const real = await orig<typeof import("@/lib/quinbook/client")>();
-@@ -18,12 +21,13 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
+@@ -18,12 +21,14 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
      QuinbookError: real.QuinbookError,
      quinbookGet: async (path: string) => {
        calls.push({ method: "GET", path });
 -      if (path.endsWith("/calculate")) return { total: q.total };
-+      if (path.endsWith("/calculate")) return { total: q.total, totalDiscount: q.calcDiscount, couponErrors: q.couponErrors };
++      // Real shape (quinbook stream raw responses): totalDiscount top level, couponErrors per line.
++      if (path.endsWith("/calculate")) return { items: [{ iCartItem: 44029, couponErrors: q.couponErrors }], coupons: null, subtotal: q.total, totalDiscount: q.calcDiscount ?? 0, taxTotal: 0, totalFee: 0, totalQuantity: 1, total: q.total, currency: "EUR" };
        const id = Number(path.split("/").pop());
        return {
          iOrder: id,
@@ -196,7 +205,7 @@ index 4b16802..09f7473 100644
          customer: { iCustomer: 6736797 },
          items: [
            { ...(idStyle ? { id: 1 } : { iOrderItem: 1 }), iSku: 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00", eventName: "The Alchemist" },
-@@ -47,7 +51,8 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
+@@ -47,7 +52,8 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
  
  import { QuinbookError } from "@/lib/quinbook/client";
  import { amsterdamToIso } from "@/lib/quinbook/bookings";
@@ -206,16 +215,16 @@ index 4b16802..09f7473 100644
  import { playersRefusal, quinbookOrderBooker } from "@/lib/quinbook/orders";
  import { parseLiveRef } from "@/lib/order/live-ref";
  import type { QuotedLine } from "@/lib/order/quote";
-@@ -67,7 +72,7 @@ afterEach(() => {
+@@ -67,7 +73,7 @@ afterEach(() => {
    vi.unstubAllEnvs();
    calls.length = 0;
    idStyle = false;
 -  Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420 });
-+  Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420, orderDiscount: undefined, calcDiscount: undefined, couponErrors: undefined });
++  Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420, orderDiscount: undefined, calcDiscount: undefined, couponErrors: null });
  });
  const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
  
-@@ -203,3 +208,56 @@ describe("helpers", () => {
+@@ -203,3 +209,73 @@ describe("helpers", () => {
      expect(writes().some((w) => w.endsWith("/payments"))).toBe(false);
    });
  });
@@ -231,7 +240,15 @@ index 4b16802..09f7473 100644
 +    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 0 })).toMatchObject({ lost: true, orderDiscount: 22.35, cartDiscount: 0 });
 +    expect(discountLost({ totalDiscount: "22.35" }, {})).toMatchObject({ lost: true }); // dropped field
 +    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 10 })).toMatchObject({ lost: true });
-+    expect(discountLost({}, { couponErrors: [{ code: "EXPIRED" }] })).toMatchObject({ lost: true, couponErrors: 1 });
++    // Coupon applies (T5 enabled): discount carried, no line errors.
++    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 23.85, items: [{ couponErrors: null }] })).toMatchObject({ lost: false, couponErrors: 0 });
++    // Silently dropped (T5 disabled): total 159, totalDiscount 0, coupons null, line errors null.
++    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 0, items: [{ couponErrors: null }] })).toMatchObject({ lost: true, couponErrors: 0 });
++    // On the cart but refused: line error 2 (used up) or 64 (other customer).
++    expect(discountLost({ totalDiscount: 22.35 }, { totalDiscount: 23.85, items: [{ couponErrors: [{ iCoupon: 4627846, error: 2 }] }] })).toMatchObject({ lost: true, couponErrors: 1, errorCodes: [2] });
++    expect(discountLost({}, { totalDiscount: 0, items: [{ couponErrors: null }, { couponErrors: [{ iCoupon: 1, error: 64 }] }] })).toMatchObject({ lost: true, errorCodes: [64] });
++    // A top-level couponErrors field does not exist on calculate: it is ignored.
++    expect(discountLost({}, { totalDiscount: 0, couponErrors: [{ error: 2 }] } as never)).toMatchObject({ lost: false });
 +  });
 +
 +  it("no discount on the booking: unchanged (booked and paid as before)", async () => {
@@ -252,6 +269,15 @@ index 4b16802..09f7473 100644
 +    await expect(calculateAddPlayers({ iOrder: 12038470, iOrderItem: 1, add: 1 })).rejects.toMatchObject({ code: "DISCOUNT_LOST", message: DISCOUNT_LOST_MESSAGE });
 +    expect(writes()).toEqual(["POST /v2/order/12038470/to-cart", "PATCH /v2/order/cart/24379/items/44029", "DELETE /v2/order/cart/24379"]);
 +    expect(warn).toHaveBeenCalledWith("players: blocked, the booking's discount would be lost", expect.objectContaining({ iOrder: 12038470, orderDiscount: 22.35, cartDiscount: 0 }));
++    warn.mockRestore();
++  });
++
++  it("coupon on the cart but refused (line error 2): blocked before any payment", async () => {
++    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
++    Object.assign(q, { quantity: 3, totalPayed: 126.65, total: 135.15, orderDiscount: 22.35, calcDiscount: 23.85, couponErrors: [{ iCoupon: 4627846, error: 2 }] });
++    await expect(calculateAddPlayers({ iOrder: 12038470, iOrderItem: 1, add: 1 })).rejects.toMatchObject({ code: "DISCOUNT_LOST" });
++    expect(warn).toHaveBeenCalledWith("players: blocked, the booking's discount would be lost", expect.objectContaining({ couponErrors: 1, errorCodes: [2] }));
++    expect(writes()).toContain("DELETE /v2/order/cart/24379");
 +    warn.mockRestore();
 +  });
 +

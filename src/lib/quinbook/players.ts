@@ -29,7 +29,7 @@ type OrderResponse = {
 type OrderItemRaw = { iOrderItem?: number; id?: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null; eventName?: string | null; name?: string | null };
 // Quinbook names line ids iCartItem / iOrderItem, on some responses just id (quinbook stream, 2026-12-16).
 type CartResponse = { iCart: number; items: (Omit<QbCartItem, "iCartItem"> & { iCartItem?: number; id?: number })[] };
-type CalculateResponse = { total: number; totalDiscount?: number | string | null; couponErrors?: unknown[] | null };
+type CalculateResponse = { total: number; totalDiscount?: number | string | null; items?: { couponErrors?: { iCoupon?: number; error?: number }[] | null }[] | null };
 
 export type LivePlayersDelta = {
   iCart: number | null;

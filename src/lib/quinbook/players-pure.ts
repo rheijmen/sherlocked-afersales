@@ -39,16 +39,21 @@ const money = (v: unknown): number => {
  * booking's coupon has been disabled, to-cart silently drops it and calculate returns the full price;
  * 3 players at 15% off + 1 player came to 32.35 instead of 8.50.) Pure.
  * Blocks when the order carries a discount and the recalculated cart has none or less than the order
- * had (more players never lower a percentage or fixed discount), or when calculate reports coupon errors.
- * Field names as Quinbook returns them: order.totalDiscount (T5), calculate.totalDiscount and
- * calculate.couponErrors (phase 0 q2). Euros, as Quinbook sends them.
+ * had (more players never lower a percentage or fixed discount), or when a cart line reports a coupon
+ * error. Shapes from the quinbook stream's raw responses (2026-12-29): order.totalDiscount and
+ * calculate.totalDiscount are numbers in euros (0 without a discount); coupon errors sit per line,
+ * calculate.items[].couponErrors = null or [{ iCoupon, error }] with error a number (2 = used up,
+ * 64 = bound to another customer). A silently dropped coupon shows only as totalDiscount 0.
  */
-export function discountLost(order: { totalDiscount?: unknown }, calc: { totalDiscount?: unknown; couponErrors?: unknown }): { lost: boolean; orderDiscount: number; cartDiscount: number; couponErrors: number } {
+export function discountLost(order: { totalDiscount?: unknown }, calc: { totalDiscount?: unknown; items?: unknown }): { lost: boolean; orderDiscount: number; cartDiscount: number; couponErrors: number; errorCodes: number[] } {
   const orderDiscount = money(order.totalDiscount);
   const cartDiscount = money(calc.totalDiscount);
-  const couponErrors = Array.isArray(calc.couponErrors) ? calc.couponErrors.length : 0;
+  const items = Array.isArray(calc.items) ? (calc.items as { couponErrors?: unknown }[]) : [];
+  const errors = items.flatMap((i) => (Array.isArray(i?.couponErrors) ? (i.couponErrors as { error?: unknown }[]) : []));
+  const errorCodes = errors.map((e) => Number(e?.error)).filter((n) => Number.isFinite(n));
+  const couponErrors = errors.length;
   const lost = couponErrors > 0 || (orderDiscount > 0.004 && cartDiscount + 0.004 < orderDiscount);
-  return { lost, orderDiscount, cartDiscount, couponErrors };
+  return { lost, orderDiscount, cartDiscount, couponErrors, errorCodes };
 }
 
 /** Room lines are the ones with a slot; add-ons, fees and vouchers have none. */
