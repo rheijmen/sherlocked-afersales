@@ -949,7 +949,7 @@ Left over: cancelled orders 12038470 and 12038473, disabled coupon 4627846.
 | Test | Question | Status |
 |---|---|---|
 | T6 expired coupon | Does adding a player keep the discount when the booking's coupon has expired? | **Done 2026-12-29: no, the discount is lost.** See T6 below |
-| T7 Players guard live | Does the app block add-players on a booking whose coupon is disabled? Guard is live in release d1ae704 according to the orchestrator (not checked by this stream); the block itself is not proven live | The orchestrator asked Rik; no answer known here |
+| T7 Players guard | Does the release code block add-players when the booking's discount is lost? | **Done 2026-12-29: yes, release code d1ae704 against live Quinbook.** See T7 below; the deployed app and tablet screen were not exercised |
 | T8 no stacking | What does calculate return for the coupon on a slot that has its own discount? Cover **both** forms: `priceAdjustment`, and `options` (upsell stream, read-only: template "10% + 30 mins", discountPerc 10, offset 30, on 2 of 66 open slots 30 Dec - 6 Jan; the meaning of offset 30 is a guess) | Not asked yet |
 
 Correction to answer D (2026-12-28): "no dynamic or lead-time pricing active" was based on `priceAdjustment` only. Slot `options` were not checked, so that conclusion covers only one of the two forms.
@@ -972,3 +972,19 @@ Conclusions:
 - The coupon tester is no use here: for a used coupon it says `invalid_free_count` whether or not it has expired. Only calculate on the to-cart cart tells.
 
 Not tested: moving a coupon booking to another date (the same loss is likely, unproven); checkout with an expired coupon. Left over: cancelled order 12041320, disabled coupon 4627963.
+
+### T7: the Players discount guard, release code against live Quinbook (2026-12-29 20:34 UTC, Rik's direct OK "Test Players beveiliging"; cleaned up)
+
+`calculateAddPlayers` from `src/lib/quinbook/players.ts`, checked out at **d1ae704** (origin/release/test-payment), run unchanged from this environment with ORDERS_ENABLED on for the local test process only. Test order **12041377**: Architect, 10 Feb 2027 10:00, 3 players, 126.65 (fake payment), contact 6736797, silent, coupon 4627966. No add-on checkout, no SumUp, no tablet, no production app.
+
+| Run | Release code did | Result | Request ids (to-cart, calculate, delete) |
+|---|---|---|---|
+| Coupon enabled, add 1 | GET order, to-cart, PATCH, calculate, DELETE cart | allowed: new total 135.15, **deltaCents 850** | 97c5d086ec9f4fec839f3763fb410c7f, a942ba887b464a57a21c254a3906fd6c, 96bc0b0a43fd4913a92067c8a48e5663 |
+| Coupon disabled, add 1 | same five calls | **PlayersError DISCOUNT_LOST** with the host message; 0 open carts, order total, payments and players unchanged | 229cad0226064ab5a0bbb4388c55888d, d7ad69df1dc8442faaeb1be5cbddfd48, 796cfccd3e9d43069a2a8f41f1997f8c |
+| Clean-up | - | order cancelled, coupon disabled, slot free, 0 open carts | 982a16aa9277430788f0aeb047af93ff, ca4747503d5f41998ed5d79be62f1043 |
+
+Order status went from 6 to 9 during the run. That is Quinbook's own COMPLETED step a few seconds after payment; it also happened on orders without any to-cart (12031675, 12037606).
+
+**Side finding: the server-side maximum of players does not work on this order.** The result had `max: null`. The release code looks up the room by `eventName` or `name` on the order line, but `GET /v2/order/{id}` returns neither (only `iEvent` 12943 and `skuName` "Weekdays"; req 5119c97d4a594676b857b73edca76eb8), so `ROOM_FULL` cannot fire. The tablet does apply the maximum itself from the room name (HostApp.tsx, read, not run). Fix: map `iEvent` to the room. Not tested: whether Quinbook refuses too many players itself.
+
+Not proven: the deployed instance, how the message looks on the tablet, an expired coupon through the release code (T6 shows the same drop to 0), and a real online booking with a discount code. Left over: cancelled order 12041377, disabled coupon 4627966.
