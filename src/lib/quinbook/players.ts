@@ -1,5 +1,6 @@
 import "server-only";
 import { playersDelta, resolveRoomBounds } from "@/lib/players";
+import { ROOM_EVENTS } from "@/config/app";
 import { amsterdamToIso } from "./bookings";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
 import { DISCOUNT_LOST_MESSAGE, discountLost, matchCartLine, pickRoomItem, PlayersError, roomItems, type QbCartItem, type QbOrder } from "./players-pure";
@@ -26,7 +27,7 @@ type OrderResponse = {
   items?: OrderItemRaw[];
   orderItems?: OrderItemRaw[];
 };
-type OrderItemRaw = { iOrderItem?: number; id?: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null; eventName?: string | null; name?: string | null };
+type OrderItemRaw = { iOrderItem?: number; id?: number; iEvent?: number | string | null; skuName?: string | null; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null; eventName?: string | null; name?: string | null };
 // Quinbook names line ids iCartItem / iOrderItem, on some responses just id (quinbook stream, 2026-12-16).
 type CartResponse = { iCart: number; items: (Omit<QbCartItem, "iCartItem"> & { iCartItem?: number; id?: number })[] };
 type CalculateResponse = { total: number; totalDiscount?: number | string | null; items?: { couponErrors?: { iCoupon?: number; error?: number }[] | null }[] | null };
@@ -43,6 +44,16 @@ export type LivePlayersDelta = {
   deltaCents: number;
   max: number | null;
 };
+
+/**
+ * The room of an order line. GET /v2/order/{id} gives no event name on the line, only iEvent (quinbook
+ * stream T7, 2026-12-29: iEvent 12943 and skuName "Weekdays"), so the room comes from iEvent via
+ * ROOM_EVENTS (the same map as today's bookings); a name on the line is the fallback. Pure.
+ */
+export function roomNameOf(i: { iEvent?: number | string | null; eventName?: string | null; name?: string | null }): string | null {
+  const byEvent = i.iEvent != null ? ROOM_EVENTS[Number(i.iEvent)]?.room : undefined;
+  return byEvent ?? i.eventName ?? i.name ?? null;
+}
 
 /** The room line that starts at this minute (Amsterdam slot time), when there is exactly one. */
 function roomAtStart(order: QbOrder, startMinutes?: number | null): number | null {
@@ -77,7 +88,7 @@ export async function calculateAddPlayers(input: {
   const order: QbOrder = {
     iOrder: raw.iOrder,
     totalPayed: raw.totalPayed,
-    items: (raw.items ?? raw.orderItems ?? []).map((i) => ({ ...i, iOrderItem: Number(i.iOrderItem ?? i.id), eventName: i.eventName ?? i.name ?? null })),
+    items: (raw.items ?? raw.orderItems ?? []).map((i) => ({ ...i, iOrderItem: Number(i.iOrderItem ?? i.id), eventName: roomNameOf(i) })),
   };
   const room = pickRoomItem(order, input.iOrderItem ?? roomAtStart(order, input.startMinutes));
   if (input.expectFrom !== undefined && room.quantity !== input.expectFrom)

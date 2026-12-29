@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Call = { method: string; path: string; body?: unknown; key?: string };
 const calls: Call[] = [];
 let idStyle = false;
+// The real GET /v2/order/{id} line (quinbook stream T7): iEvent and skuName, no event name.
+let realLine = false;
 const q = {
   quantity: 4,
   total: 229, // after the PATCH
@@ -31,14 +33,16 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
         totalDiscount: q.orderDiscount,
         customer: { iCustomer: 6736797 },
         items: [
-          { ...(idStyle ? { id: 1 } : { iOrderItem: 1 }), iSku: 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00", eventName: "The Alchemist" },
+          realLine
+            ? { iOrderItem: 1, iSku: 214764, iEvent: 12943, skuName: "Weekdays", quantity: q.quantity, slotStart: "2026-12-16 19:00:00" }
+            : { ...(idStyle ? { id: 1 } : { iOrderItem: 1 }), iSku: 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00", eventName: "The Alchemist" },
           { ...(idStyle ? { id: 2 } : { iOrderItem: 2 }), iSku: 999, quantity: 1, slotStart: null, eventName: "Fee" },
         ],
       };
     },
     quinbookWrite: async (method: string, path: string, body?: unknown, key?: string) => {
       calls.push({ method, path, body, key });
-      if (path.endsWith("/to-cart")) return { iCart: 24379, items: [{ ...(idStyle ? { id: 44029 } : { iCartItem: 44029 }), iSku: 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00" }] };
+      if (path.endsWith("/to-cart")) return { iCart: 24379, items: [{ ...(idStyle ? { id: 44029 } : { iCartItem: 44029 }), iSku: realLine ? 214764 : 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00" }] };
       if (path.endsWith("/checkout")) {
         const e = q.checkoutError.shift();
         if (e) throw e;
@@ -52,7 +56,7 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
 
 import { QuinbookError } from "@/lib/quinbook/client";
 import { amsterdamToIso } from "@/lib/quinbook/bookings";
-import { calculateAddPlayers, commitAddPlayers, quinbookErrorCode, successorOf } from "@/lib/quinbook/players";
+import { calculateAddPlayers, commitAddPlayers, quinbookErrorCode, roomNameOf, successorOf } from "@/lib/quinbook/players";
 import { DISCOUNT_LOST_MESSAGE, discountLost } from "@/lib/quinbook/players-pure";
 import { playersRefusal, quinbookOrderBooker } from "@/lib/quinbook/orders";
 import { parseLiveRef } from "@/lib/order/live-ref";
@@ -73,6 +77,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   calls.length = 0;
   idStyle = false;
+  realLine = false;
   Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420, orderDiscount: undefined, calcDiscount: undefined, couponErrors: null });
 });
 const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
@@ -277,5 +282,37 @@ describe("never charge back a booking's discount", () => {
     const { livePlayersQuote } = await import("@/lib/order/pricing");
     expect(await livePlayersQuote(ref, 1)).toEqual({ ok: false, reason: "blocked", max: null, message: DISCOUNT_LOST_MESSAGE });
     warn.mockRestore();
+  });
+});
+
+// Quinbook stream T7 (2026-12-29): the server-side player maximum never fired, because the order line
+// has no event name (only iEvent and skuName) and the room could not be resolved.
+describe("room from iEvent: the server-side player maximum", () => {
+  it("maps the four room events; a name on the line is only the fallback", () => {
+    expect(roomNameOf({ iEvent: 12943 })).toBe("The Architect");
+    expect(roomNameOf({ iEvent: "12770" })).toBe("The Vault");
+    expect(roomNameOf({ iEvent: 14287 })).toBe("The Alchemist");
+    expect(roomNameOf({ iEvent: 21097 })).toBe("Sherlock's Brain Fog");
+    expect(roomNameOf({ iEvent: 999, eventName: "The Vault" })).toBe("The Vault");
+    expect(roomNameOf({ name: "The Alchemist" })).toBe("The Alchemist");
+    expect(roomNameOf({})).toBeNull();
+  });
+  it("real order line, Architect at 6: adding one is ROOM_FULL before any cart", async () => {
+    realLine = true;
+    q.quantity = 6;
+    await expect(calculateAddPlayers({ iOrder: 12041377, iOrderItem: 1, add: 1 })).rejects.toMatchObject({ code: "ROOM_FULL", message: "Maximum 6 players for The Architect." });
+    expect(writes()).toEqual([]);
+  });
+  it("real order line, Architect at 3: allowed, and the maximum comes back to the tablet", async () => {
+    realLine = true;
+    Object.assign(q, { quantity: 3, totalPayed: 126.65, total: 135.15 });
+    const d = await calculateAddPlayers({ iOrder: 12041377, iOrderItem: 1, add: 1 });
+    expect(d.max).toBe(6);
+  });
+  it("the tablet's quote says over_max", async () => {
+    realLine = true;
+    q.quantity = 6;
+    const { livePlayersQuote } = await import("@/lib/order/pricing");
+    expect(await livePlayersQuote("qb-12041377-1", 1)).toMatchObject({ ok: false, reason: "over_max" });
   });
 });
