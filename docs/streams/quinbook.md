@@ -897,3 +897,28 @@ Not proven:
 - A real card payment of the discounted amount on the Solo; the confirmation mail and invoice layout with the discount (the run was silent); a slot with its own `priceAdjustment`.
 
 Left over: cancelled order 12031675 and disabled coupons 4627333, 4627336, 4627369.
+
+### T4: is the one-time coupon refused the second time? (2026-12-29 ~14:36 UTC, Rik's direct OK "Yesss"; cleaned up)
+
+Same set-up as T3 (Architect, 10 Feb 2027, 4 players, contact 6736797, silent, fake `sumup` payment). Second attempt on a cart for 12:00; no second checkout.
+
+| Step | Result | Request id |
+|---|---|---|
+| Create coupon (availableCount 1) | iCoupon 4627777 | b6b2de73e25f464cb139efdf0b056d5a |
+| Booking 1 (10:00) with coupon, paid | order **12037606**, 135.15 paid | 3f3a1747cb4148acbc61f2aa90174a40, 472bc78311434aeab77a3b74931bb554 |
+| Coupon after sale | usedCount 4, orderCount 1, availableCount 1 | c729b8d8a11e486f842d4f4bbb13be5b |
+| `GET /v1/Coupons/{id}/test` | **valid false, reason `invalid_free_count`, freeCount -3** | 8c5a50afb7954f22956b469396999902 |
+| Add the used coupon to cart 26326 (12:00) | **200, accepted without an error** | 3f7fe121e95b407ab153f916e7488a55 |
+| Calculate cart 26326 | **159.00, discount 0, line couponErrors error 2** | e965abc18dd5487791a971be3a109bc5 |
+| Disable coupon while booking 1 stands | booking 1 unchanged: status 6, 135.15 paid, discount 23.85 | 8c52a923cbae4501882f184515c88f9c, 484fda52c8e0496e8a53191a5d22ab49 |
+| Clean-up | cart deleted, order cancelled, coupon disabled, both slots free, 0 open carts | 867234038f694b24b0484518b581a393, cb50cc34cadb4e1cb10ca001f83d1d3b, 57e7c597719f412489685e73bdf0334a, e08976f67c50421dbc689fae6aed313b |
+
+Proven: a coupon with availableCount 1 works for one booking (a group of 4 counts as 4 uses but is allowed in one go); a second cart gets no discount. This settles the "single-use not proven" point of T3. Coupon error 2 = no uses left (the tester names it `invalid_free_count`; the number itself is undocumented). `availableCount` is the original limit, not the remaining count; use the tester's `freeCount`/`valid`.
+
+For the app:
+1. `POST cart/{id}/coupons` returns 200 even for a used coupon. **Always check `calculate`** (discount > 0 and no couponErrors) before taking payment; otherwise the guest silently gets the full price.
+2. Disable the coupon after the sale: safe for the booking (proven), and it closes the gap that a cancelled booking releases the coupon (T3).
+
+Not tested: checkout of a second order with a used coupon (calculate already refuses it); two carts holding the same unused coupon at the same moment; adding players later to a booking made with a coupon (the booking portal reports wrong prices there, see quinbook-discount-bleed-bugreport.md).
+
+Left over: cancelled order 12037606 and disabled coupon 4627777.
