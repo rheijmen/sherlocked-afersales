@@ -948,8 +948,27 @@ Left over: cancelled orders 12038470 and 12038473, disabled coupon 4627846.
 
 | Test | Question | Status |
 |---|---|---|
-| T6 expired coupon | Does adding a player keep the discount when the booking's coupon has expired? Decides the coupon validity (30 minutes or until the game) | Asked, Rik has not answered |
+| T6 expired coupon | Does adding a player keep the discount when the booking's coupon has expired? | **Done 2026-12-29: no, the discount is lost.** See T6 below |
 | T7 Players guard live | Does the app block add-players on a booking whose coupon is disabled? Guard is live in release d1ae704 according to the orchestrator (not checked by this stream); the block itself is not proven live | The orchestrator asked Rik; no answer known here |
 | T8 no stacking | What does calculate return for the coupon on a slot that has its own discount? Cover **both** forms: `priceAdjustment`, and `options` (upsell stream, read-only: template "10% + 30 mins", discountPerc 10, offset 30, on 2 of 66 open slots 30 Dec - 6 Jan; the meaning of offset 30 is a guess) | Not asked yet |
 
 Correction to answer D (2026-12-28): "no dynamic or lead-time pricing active" was based on `priceAdjustment` only. Slot `options` were not checked, so that conclusion covers only one of the two forms.
+
+### T6: adding a player when the booking's coupon has expired (2026-12-29 20:22 UTC, Rik's direct OK "Test verlopen coupon"; cleaned up)
+
+Architect, 10 Feb 2027 10:00, contact 6736797, silent, fake `sumup` payment. Coupon 4627963, base order **12041320**: 3 players, 126.65 paid. Expiry was set by moving `validUntil` with `PUT /v1/Coupons/{id}`, not by waiting.
+
+| Step | Result | Request id |
+|---|---|---|
+| Coupon with `validUntil` = now + 30 minutes (UTC, `Z`) | applies at once: 126.65, so no timezone problem for a 30-minute coupon sent in UTC | dea5f3904d0f4e57adb003df2f063b23, b6fd6aec861e47f3bc488e006eb74e3a |
+| Expired 2 hours ago, to-cart, 4 players, calculate | coupon stays on the cart but is refused: **159.00, totalDiscount 0, items[].couponErrors error 16**. Guest would pay **32.35** instead of 8.50 | 7f7900623eca4ba99e51a8e394f18816, 2ef70a212a904d32b6b67a98597a7cf5 |
+| `validUntil` moved to +24 h, same steps | **135.15, discount 23.85**: correct again (8.50) | bce1a80071704d38abf3b6efaa749cb7, cc3e1356d63c41138f4dbc35881acf0e |
+| Clean-up | order cancelled, coupon disabled, slot free, 0 open carts | a032fc9b5d004c60be8db36301e9479a, 1f3fa78abd104006a0c0e46d59dcd12a, 37b7e6d153b14912bdda77bc59b6556e |
+
+Conclusions:
+- An expired coupon loses the whole discount when players are added, like a disabled one. Coupon error 16 = expired (number undocumented; it appeared and went away with `validUntil` only).
+- **30 minutes validity is too short** for the upsell coupon: it must stay valid as long as the booking can still be changed. Rik decides how long. Extending an expired coupon by `PUT` repairs it.
+- Ordinary online bookings with an expired code are hit too, if they behave like our test order (not checked on a real one). The Players guard should then block them, so hosts cannot add players there. How many bookings that is, is unknown.
+- The coupon tester is no use here: for a used coupon it says `invalid_free_count` whether or not it has expired. Only calculate on the to-cart cart tells.
+
+Not tested: moving a coupon booking to another date (the same loss is likely, unproven); checkout with an expired coupon. Left over: cancelled order 12041320, disabled coupon 4627963.
