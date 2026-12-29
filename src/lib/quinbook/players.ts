@@ -2,7 +2,7 @@ import "server-only";
 import { playersDelta, resolveRoomBounds } from "@/lib/players";
 import { amsterdamToIso } from "./bookings";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
-import { matchCartLine, pickRoomItem, PlayersError, roomItems, type QbCartItem, type QbOrder } from "./players-pure";
+import { DISCOUNT_LOST_MESSAGE, discountLost, matchCartLine, pickRoomItem, PlayersError, roomItems, type QbCartItem, type QbOrder } from "./players-pure";
 
 // Live price for added players, the same way the booking portal does it
 // (SherlockedTeam/sherlocked-booking-portal src/lib/modify.ts):
@@ -20,6 +20,8 @@ type OrderResponse = {
   iOrder: number;
   orderNumber?: string;
   totalPayed: number;
+  /** Discount on the booking (coupon), euros. */
+  totalDiscount?: number | string | null;
   customer?: { iCustomer?: number | null } | null;
   items?: OrderItemRaw[];
   orderItems?: OrderItemRaw[];
@@ -27,7 +29,7 @@ type OrderResponse = {
 type OrderItemRaw = { iOrderItem?: number; id?: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null; eventName?: string | null; name?: string | null };
 // Quinbook names line ids iCartItem / iOrderItem, on some responses just id (quinbook stream, 2026-12-16).
 type CartResponse = { iCart: number; items: (Omit<QbCartItem, "iCartItem"> & { iCartItem?: number; id?: number })[] };
-type CalculateResponse = { total: number };
+type CalculateResponse = { total: number; totalDiscount?: number | string | null; items?: { couponErrors?: { iCoupon?: number; error?: number }[] | null }[] | null };
 
 export type LivePlayersDelta = {
   iCart: number | null;
@@ -98,6 +100,12 @@ export async function calculateAddPlayers(input: {
     if (!Number.isInteger(line.iCartItem) || line.iCartItem <= 0) throw new PlayersError("Quinbook cart line has no id.", "CART_MISMATCH");
     await quinbookWrite("PATCH", `/v2/order/cart/${cart.iCart}/items/${line.iCartItem}`, { quantity: newQty });
     const calc = await quinbookGet<CalculateResponse>(`/v2/order/cart/${cart.iCart}/calculate`);
+    // Never charge back a booking's discount (T5): stop before any payment; the cart is deleted below.
+    const disc = discountLost(raw, calc);
+    if (disc.lost) {
+      console.warn("players: blocked, the booking's discount would be lost", { iOrder: order.iOrder, iCart: cart.iCart, ...disc });
+      throw new PlayersError(DISCOUNT_LOST_MESSAGE, "DISCOUNT_LOST");
+    }
     const newTotalCents = Math.round(calc.total * 100);
     const paidCents = Math.round(order.totalPayed * 100);
     if (!input.keepCart) await tryDeleteCart(cart.iCart);

@@ -78,7 +78,7 @@ export function playersDelta(newTotalCents: number, paidCents: number): number {
 
 export type PlayersQuote =
   | { ok: true; currentCents: number; newCents: number; diffCents: number; max: number }
-  | { ok: false; reason: "no_price" | "over_max" | "invalid_add" | "multi_item" | "unavailable"; max: number | null; message?: string };
+  | { ok: false; reason: "no_price" | "over_max" | "invalid_add" | "multi_item" | "unavailable" | "blocked"; max: number | null; message?: string };
 
 /**
  * Preview from the room price table (demo, and the tablet before the live route exists).

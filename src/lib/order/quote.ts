@@ -163,7 +163,7 @@ export function quoteCart(
       if (!q.ok) {
         if (q.reason === "over_max") problems.push({ key, reason: "players_over_max", max: q.max });
         else if (q.reason === "invalid_add") problems.push({ key, reason: "invalid_qty" });
-        else if (q.reason === "unavailable" || q.reason === "multi_item") problems.push({ key, reason: "players_unavailable", message: q.message });
+        else if (q.reason === "unavailable" || q.reason === "multi_item" || q.reason === "blocked") problems.push({ key, reason: "players_unavailable", message: q.message });
         else problems.push({ key, reason: "players_no_price" });
         continue;
       }

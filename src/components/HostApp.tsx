@@ -3187,6 +3187,8 @@ function PlayersView({
               ? L("Maximaal aantal spelers voor deze kamer bereikt.", "Maximum number of players for this room reached.")
               : q.reason === "multi_item"
                 ? L("Deze boeking heeft meerdere kamers. Laat dit via de balie of Vrij bedrag in de winkelwagen lopen.", "This booking has several rooms. Handle it at the desk or with Free amount in the cart.")
+                : q.reason === "blocked"
+                  ? (q.message ?? "")
                 : q.reason === "unavailable"
                   ? L(`Prijs niet beschikbaar${q.message ? `: ${q.message}` : ""}.`, `Price not available${q.message ? `: ${q.message}` : ""}.`)
                   : L(`${booking.room} heeft geen prijs per speler in Quinbook.`, `${booking.room} has no price per player in Quinbook.`)}
