@@ -1009,3 +1009,13 @@ For the app:
 - The check "coupon applied" (totalDiscount > 0, no couponErrors) correctly fails here; treat error -444 as "slot has its own discount", not as a failure.
 
 Not tested, inferred risk: a slot that gets its own discount **after** it was booked with a coupon. If -444 then also hits the add-players cart, the Players guard blocks. Also untested: adding players to a booking made at a slot discount; the guard cannot see that discount in `totalDiscount`. Left over: disabled coupon 4627978.
+
+Rik, 2026-12-29 (in this session), on slots with their own discount: "Ik denk dat we niet de lastminute slots moeten aanbieden. Het verward", and on the exception: "Ja, 15% blijft zichtbaar". Rule for the upsell screen:
+
+| Slot | Show? | How the 15% is given |
+|---|---|---|
+| No own discount | yes | one-time coupon |
+| Own discount of exactly 15% | yes | no coupon (Quinbook refuses it with -444); the slot price is already 15% off |
+| Any other own discount (5%, 10%, a fixed amount or price) | no | - |
+
+Detect with `priceAdjustment` on the calendar slot (`discountPerc`, `discountAmount`, `price`), which was also filled for the `options` form in T8. Before payment, always check that calculate returns 85% of the list price; if not, stop. That also catches a slot whose discount changed in between. The coupon-free path on an exact 15% slot is not tested end to end.
