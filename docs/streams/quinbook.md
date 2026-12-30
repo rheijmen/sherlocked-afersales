@@ -1040,3 +1040,5 @@ T9, proposed, waits for Rik's direct OK (carts only, no booking, deleted at once
 Until T9 is done, do not remove `ROOM_BOUNDS` or `room-policy.ts`: if Quinbook does not enforce the limits, the code must keep reading `ticketPool.minOrder/maxOrder` and check them itself. An exemption for existing small bookings in the portal's reschedule is needed if Rik goes ahead.
 
 Relayed by the orchestrator, 2026-12-30: slots with their own discount are sold at Quinbook's own price without a coupon; only slots without one get the 15% coupon. **Replaces the rule of 2026-12-29** (hide unless exactly 15%).
+
+Follow-up on the T7 side finding (2026-12-30): the server-side maximum now resolves the room from `iEvent` (commit fa3e51e). Deployed on 2026-12-29 according to the orchestrator; not run against a live order and not checked by this stream. T9 is on hold: the orchestrator and this stream both advise keeping The Alchemist at minimum 2; Rik has not decided yet.
