@@ -383,6 +383,17 @@ An iPad on 10.1 is a mini 2, 3 or 4 that was never updated. First step for Rik: 
 
 This session has no Safari 15 engine: Playwright ships only current WebKit. Everything about option B below is "builds and reads right", not "runs".
 
+### Logo does not load on the iPad mini 4 (2026-12-10): cause not found, logo dropped from the start screen
+
+| Question | Tried | Result | Evidence | Conclusion |
+|---|---|---|---|---|
+| Why is the Sherlocked logo a broken image on the mini 4 (alt text "Sherlocked" in an empty box), while it shows on desktop? | Read the SVG: 61 plain paths with an inline gold fill, nothing newer than Safari 15. Read `next.config.ts`: no CSP on it. Read `public/sw.js`: `/logo.svg` is not answered by the service worker, it goes straight to the network. | No cause in the file, the headers or the worker | Code reading only; no real Safari 15 available here | "SVG problem" and "service worker cache" are both unproven |
+| Does a PNG fix it? | `public/logo.png` and `public/logo-mark.png` rendered from the SVGs, four `<img>` references switched, worker cache v4 to v5 (4a72996), deployed to Production | Rik (via the orchestrator): still not loading on the mini 4 after the deploy | Rik's report 2026-12-10 | So it is not the SVG format. My PNG fix did not fix it. |
+
+Decision (Rik, 2026-12-10, via the orchestrator): the logo goes off the start screen altogether; there is too little height for the names plus the keyboard. The app stream removes it on `stream/app`.
+
+Not established, and worth one device check because other files in `public/` are loaded the same way: whether the small mark on product tiles without a photo (`/logo-mark.png`) and the QR decoder (`/zxing/zxing_reader.wasm`) load on the mini 4. Two things could explain a logo that fails as SVG and as PNG: (a) the iPad was still running the previous version (the page shell and scripts are kept by the service worker until the new one takes over, so it may still have asked for `/logo.svg`), or (b) something on the device blocks these requests (a content blocker in Safari, Settings, Safari, Extensions). Check: open `/logo.png` directly on the iPad, and `?debug=1`, which lists failed loads. If a graphic must show on every device, draw it inline in the page like the Solo in the picker; an inline drawing has no separate request that can fail.
+
 ### Would a kiosk browser app help?
 
 No. On iPadOS every browser and every in-app web view must use the system's WebKit (App Review Guideline 2.5.6: "Apps that browse the web must use the appropriate WebKit framework and WebKit JavaScript"). Other engines are allowed only in the EU and only from iPadOS 18 (developer.apple.com/support/alternative-browser-engines), which these old iPads cannot run; no such browser was found to exist in practice either. A kiosk app on a mini 2, 3 or 4 has the same old engine as Safari. A kiosk app is still worth a look later for locking the iPad to the app, on iPads that can run it; that is a different question.
