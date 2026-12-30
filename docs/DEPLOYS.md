@@ -1,14 +1,14 @@
 # Deploys
 
-One deploy owner (Rik, 2026-12-11): the orchestrator session. Nobody else deploys the host app or changes its Vercel settings.
+One deploy owner (Rik, 2026-12-30): the claude.ai project "Sherlocked OS". It took over from the After Sales orchestrator session. Nobody else deploys the host app or changes its Vercel settings. In the log below, "orchestrator" means that old session.
 
 ## Rules
-- Only the orchestrator deploys `sherlocked-aftersales` on Vercel (production and previews) and changes its environment variables. Streams never deploy and never touch Vercel settings; they send a commit sha and what they tested.
-- Every production deploy needs Rik's OK in the orchestrator session. An OK given in another session is passed on as a request; the orchestrator confirms it with Rik before acting.
-- Production is built from the branch `release/test-payment` only. Fixes for production are single commits that cherry-pick cleanly onto its head. `stream/app` carries work that is not on production yet (Pickup). Only the orchestrator pushes to the release branch.
+- Only threads of the project "Sherlocked OS" deploy `sherlocked-aftersales` on Vercel (production and previews) or change its environment variables, one thread at a time: first check that no other deploy is running.
+- Every production deploy needs Rik's OK, given in that project for that deploy.
+- Production is built from the branch `release/test-payment` only. Fixes for production are single commits that cherry-pick cleanly onto its head. `stream/app` carries work that is not on production yet (Pickup). The release branch changes only through a PR that Rik approved, merged by the project.
 - One deploy at a time: a new one starts only when the previous one is READY and checked. Requests that arrive meanwhile wait in order.
-- Before each deploy: fetch the release head, check the diff holds only what Rik approved, run typecheck and tests. After: confirm READY and the hostname alias, then tell Rik and the streams the new head.
-- Sherlocked OS (SherlockedTeam/sherlocked-crm-portal) has its own single deploy owner (Rik, 2026-12-11): the OS orchestrator session. Nobody else merges to its main or runs its migration or deploy workflows. Work for OS goes on a branch with a draft PR, handed to the OS orchestrator with: PR number, head sha, migration file or none, Rik's OK quoted if given, and before/after steps. Any schema change to the shared database goes through an OS migration via the OS orchestrator. An OS migration or deploy the shop depends on is announced to the orchestrator first; the shop is deployed after it, never at the same time.
+- Before each deploy: fetch the release head, check the diff holds only what Rik approved, run typecheck and tests. After: confirm READY and the hostname alias, then tell Rik and record the new head in the project notes.
+- Sherlocked OS (SherlockedTeam/sherlocked-crm-portal) is deployed by the same project; its own CLAUDE.md holds the rules. Any schema change to the shared database goes through an OS migration. When the shop depends on an OS migration or deploy, OS goes first and the shop after it, never at the same time.
 - Each deploy gets a line in the log below.
 
 ## Log (production, newest first)
