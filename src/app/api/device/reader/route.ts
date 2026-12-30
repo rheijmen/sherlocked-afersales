@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { codeFingerprint, cookieOptions, DEVICE_COOKIE, deviceFromHeaders, gateConfig, signDevice } from "@/lib/device-gate";
+import { ACCESS_HEADER, codeFingerprint, cookieOptions, DEVICE_COOKIE, deviceFromHeaders, gateConfig, signDevice } from "@/lib/device-gate";
 import { fixedReaders, readerUsedBy, rememberBinding } from "@/lib/device-binding";
 import { isPairedReader } from "@/lib/readers";
 
@@ -18,8 +18,9 @@ export async function POST(req: Request) {
   const readerId = typeof body.readerId === "string" ? body.readerId : "";
   if (!readerId || !(await isPairedReader(readerId))) return NextResponse.json({ error: "unknown_reader" }, { status: 400 });
 
-  // Gate off (demo): nothing to bind on the server; the tablet keeps its choice locally.
-  if (!cfg.enabled) return NextResponse.json({ ok: true, device: null });
+  // Gate off (demo), or a tablet that got in by its whitelisted IP address: nothing to bind on the
+  // server; the tablet keeps its choice locally and sends it with each sale.
+  if (!cfg.enabled || req.headers.get(ACCESS_HEADER) === "ip") return NextResponse.json({ ok: true, device: null });
 
   const name = deviceFromHeaders(req.headers);
   const device = cfg.devices.find((d) => d.name === name);

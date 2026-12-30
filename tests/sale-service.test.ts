@@ -158,6 +158,16 @@ describe("sale service", () => {
     expect(calls.started).toBe(1);
   });
 
+  it("a cancel reported by SumUp (Solo) after one decline: no further retry, ends 'cancelled', not 'declined'", async () => {
+    const { svc, calls } = setup([declined, { status: "failed", reason: "cancelled" }]);
+    const r = await svc.start(voucherReq());
+    if (!r.ok) throw new Error();
+    expect((await svc.poll(r.sale.id))!.attempt).toBe(2); // the decline was retried once
+    const s = await svc.poll(r.sale.id);
+    expect([s!.status, s!.lastError, s!.attempt]).toEqual(["failed", "cancelled", 2]);
+    expect(calls.started).toBe(2);
+  });
+
   it("host cancel with a still-pending result stays paying and settles on the next poll without retry", async () => {
     const { svc, calls } = setup([{ status: "pending" }, declined]);
     const r = await svc.start(voucherReq());
@@ -211,5 +221,25 @@ describe("giveaway (Tote bag promo)", () => {
     expect(r.ok && r.sale.totalCents).toBe(1000);
     expect(r.ok && r.sale.status).toBe("paying");
     expect(calls.started).toBe(1);
+  });
+
+  it("above the SumUp cap: refused before anything is logged, charged or booked (test limit EUR 1)", async () => {
+    const store: Sale[] = [];
+    const log: SaleLog = { create: async (x) => void store.push(x), update: async () => {}, get: async () => null, findByClientSaleId: async () => null };
+    let started = 0;
+    const svc = createSaleService({
+      freshCatalogue: async () => catalogue,
+      payment: { name: "demo", startCheckout: async () => (started++, { checkoutId: "co" }), getResult: async () => ({ status: "pending" }), cancel: async () => {} },
+      orders: { book: async () => { throw new Error("must not book"); }, issuedVouchers: async () => [] },
+      log,
+      guests: { emailFor: async () => "guest@example.com" },
+      bookings: async () => null,
+      newId: () => "s",
+      maxAmountCents: 100,
+    });
+    const r = await svc.start(voucherReq());
+    expect(r).toEqual({ ok: false, error: "above_cap", capCents: 100 });
+    expect(store).toHaveLength(0);
+    expect(started).toBe(0);
   });
 });
