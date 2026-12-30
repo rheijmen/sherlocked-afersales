@@ -782,3 +782,23 @@ Example (fake values):
 - Extras OS ignores: `status`, `reason` (connected | battery_low | not_connected | unknown), `error`
   (unknown only: no_status | not_configured | timeout | unreachable | http_<code>), `firmware_version`,
   `cached`. Per-Solo `asked_at` is null only when SumUp is not configured.
+
+## Switch-off test, Vault-Architect (Rik, 2026-12-30)
+
+Read-only GET status every 15 s, 16:07Z-16:20Z (log: 53 reads). Rik switched the Solo off at 17:07 and
+on at 17:12 Amsterdam time (16:07Z / 16:12Z).
+
+| Time (Z) | status | battery | last_activity |
+|---|---|---|---|
+| 16:07:06 | ONLINE | 100 | 14:29:00 |
+| 16:07:24 (first read after switch-off) | OFFLINE | 100 | 14:29:00 |
+| ... until 16:13:25 | OFFLINE | 100 | 14:29:00 (old values kept) |
+| 16:13:39 | OFFLINE | 99.63 | 16:13:39 (Solo reported after boot) |
+| 16:13:55 | ONLINE | 99.63 | 16:13:39 |
+| ... until 16:20:10 | ONLINE | 99.63 | 16:13:39 |
+
+Conclusion: SumUp shows OFFLINE within about 18 s of switching off, so OFFLINE is a reliable "off" signal
+and the red light is right. Back on: ONLINE about 1.5-2 min after pressing the button (boot), with a
+fresh last_activity and battery. While OFFLINE, SumUp keeps the last battery and last_activity.
+In the app: the rail lamp blinks after two bad readings (background every 60 s, then 8 s), so at most
+about 70 s after switching off; it goes out within about 8 s after SumUp says ONLINE again.
