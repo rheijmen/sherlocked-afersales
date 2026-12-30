@@ -1,8 +1,9 @@
 // The Solo's status light (Rik, 2026-12-15 / 2026-12-30), from SumUp's reader status
 // (GET .../readers/{id}/status: data.status ONLINE/OFFLINE, battery_level 0-100, connection_type,
 // last_activity). SumUp gives no "charging" field, and OFFLINE keeps the last state, so it cannot tell
-// "battery empty" from "no network". ONLINE is not proof of life either: an empty Solo was seen ONLINE
-// with last_activity hours old (Alchemist, 1.8%, 2026-12-30).
+// "battery empty" from "no network". Every value is the LAST one the Solo sent: a battery level with an
+// old last_activity says nothing about the battery now (Alchemist, 2026-12-30: SumUp kept 1.8% from 08:26
+// while the Solo was at 100%). So only a recent reading (isRecent) can make the light orange.
 // One source for the light, its words, the help steps and the rail alarm: the menu row, the card
 // reader modal, the payment error, Help and the rail all use these functions.
 
@@ -11,10 +12,10 @@ export const LOW_BATTERY_PERCENT = 20;
 /** Once low, it counts as low until the level reaches this (no flicker around 20). */
 export const LOW_BATTERY_CLEAR_PERCENT = 25;
 /**
- * last_activity older than this counts as silent. SumUp documents no heartbeat, and read-only samples
- * (2026-12-30, docs/streams/app.md "Solo last_activity samples") showed a healthy idle Solo (98%, Wi-Fi)
- * with an unchanged last_activity for the whole sample. So silence alone is normal and never alarms;
- * it only turns a low battery into red (the empty Alchemist: 1.8%, ONLINE, silent 2 h).
+ * A reading older than this is old: its battery level never makes the light orange or red, and the
+ * screens show when it was measured. SumUp documents no heartbeat; read-only samples (2026-12-30,
+ * docs/streams/app.md "Solo last_activity samples") showed a healthy idle Solo silent for hours, and
+ * GET settings does not renew the reading. Silence alone is normal and never alarms.
  */
 export const STALE_ACTIVITY_MS = 30 * 60 * 1000;
 
@@ -54,12 +55,27 @@ export function isRecent(lastActivity: string | null | undefined, now = Date.now
 }
 
 /**
- * - no Solo chosen, SumUp says OFFLINE, or ONLINE but silent with a low battery: red "Niet verbonden"
- *   (ONLINE, silent, good battery = a normal idle Solo: green)
+ * When an old reading was taken, in Amsterdam time: "09:26" today, "29-12 09:26" on another day.
+ * Null when the reading is recent or its time is unknown: then the percentage stands on its own.
+ */
+export function oldReadingTime(lastActivity: string | null | undefined, now = Date.now()): string | null {
+  if (!isSilent(lastActivity, now)) return null;
+  const parts = (t: number) => {
+    const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hourCycle: "h23", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(t));
+    const get = (type: string) => p.find((x) => x.type === type)?.value ?? "";
+    return { day: `${get("day")}-${get("month")}`, time: `${get("hour")}:${get("minute")}` };
+  };
+  const at = parts(Date.parse(lastActivity as string));
+  return at.day === parts(now).day ? at.time : `${at.day} ${at.time}`;
+}
+
+/**
+ * - no Solo chosen, or SumUp says OFFLINE: red "Niet verbonden"
  * - the chosen Solo is no longer paired: red "Niet meer gekoppeld"
  * - the iPad has no internet: red "iPad heeft geen internet" (never blamed on the Solo)
- * - online, battery low (hysteresis 20/25): orange "Batterij bijna leeg"
- * - online otherwise: green "Verbonden"
+ * - online, a RECENT reading with a low battery (hysteresis 20/25): orange "Batterij bijna leeg"
+ * - online otherwise, also with an old low reading: green "Verbonden" (screens show the reading's time
+ *   and "Kijk op de Solo"; never an alarm on an old value)
  * - status call failed or no status (firmware below 3.3.39.0, demo): grey "Onbekend" (no alarm)
  */
 export function soloLight(hasReader: boolean, live: ReaderLive | undefined, failed: boolean, ctx: SoloContext = {}): SoloLight {
@@ -69,9 +85,8 @@ export function soloLight(hasReader: boolean, live: ReaderLive | undefined, fail
   if (ctx.unpaired) return { color: "red", label: "unpaired" };
   if (!live) return { color: "grey", label: "unknown" };
   if (!live.online) return { color: "red", label: "not_connected" };
-  const low = isLowBattery(live.batteryLevel, ctx.wasLow);
-  if (low && isSilent(live.lastActivity, ctx.now)) return { color: "red", label: "not_connected" };
-  if (low) return { color: "orange", label: "battery_low", batteryLevel: live.batteryLevel as number };
+  if (isRecent(live.lastActivity, ctx.now) && isLowBattery(live.batteryLevel, ctx.wasLow))
+    return { color: "orange", label: "battery_low", batteryLevel: live.batteryLevel as number };
   return { color: "green", label: "connected" };
 }
 
