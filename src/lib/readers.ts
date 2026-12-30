@@ -38,7 +38,8 @@ async function merchantCode(): Promise<string> {
   const fromEnv = (process.env.SUMUP_MERCHANT_CODE ?? "").trim();
   if (fromEnv) return fromEnv;
   if (merchantCache) return merchantCache;
-  const r = await fetch(`${SUMUP}/v0.1/me`, { headers: headers(), cache: "no-store" });
+  // Short: it is one small call, and OS needs its whole answer within 8 s (only when the env var is missing).
+  const r = await fetch(`${SUMUP}/v0.1/me`, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(2000) });
   if (r.status === 401 || r.status === 403) throw new ReadersError(describeKeyRefusal(r.status), "not_configured");
   if (!r.ok) throw new ReadersError(`SumUp /v0.1/me HTTP ${r.status}`, "unreachable");
   const code = ((await r.json()) as { merchant_profile?: { merchant_code?: string } }).merchant_profile?.merchant_code;
@@ -50,11 +51,15 @@ async function merchantCode(): Promise<string> {
 const usesSumUp = () => serverEnv().dataMode === "live" || !!process.env.SUMUP_MERCHANT_CODE || !!sumUpApiKey();
 
 /** Readers a tablet may pick. Demo mode without SumUp settings: two demo readers. */
-export async function pairedReaders(): Promise<PairedReader[]> {
+export async function pairedReaders(opts: { timeoutMs?: number } = {}): Promise<PairedReader[]> {
   if (!usesSumUp()) return DEMO_READERS;
   let res: Response;
   try {
-    res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers`, { headers: headers(), cache: "no-store" });
+    res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers`, {
+      headers: headers(),
+      cache: "no-store",
+      ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
+    });
   } catch (e) {
     if (e instanceof ReadersError) throw e;
     throw new ReadersError(`SumUp not reachable: ${e instanceof Error ? e.message : String(e)}`, "unreachable");
@@ -90,13 +95,13 @@ export type ReaderStatusRead = { ok: true; live: ReaderLiveStatus } | { ok: fals
  * Last known status of a reader: GET /v0.1/merchants/{code}/readers/{id}/status (SumUp "Get a Reader
  * Status", read-only; data.status ONLINE/OFFLINE, data.battery_level 0-100; Solo firmware >= 3.3.39.0).
  */
-export async function readReaderStatus(readerId: string): Promise<ReaderStatusRead> {
+export async function readReaderStatus(readerId: string, opts: { timeoutMs?: number } = {}): Promise<ReaderStatusRead> {
   if (!usesSumUp()) return { ok: false, reason: "not_configured" };
   try {
     const res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers/${encodeURIComponent(readerId)}/status`, {
       headers: headers(),
       cache: "no-store",
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 4000),
     });
     if (!res.ok) return { ok: false, reason: `http_${res.status}` };
     const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string; connection_type?: string; last_activity?: string; firmware_version?: string } }).data;

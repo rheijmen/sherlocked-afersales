@@ -6,7 +6,7 @@ vi.mock("@/lib/ip-allowlist-os", () => ({ readOsIpWhitelist: async () => null })
 
 import { proxy } from "@/proxy";
 import { isOsStatusRequest, OS_STATUS_PATH } from "@/lib/os-status-path";
-import { checkOsSecret, osStatus, resetOsStatusCache, OS_STATUS_CACHE_MS } from "@/lib/os-status";
+import { checkOsSecret, osStatus, resetOsStatusCache, OS_LIST_TIMEOUT_MS, OS_STATUS_CACHE_MS, OS_STATUS_TIMEOUT_MS } from "@/lib/os-status";
 import type { ReaderStatusRead } from "@/lib/readers";
 
 // OS reads the Solo status server to server (Rik, 2026-12-30).
@@ -65,7 +65,7 @@ describe("x-os-secret", () => {
   });
 });
 
-describe("GET /api/readers/status body", () => {
+describe("GET /api/readers/status body (OS PR 103 shape)", () => {
   const now = Date.parse("2026-12-30T13:00:00Z");
   const env = { OS_STATUS_SECRET: SECRET };
   const readers = async () => [
@@ -79,10 +79,17 @@ describe("GET /api/readers/status body", () => {
     rdr_X: { ok: false, reason: "timeout" },
   };
   let calls = 0;
-  const deps = () => ({ env, now: () => now, pairedReaders: readers, readReaderStatus: async (id: string) => (calls++, reads[id]) });
+  let timeouts: (number | undefined)[] = [];
+  const deps = (t = now) => ({
+    env,
+    now: () => t,
+    pairedReaders: async (o: { timeoutMs?: number }) => (timeouts.push(o.timeoutMs), readers()),
+    readReaderStatus: async (id: string, o: { timeoutMs?: number }) => (calls++, timeouts.push(o.timeoutMs), reads[id]),
+  });
   beforeEach(() => {
     resetOsStatusCache();
     calls = 0;
+    timeouts = [];
   });
 
   it("404 when off, 401 without or with a wrong secret; no SumUp call then", async () => {
@@ -92,39 +99,61 @@ describe("GET /api/readers/status body", () => {
     expect(calls).toBe(0);
   });
 
-  it("per Solo: light and reason from solo-light, raw values, read time; one failure stays its own", async () => {
+  it("emits exactly OS's fields: asked_at, readers[id, name, battery_level, connection_type, last_activity, asked_at, light]", async () => {
     const r = await osStatus(SECRET, deps());
     expect(r.status).toBe(200);
-    const list = r.body.readers as Record<string, unknown>[];
-    expect(list.map((x) => [x.name, x.light, x.reason, x.error])).toEqual([
-      ["Alchemist", "green", "connected", null], // old 2% reading: never an alarm
-      ["Vault-Architect", "orange", "battery_low", null],
-      ["Spare", "grey", "unknown", "timeout"],
-    ]);
-    expect(list[0]).toEqual({
+    const body = r.body as { asked_at: string; readers: Record<string, unknown>[] };
+    expect(body.asked_at).toBe("2026-12-30T13:00:00.000Z");
+    const OS_FIELDS = ["id", "name", "battery_level", "connection_type", "last_activity", "asked_at", "light"];
+    for (const x of body.readers) {
+      for (const f of OS_FIELDS) expect(x, f).toHaveProperty(f);
+      expect(["green", "orange", "red", "unknown"]).toContain(x.light);
+      expect(x.battery_level === null || (typeof x.battery_level === "number" && x.battery_level >= 0 && x.battery_level <= 100)).toBe(true);
+      expect(x).not.toHaveProperty("raw");
+      for (const v of Object.values(x)) expect(v === null || typeof v !== "object").toBe(true); // flat
+    }
+    expect(body.readers[0]).toEqual({
       id: "rdr_A",
       name: "Alchemist",
-      light: "green",
+      battery_level: 2,
+      connection_type: null,
+      last_activity: "2026-12-30T08:26:29Z",
+      asked_at: "2026-12-30T13:00:00.000Z",
+      light: "green", // an old 2% reading never alarms
+      status: "ONLINE",
       reason: "connected",
       error: null,
-      raw: { status: "ONLINE", batteryLevel: 2, lastActivity: "2026-12-30T08:26:29Z", connectionType: null, firmwareVersion: "3.3.44.1" },
-      readAt: "2026-12-30T13:00:00.000Z",
+      firmware_version: "3.3.44.1",
     });
+    expect(body.readers.map((x) => [x.name, x.light, x.error])).toEqual([
+      ["Alchemist", "green", null],
+      ["Vault-Architect", "orange", null],
+      ["Spare", "unknown", "timeout"], // one failure stays its own, never hides the others
+    ]);
     expect(JSON.stringify(r.body)).not.toMatch(/merchant|passcode|menu_lock|secret/i);
   });
 
-  it("caches 30 s: a second call within the window does not call SumUp", async () => {
+  it("timeouts fit OS's 8 s: list 2.5 s, then the Solos in parallel at 3 s each", async () => {
+    await osStatus(SECRET, deps());
+    expect(timeouts).toEqual([OS_LIST_TIMEOUT_MS, OS_STATUS_TIMEOUT_MS, OS_STATUS_TIMEOUT_MS, OS_STATUS_TIMEOUT_MS]);
+    expect(OS_LIST_TIMEOUT_MS + OS_STATUS_TIMEOUT_MS).toBeLessThanOrEqual(6000);
+  });
+
+  it("caches 30 s; a cached answer keeps the asked_at of its round", async () => {
     await osStatus(SECRET, deps());
     expect(calls).toBe(3);
-    const again = await osStatus(SECRET, deps());
+    const again = await osStatus(SECRET, deps(now + 20_000));
     expect(again.body.cached).toBe(true);
+    expect(again.body.asked_at).toBe("2026-12-30T13:00:00.000Z");
+    expect((again.body.readers as { asked_at: string }[])[0].asked_at).toBe("2026-12-30T13:00:00.000Z");
     expect(calls).toBe(3);
-    const later = await osStatus(SECRET, { ...deps(), now: () => now + OS_STATUS_CACHE_MS + 1 });
+    const later = await osStatus(SECRET, deps(now + OS_STATUS_CACHE_MS + 1));
     expect(later.body.cached).toBe(false);
     expect(calls).toBe(6);
   });
 
-  it("the paired list failing is a 502 without details", async () => {
+  it("never a 200 with an empty list: no paired Solo or an unreadable list is a 502", async () => {
+    expect(await osStatus(SECRET, { ...deps(), pairedReaders: async () => [] })).toEqual({ status: 502, body: { error: "no_paired_readers" } });
     const r = await osStatus(SECRET, { ...deps(), pairedReaders: async () => Promise.reject(Object.assign(new Error("x"), { kind: "unreachable" })) });
     expect(r).toEqual({ status: 502, body: { error: "sumup_unreachable" } });
   });

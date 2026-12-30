@@ -9,6 +9,6 @@ export const dynamic = "force-dynamic";
 // wrong or missing = 401. The proxy lets exactly this path through the IP whitelist, GET only.
 // Never calls SumUp's settings endpoint. Cached 30 s per server instance; the response is no-store.
 export async function GET(req: Request) {
-  const r = await osStatus(req.headers.get("x-os-secret"), { pairedReaders, readReaderStatus });
+  const r = await osStatus(req.headers.get("x-os-secret"), { pairedReaders: (o) => pairedReaders(o), readReaderStatus: (id, o) => readReaderStatus(id, o) });
   return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } });
 }

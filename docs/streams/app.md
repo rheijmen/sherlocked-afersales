@@ -743,37 +743,42 @@ the earlier rule (low battery + silent = red) blinked red on that iPad.
 
 ## OS reads the Solo status: GET /api/readers/status (Rik, 2026-12-30)
 
-Server to server, for OS (messages to Marcello). Release patch: docs/patches/os-solo-status-release-72aaad1.patch.
+Server to server, for OS (messages to Marcello); shape fixed by OS PR 103. Release patch:
+docs/patches/os-solo-status-release-72aaad1.patch (v2, OS field names).
 
 - Auth: header `x-os-secret` must equal env `OS_STATUS_SECRET` (SHA-256 both, timingSafeEqual). Env not set:
   404 `{"error":"not_found"}` (endpoint off). Missing or wrong header: 401 `{"error":"unauthorized"}`.
 - Proxy: exactly `GET /api/readers/status` skips the device and IP checks. `/api/readers/status/`,
   `/api/readers/status/x`, `/api/readers/STATUS`, HEAD/POST/DELETE and every other route keep the gate.
 - 30 s cache per server instance; `Cache-Control: no-store` on every answer. Never calls the settings endpoint.
-- Light and reason come from lib/solo-light (same rules as the iPads). `batteryLevel` is rounded to a
-  whole percent (shared parser; 99.83 -> 100). Every raw value is SumUp's last known state, from
-  `lastActivity`, not from `readAt`.
+- Time budget (OS gives up after 8 s, no redirects): /me 2 s (only without SUMUP_MERCHANT_CODE, then
+  cached), list 2.5 s, then every Solo in parallel at 3 s. One Solo timing out is its own "unknown" entry.
+- Never a 200 with an empty list: no paired Solo = 502 `{"error":"no_paired_readers"}`; list unreadable =
+  502 `{"error":"sumup_unreachable"}` or `{"error":"sumup_not_configured"}`.
+- `light` and `reason` come from lib/solo-light (same rules as the iPads; grey is "unknown" on the wire).
+  `battery_level` is rounded to a whole percent (99.83 -> 100). All values are SumUp's last known state as
+  of `last_activity`. `asked_at` is when SumUp was asked (a cached answer keeps its round's time).
 
 Example (fake values):
 
 ```json
 {
+  "asked_at": "2026-12-30T13:00:00.000Z",
   "cached": false,
   "readers": [
-    { "id": "rdr_EXAMPLE1", "name": "Alchemist", "light": "green", "reason": "connected", "error": null,
-      "raw": { "status": "ONLINE", "batteryLevel": 2, "lastActivity": "2026-12-30T08:26:29Z", "connectionType": "Wi-Fi", "firmwareVersion": "3.3.44.1" },
-      "readAt": "2026-12-30T13:00:00.000Z" },
-    { "id": "rdr_EXAMPLE2", "name": "Vault-Architect", "light": "red", "reason": "not_connected", "error": null,
-      "raw": { "status": "OFFLINE", "batteryLevel": 40, "lastActivity": "2026-12-30T12:10:00Z", "connectionType": "Wi-Fi", "firmwareVersion": "3.3.44.1" },
-      "readAt": "2026-12-30T13:00:00.000Z" },
-    { "id": "rdr_EXAMPLE3", "name": "Spare", "light": "grey", "reason": "unknown", "error": "timeout",
-      "raw": { "status": null, "batteryLevel": null, "lastActivity": null, "connectionType": null, "firmwareVersion": null },
-      "readAt": "2026-12-30T13:00:00.000Z" }
+    { "id": "rdr_EXAMPLE1", "name": "Alchemist", "battery_level": 2, "connection_type": "Wi-Fi",
+      "last_activity": "2026-12-30T08:26:29Z", "asked_at": "2026-12-30T13:00:00.000Z", "light": "green",
+      "status": "ONLINE", "reason": "connected", "error": null, "firmware_version": "3.3.44.1" },
+    { "id": "rdr_EXAMPLE2", "name": "Vault-Architect", "battery_level": 40, "connection_type": "Wi-Fi",
+      "last_activity": "2026-12-30T12:10:00Z", "asked_at": "2026-12-30T13:00:00.000Z", "light": "red",
+      "status": "OFFLINE", "reason": "not_connected", "error": null, "firmware_version": "3.3.44.1" },
+    { "id": "rdr_EXAMPLE3", "name": "Spare", "battery_level": null, "connection_type": null,
+      "last_activity": null, "asked_at": "2026-12-30T13:00:00.000Z", "light": "unknown",
+      "status": null, "reason": "unknown", "error": "timeout", "firmware_version": null }
   ]
 }
 ```
 
-- `light`: green | orange | red | grey. `reason`: connected | battery_low | not_connected | unknown
-  (unpaired and ipad_offline do not occur here: the list holds only paired Solos and this is server side).
-- `error` (grey only): no_status | not_configured | timeout | unreachable | http_<code>.
-- Whole list unreadable: 502 `{"error":"sumup_unreachable"}` or `{"error":"sumup_not_configured"}`.
+- Extras OS ignores: `status`, `reason` (connected | battery_low | not_connected | unknown), `error`
+  (unknown only: no_status | not_configured | timeout | unreachable | http_<code>), `firmware_version`,
+  `cached`. Per-Solo `asked_at` is null only when SumUp is not configured.

@@ -1,32 +1,38 @@
-From 470b0b900f8f10c5e8a6705fd6cb85b400b81f3d Mon Sep 17 00:00:00 2001
+From de8920358bee8995e63a7f2015dcb733251a7da2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 30 Dec 2026 14:04:36 +0000
 Subject: [PATCH] OS reads the Solo status: GET /api/readers/status (server to
  server)
 
+Contract of OS PR 103: { asked_at, readers: [{ id, name, battery_level,
+connection_type, last_activity, asked_at, light: green|orange|red|unknown }] }
+plus flat extras (status, reason, error, firmware_version, cached).
+
 - Header x-os-secret vs env OS_STATUS_SECRET (SHA-256 + timingSafeEqual);
   not set = 404 (off), missing or wrong = 401. Never logged.
 - Proxy: exactly GET /api/readers/status skips the device and IP checks;
   look-alike paths and other methods keep the gate (tests).
-- Per paired Solo: id, name, light and reason from lib/solo-light, raw SumUp
-  values (status, batteryLevel, lastActivity, connectionType,
-  firmwareVersion) and readAt. A failed status read is that Solo's own grey
-  entry with an error reason. 30 s cache per instance; response no-store.
-  No merchant code, no settings endpoint.
-- readers.ts: readReaderStatus() returns the reason a status is missing;
-  readerStatus() keeps its old contract on top of it.
+- Light and reason from lib/solo-light (grey is 'unknown' on the wire). A
+  failed status read is that Solo's own 'unknown' entry with an error.
+- asked_at is when SumUp was asked; a cached answer (30 s per instance) keeps
+  its round's time. No paired Solo or an unreadable list: 502, never an empty
+  200. Response no-store. No merchant code, no settings endpoint.
+- Fits OS's 8 s: /me 2 s (only without SUMUP_MERCHANT_CODE, then cached),
+  list 2.5 s, then all Solos in parallel at 3 s each.
+- readers.ts: readReaderStatus() returns the reason a status is missing and
+  takes a timeout; readerStatus() keeps its old contract on top of it.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
 ---
  src/app/api/readers/status/route.ts |  14 +++
  src/lib/os-status-path.ts           |   7 ++
- src/lib/os-status.ts                |  89 +++++++++++++++++++
- src/lib/readers.ts                  |  51 +++++++----
+ src/lib/os-status.ts                | 109 +++++++++++++++++++
+ src/lib/readers.ts                  |  64 +++++++----
  src/proxy.ts                        |   7 +-
  tests/device-gate.test.ts           |   5 +-
- tests/os-status.test.ts             | 131 ++++++++++++++++++++++++++++
- 7 files changed, 285 insertions(+), 19 deletions(-)
+ tests/os-status.test.ts             | 160 ++++++++++++++++++++++++++++
+ 7 files changed, 343 insertions(+), 23 deletions(-)
  create mode 100644 src/app/api/readers/status/route.ts
  create mode 100644 src/lib/os-status-path.ts
  create mode 100644 src/lib/os-status.ts
@@ -34,7 +40,7 @@ Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
 
 diff --git a/src/app/api/readers/status/route.ts b/src/app/api/readers/status/route.ts
 new file mode 100644
-index 0000000..5d36563
+index 0000000..0a3467b
 --- /dev/null
 +++ b/src/app/api/readers/status/route.ts
 @@ -0,0 +1,14 @@
@@ -49,7 +55,7 @@ index 0000000..5d36563
 +// wrong or missing = 401. The proxy lets exactly this path through the IP whitelist, GET only.
 +// Never calls SumUp's settings endpoint. Cached 30 s per server instance; the response is no-store.
 +export async function GET(req: Request) {
-+  const r = await osStatus(req.headers.get("x-os-secret"), { pairedReaders, readReaderStatus });
++  const r = await osStatus(req.headers.get("x-os-secret"), { pairedReaders: (o) => pairedReaders(o), readReaderStatus: (id, o) => readReaderStatus(id, o) });
 +  return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } });
 +}
 diff --git a/src/lib/os-status-path.ts b/src/lib/os-status-path.ts
@@ -67,10 +73,10 @@ index 0000000..5c58774
 +export const isOsStatusRequest = (method: string, pathname: string): boolean => method === "GET" && pathname === OS_STATUS_PATH;
 diff --git a/src/lib/os-status.ts b/src/lib/os-status.ts
 new file mode 100644
-index 0000000..d4ed820
+index 0000000..71afac3
 --- /dev/null
 +++ b/src/lib/os-status.ts
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,109 @@
 +import "server-only";
 +import { createHash, timingSafeEqual } from "node:crypto";
 +import { soloLight, type SoloLight } from "@/lib/solo-light";
@@ -94,77 +100,125 @@ index 0000000..d4ed820
 +  return timingSafeEqual(a, b) ? "ok" : "denied";
 +}
 +
++/** Per-call SumUp timeouts for OS (it gives up after 8 s): list 2.5 s, then every Solo in parallel 3 s. */
++export const OS_LIST_TIMEOUT_MS = 2_500;
++export const OS_STATUS_TIMEOUT_MS = 3_000;
++
++/**
++ * One Solo as OS PR 103 reads it (fixed snake_case names; extra fields are ignored by OS). grey is
++ * "unknown" on the wire. Every value is SumUp's last known state, as of last_activity.
++ */
 +export type OsSoloStatus = {
 +  id: string;
 +  name: string;
-+  light: SoloLight["color"];
++  battery_level: number | null;
++  connection_type: string | null;
++  last_activity: string | null;
++  /** When SumUp was asked for this Solo (for a cached answer: that round). Null when it was not asked. */
++  asked_at: string | null;
++  light: "green" | "orange" | "red" | "unknown";
++  // Extras (OS ignores them):
++  status: "ONLINE" | "OFFLINE" | null;
 +  reason: SoloLight["label"];
-+  /** Why there is no status (light grey): no_status, timeout, unreachable, http_404, ... Null when read. */
++  /** Why there is no status (light unknown): no_status, not_configured, timeout, unreachable, http_404, ... */
 +  error: string | null;
-+  raw: { status: "ONLINE" | "OFFLINE" | null; batteryLevel: number | null; lastActivity: string | null; connectionType: string | null; firmwareVersion: string | null };
-+  readAt: string;
++  firmware_version: string | null;
 +};
 +
-+/** One entry per paired Solo; a failed status read stays that Solo's own grey entry. */
-+export function osSoloStatus(reader: PairedReader, read: ReaderStatusRead, now: number): OsSoloStatus {
++/** One entry per paired Solo; a failed status read stays that Solo's own "unknown" entry. */
++export function osSoloStatus(reader: PairedReader, read: ReaderStatusRead, askedAt: number, now: number): OsSoloStatus {
 +  const live = read.ok ? read.live : null;
 +  const light = soloLight(true, live, false, { now });
 +  return {
 +    id: reader.id,
 +    name: reader.name,
-+    light: light.color,
++    battery_level: live?.batteryLevel ?? null,
++    connection_type: live?.connectionType ?? null,
++    last_activity: live?.lastActivity ?? null,
++    asked_at: !read.ok && read.reason === "not_configured" ? null : new Date(askedAt).toISOString(),
++    light: light.color === "grey" ? "unknown" : light.color,
++    status: live ? (live.online ? "ONLINE" : "OFFLINE") : null,
 +    reason: light.label,
 +    error: read.ok ? null : read.reason,
-+    raw: {
-+      status: live ? (live.online ? "ONLINE" : "OFFLINE") : null,
-+      batteryLevel: live?.batteryLevel ?? null,
-+      lastActivity: live?.lastActivity ?? null,
-+      connectionType: live?.connectionType ?? null,
-+      firmwareVersion: live?.firmwareVersion ?? null,
-+    },
-+    readAt: new Date(now).toISOString(),
++    firmware_version: live?.firmwareVersion ?? null,
 +  };
 +}
 +
 +type Deps = {
-+  pairedReaders: () => Promise<PairedReader[]>;
-+  readReaderStatus: (id: string) => Promise<ReaderStatusRead>;
++  pairedReaders: (opts: { timeoutMs?: number }) => Promise<PairedReader[]>;
++  readReaderStatus: (id: string, opts: { timeoutMs?: number }) => Promise<ReaderStatusRead>;
 +  now?: () => number;
 +  env?: Record<string, string | undefined>;
 +};
 +
-+let cache: { at: number; readers: OsSoloStatus[] } | null = null;
++let cache: { at: number; body: { asked_at: string; readers: OsSoloStatus[] } } | null = null;
 +/** Tests only. */
 +export const resetOsStatusCache = () => {
 +  cache = null;
 +};
 +
-+/** The whole answer of GET /api/readers/status (the route only turns it into a response). */
++/**
++ * The whole answer of GET /api/readers/status (the route only turns it into a response).
++ * Never a 200 with an empty list: no paired Solo, or the list unreadable, is a 502.
++ */
 +export async function osStatus(secretHeader: string | null, deps: Deps): Promise<{ status: number; body: Record<string, unknown> }> {
 +  const auth = checkOsSecret(secretHeader, deps.env);
 +  if (auth === "off") return { status: 404, body: { error: "not_found" } };
 +  if (auth === "denied") return { status: 401, body: { error: "unauthorized" } };
 +  const now = deps.now ?? Date.now;
 +  const t = now();
-+  if (cache && t - cache.at < OS_STATUS_CACHE_MS) return { status: 200, body: { cached: true, readers: cache.readers } };
++  if (cache && t - cache.at < OS_STATUS_CACHE_MS) return { status: 200, body: { ...cache.body, cached: true } };
 +  let readers: PairedReader[];
 +  try {
-+    readers = await deps.pairedReaders();
++    readers = await deps.pairedReaders({ timeoutMs: OS_LIST_TIMEOUT_MS });
 +  } catch (e) {
 +    const kind = e instanceof Error && "kind" in e ? String((e as { kind: unknown }).kind) : "unreachable";
 +    console.error("os reader status failed", { kind });
 +    return { status: 502, body: { error: kind === "not_configured" ? "sumup_not_configured" : "sumup_unreachable" } };
 +  }
-+  const reads = await Promise.all(readers.map((r) => deps.readReaderStatus(r.id).catch((): ReaderStatusRead => ({ ok: false, reason: "unreachable" }))));
-+  const list = readers.map((r, i) => osSoloStatus(r, reads[i], now()));
-+  cache = { at: t, readers: list };
-+  return { status: 200, body: { cached: false, readers: list } };
++  if (!readers.length) return { status: 502, body: { error: "no_paired_readers" } };
++  const askedAt = now();
++  const reads = await Promise.all(
++    readers.map((r) => deps.readReaderStatus(r.id, { timeoutMs: OS_STATUS_TIMEOUT_MS }).catch((): ReaderStatusRead => ({ ok: false, reason: "unreachable" }))),
++  );
++  const done = now();
++  const body = { asked_at: new Date(askedAt).toISOString(), readers: readers.map((r, i) => osSoloStatus(r, reads[i], askedAt, done)) };
++  cache = { at: t, body };
++  return { status: 200, body: { ...body, cached: false } };
 +}
 diff --git a/src/lib/readers.ts b/src/lib/readers.ts
-index 48479c2..9ba315f 100644
+index 48479c2..f84348d 100644
 --- a/src/lib/readers.ts
 +++ b/src/lib/readers.ts
-@@ -74,34 +74,53 @@ export async function isPairedReader(id: unknown): Promise<boolean> {
+@@ -38,7 +38,8 @@ async function merchantCode(): Promise<string> {
+   const fromEnv = (process.env.SUMUP_MERCHANT_CODE ?? "").trim();
+   if (fromEnv) return fromEnv;
+   if (merchantCache) return merchantCache;
+-  const r = await fetch(`${SUMUP}/v0.1/me`, { headers: headers(), cache: "no-store" });
++  // Short: it is one small call, and OS needs its whole answer within 8 s (only when the env var is missing).
++  const r = await fetch(`${SUMUP}/v0.1/me`, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(2000) });
+   if (r.status === 401 || r.status === 403) throw new ReadersError(describeKeyRefusal(r.status), "not_configured");
+   if (!r.ok) throw new ReadersError(`SumUp /v0.1/me HTTP ${r.status}`, "unreachable");
+   const code = ((await r.json()) as { merchant_profile?: { merchant_code?: string } }).merchant_profile?.merchant_code;
+@@ -50,11 +51,15 @@ async function merchantCode(): Promise<string> {
+ const usesSumUp = () => serverEnv().dataMode === "live" || !!process.env.SUMUP_MERCHANT_CODE || !!sumUpApiKey();
+ 
+ /** Readers a tablet may pick. Demo mode without SumUp settings: two demo readers. */
+-export async function pairedReaders(): Promise<PairedReader[]> {
++export async function pairedReaders(opts: { timeoutMs?: number } = {}): Promise<PairedReader[]> {
+   if (!usesSumUp()) return DEMO_READERS;
+   let res: Response;
+   try {
+-    res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers`, { headers: headers(), cache: "no-store" });
++    res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers`, {
++      headers: headers(),
++      cache: "no-store",
++      ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
++    });
+   } catch (e) {
+     if (e instanceof ReadersError) throw e;
+     throw new ReadersError(`SumUp not reachable: ${e instanceof Error ? e.message : String(e)}`, "unreachable");
+@@ -74,34 +79,53 @@ export async function isPairedReader(id: unknown): Promise<boolean> {
  }
  
  /** state: what the Solo shows (IDLE, WAITING_FOR_CARD, WAITING_FOR_PIN, ...), null when not reported. */
@@ -188,13 +242,14 @@ index 48479c2..9ba315f 100644
   */
 -export async function readerStatus(readerId: string): Promise<ReaderLiveStatus | null> {
 -  if (!usesSumUp()) return null;
-+export async function readReaderStatus(readerId: string): Promise<ReaderStatusRead> {
++export async function readReaderStatus(readerId: string, opts: { timeoutMs?: number } = {}): Promise<ReaderStatusRead> {
 +  if (!usesSumUp()) return { ok: false, reason: "not_configured" };
    try {
      const res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers/${encodeURIComponent(readerId)}/status`, {
        headers: headers(),
        cache: "no-store",
-       signal: AbortSignal.timeout(4000),
+-      signal: AbortSignal.timeout(4000),
++      signal: AbortSignal.timeout(opts.timeoutMs ?? 4000),
      });
 -    if (!res.ok) return null;
 -    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string; connection_type?: string; last_activity?: string } }).data;
@@ -287,10 +342,10 @@ index 6356c20..df1b832 100644
    });
 diff --git a/tests/os-status.test.ts b/tests/os-status.test.ts
 new file mode 100644
-index 0000000..aa5019b
+index 0000000..9453983
 --- /dev/null
 +++ b/tests/os-status.test.ts
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,160 @@
 +import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 +import { NextRequest } from "next/server";
 +
@@ -299,7 +354,7 @@ index 0000000..aa5019b
 +
 +import { proxy } from "@/proxy";
 +import { isOsStatusRequest, OS_STATUS_PATH } from "@/lib/os-status-path";
-+import { checkOsSecret, osStatus, resetOsStatusCache, OS_STATUS_CACHE_MS } from "@/lib/os-status";
++import { checkOsSecret, osStatus, resetOsStatusCache, OS_LIST_TIMEOUT_MS, OS_STATUS_CACHE_MS, OS_STATUS_TIMEOUT_MS } from "@/lib/os-status";
 +import type { ReaderStatusRead } from "@/lib/readers";
 +
 +// OS reads the Solo status server to server (Rik, 2026-12-30).
@@ -358,7 +413,7 @@ index 0000000..aa5019b
 +  });
 +});
 +
-+describe("GET /api/readers/status body", () => {
++describe("GET /api/readers/status body (OS PR 103 shape)", () => {
 +  const now = Date.parse("2026-12-30T13:00:00Z");
 +  const env = { OS_STATUS_SECRET: SECRET };
 +  const readers = async () => [
@@ -372,10 +427,17 @@ index 0000000..aa5019b
 +    rdr_X: { ok: false, reason: "timeout" },
 +  };
 +  let calls = 0;
-+  const deps = () => ({ env, now: () => now, pairedReaders: readers, readReaderStatus: async (id: string) => (calls++, reads[id]) });
++  let timeouts: (number | undefined)[] = [];
++  const deps = (t = now) => ({
++    env,
++    now: () => t,
++    pairedReaders: async (o: { timeoutMs?: number }) => (timeouts.push(o.timeoutMs), readers()),
++    readReaderStatus: async (id: string, o: { timeoutMs?: number }) => (calls++, timeouts.push(o.timeoutMs), reads[id]),
++  });
 +  beforeEach(() => {
 +    resetOsStatusCache();
 +    calls = 0;
++    timeouts = [];
 +  });
 +
 +  it("404 when off, 401 without or with a wrong secret; no SumUp call then", async () => {
@@ -385,39 +447,61 @@ index 0000000..aa5019b
 +    expect(calls).toBe(0);
 +  });
 +
-+  it("per Solo: light and reason from solo-light, raw values, read time; one failure stays its own", async () => {
++  it("emits exactly OS's fields: asked_at, readers[id, name, battery_level, connection_type, last_activity, asked_at, light]", async () => {
 +    const r = await osStatus(SECRET, deps());
 +    expect(r.status).toBe(200);
-+    const list = r.body.readers as Record<string, unknown>[];
-+    expect(list.map((x) => [x.name, x.light, x.reason, x.error])).toEqual([
-+      ["Alchemist", "green", "connected", null], // old 2% reading: never an alarm
-+      ["Vault-Architect", "orange", "battery_low", null],
-+      ["Spare", "grey", "unknown", "timeout"],
-+    ]);
-+    expect(list[0]).toEqual({
++    const body = r.body as { asked_at: string; readers: Record<string, unknown>[] };
++    expect(body.asked_at).toBe("2026-12-30T13:00:00.000Z");
++    const OS_FIELDS = ["id", "name", "battery_level", "connection_type", "last_activity", "asked_at", "light"];
++    for (const x of body.readers) {
++      for (const f of OS_FIELDS) expect(x, f).toHaveProperty(f);
++      expect(["green", "orange", "red", "unknown"]).toContain(x.light);
++      expect(x.battery_level === null || (typeof x.battery_level === "number" && x.battery_level >= 0 && x.battery_level <= 100)).toBe(true);
++      expect(x).not.toHaveProperty("raw");
++      for (const v of Object.values(x)) expect(v === null || typeof v !== "object").toBe(true); // flat
++    }
++    expect(body.readers[0]).toEqual({
 +      id: "rdr_A",
 +      name: "Alchemist",
-+      light: "green",
++      battery_level: 2,
++      connection_type: null,
++      last_activity: "2026-12-30T08:26:29Z",
++      asked_at: "2026-12-30T13:00:00.000Z",
++      light: "green", // an old 2% reading never alarms
++      status: "ONLINE",
 +      reason: "connected",
 +      error: null,
-+      raw: { status: "ONLINE", batteryLevel: 2, lastActivity: "2026-12-30T08:26:29Z", connectionType: null, firmwareVersion: "3.3.44.1" },
-+      readAt: "2026-12-30T13:00:00.000Z",
++      firmware_version: "3.3.44.1",
 +    });
++    expect(body.readers.map((x) => [x.name, x.light, x.error])).toEqual([
++      ["Alchemist", "green", null],
++      ["Vault-Architect", "orange", null],
++      ["Spare", "unknown", "timeout"], // one failure stays its own, never hides the others
++    ]);
 +    expect(JSON.stringify(r.body)).not.toMatch(/merchant|passcode|menu_lock|secret/i);
 +  });
 +
-+  it("caches 30 s: a second call within the window does not call SumUp", async () => {
++  it("timeouts fit OS's 8 s: list 2.5 s, then the Solos in parallel at 3 s each", async () => {
++    await osStatus(SECRET, deps());
++    expect(timeouts).toEqual([OS_LIST_TIMEOUT_MS, OS_STATUS_TIMEOUT_MS, OS_STATUS_TIMEOUT_MS, OS_STATUS_TIMEOUT_MS]);
++    expect(OS_LIST_TIMEOUT_MS + OS_STATUS_TIMEOUT_MS).toBeLessThanOrEqual(6000);
++  });
++
++  it("caches 30 s; a cached answer keeps the asked_at of its round", async () => {
 +    await osStatus(SECRET, deps());
 +    expect(calls).toBe(3);
-+    const again = await osStatus(SECRET, deps());
++    const again = await osStatus(SECRET, deps(now + 20_000));
 +    expect(again.body.cached).toBe(true);
++    expect(again.body.asked_at).toBe("2026-12-30T13:00:00.000Z");
++    expect((again.body.readers as { asked_at: string }[])[0].asked_at).toBe("2026-12-30T13:00:00.000Z");
 +    expect(calls).toBe(3);
-+    const later = await osStatus(SECRET, { ...deps(), now: () => now + OS_STATUS_CACHE_MS + 1 });
++    const later = await osStatus(SECRET, deps(now + OS_STATUS_CACHE_MS + 1));
 +    expect(later.body.cached).toBe(false);
 +    expect(calls).toBe(6);
 +  });
 +
-+  it("the paired list failing is a 502 without details", async () => {
++  it("never a 200 with an empty list: no paired Solo or an unreadable list is a 502", async () => {
++    expect(await osStatus(SECRET, { ...deps(), pairedReaders: async () => [] })).toEqual({ status: 502, body: { error: "no_paired_readers" } });
 +    const r = await osStatus(SECRET, { ...deps(), pairedReaders: async () => Promise.reject(Object.assign(new Error("x"), { kind: "unreachable" })) });
 +    expect(r).toEqual({ status: 502, body: { error: "sumup_unreachable" } });
 +  });
