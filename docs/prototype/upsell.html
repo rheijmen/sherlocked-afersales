@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nog een ronde prototype</title>
+<!-- Upsell stream design proposal (2026-12-16, route 2 added 2026-12-28). Clickable, demo data only, not production code.
+     Same tokens and type as docs/prototype/host-app.html so it can be folded in later. -->
+<style>
+:root{color-scheme:dark;--bg:#16171a;--panel:#202227;--tile:#2a2c32;--line:#3a3d45;--ink:#f3efe6;--mut:#a9a49a;--gold:#d6a43a;--gold2:#f0c766;--bad:#d4553f}
+*{box-sizing:border-box;min-width:0}
+html,body,#root{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Manrope,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid var(--gold2);outline-offset:2px}
+h1,h2,.amt{font-family:Cinzel,Georgia,serif;line-height:1.05;margin:0}
+h1{font-size:clamp(28px,3.4vw,40px);font-variant:small-caps;letter-spacing:.01em}
+h2{font-size:clamp(20px,2.2vw,26px)}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%}
+.rail{background:#101114;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:16px 12px;gap:8px}
+.who{padding:8px 10px 14px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.who b{font-size:18px;display:block}.who small{color:var(--mut)}
+.nav{display:flex;align-items:center;min-height:56px;padding:0 14px;border-radius:12px;background:transparent;text-align:left;font-weight:600}
+.nav.on{background:var(--gold);color:#16171a}
+.paybox{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
+.cartbtn{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-align:left;min-height:72px}
+.cartbtn small{display:block;color:var(--mut);font-size:13px}.cartbtn b{font-size:20px}
+.main{overflow:auto;padding:24px clamp(16px,3vw,36px) 32px}
+.top{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.mut{color:var(--mut)}
+.back{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:48px;padding:0 18px;font-weight:600}
+.go{background:var(--gold);color:#16171a;font-weight:800;border-radius:14px;min-height:60px;padding:0 28px;font-size:19px}
+.ghost{background:transparent;border:1px solid var(--line);border-radius:14px;min-height:60px;padding:0 22px;font-weight:600}
+.bk{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center;background:var(--tile);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:12px}
+.bk .t{font-weight:800;font-size:20px;white-space:nowrap}
+.bk .r{font-weight:700}.bk .s{color:var(--mut);font-size:14px}
+.tag{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mut);margin-left:8px;vertical-align:2px}
+.tag.live{border-color:var(--gold);color:var(--gold2)}
+.more{background:var(--gold);color:#16171a;font-weight:800;border-radius:12px;min-height:52px;padding:0 18px;white-space:nowrap}
+.more[disabled]{background:var(--panel);color:var(--mut);border:1px solid var(--line);cursor:default}
+.sum{display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px 16px;margin-bottom:18px}
+.step{display:flex;align-items:center;gap:8px;margin-left:auto}
+.qb{width:52px;height:52px;border-radius:12px;background:var(--tile);border:1px solid var(--line);font-size:26px;font-weight:800}
+.step b{font-size:24px;min-width:2.2ch;text-align:center}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.days{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.day{min-height:56px;min-width:92px;padding:0 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-weight:800;text-align:center}
+.day small{display:block;font-size:12px;font-weight:600;color:var(--mut)}
+.day.on{background:var(--gold);color:#16171a;border-color:var(--gold)}.day.on small{color:#16171a}
+.day[disabled]{opacity:.35;cursor:default}
+.room{background:var(--tile);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.room.off{opacity:.42}
+.room .why{color:var(--mut);font-size:14px}
+.slot{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:60px;padding:0 14px;font-weight:700;font-size:18px}
+.slot:hover{border-color:var(--gold)}
+.slot small{display:block;color:var(--mut);font-size:13px;font-weight:600}
+.slot .p{font-family:Cinzel,Georgia,serif;color:var(--gold2);font-size:22px;white-space:nowrap;text-align:right}
+.slot .p .disc{display:block;width:max-content;margin:4px 0 0 auto}
+.disc{font-size:12px;font-weight:800;background:var(--gold);color:#16171a;border-radius:6px;padding:2px 6px;margin-left:6px;vertical-align:3px;font-family:Manrope,system-ui,sans-serif}
+/* guest-facing screen (English, guests are often international): large, calm, no host details */
+.guestv{position:fixed;inset:0;background:radial-gradient(circle at 50% 30%,#2a2418,var(--bg) 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px}
+.guestv .k{color:var(--gold2);letter-spacing:.18em;text-transform:uppercase;font-weight:800;font-size:14px}
+.guestv h1{font-size:clamp(40px,6vw,72px)}
+.guestv .when{font-size:clamp(22px,2.6vw,30px)}
+.guestv .big{font-size:clamp(56px,8vw,96px);color:var(--gold2)}
+.guestv s{color:var(--mut);font-size:.45em;margin-right:12px}
+.guestv .row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+.guestv .step{margin:0}
+.center{max-width:560px;margin:8vh auto 0;text-align:center;display:flex;flex-direction:column;gap:18px;align-items:center}
+.solo{width:150px;height:210px;border-radius:22px;background:#0d0e10;border:2px solid var(--line);display:grid;place-items:center;font-size:14px;color:var(--mut)}
+.solo i{display:block;width:14px;height:14px;border-radius:50%;background:var(--gold);margin:0 auto 10px;box-shadow:0 0 14px var(--gold)}
+.note{color:var(--mut);font-size:13px;margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+@media (max-width:700px){.app{grid-template-columns:1fr;grid-template-rows:auto 1fr}.rail{flex-direction:row;overflow-x:auto;padding:8px}.who,.paybox{display:none}body{overflow:auto}}
+.pill{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:999px;min-height:52px;padding:0 8px 0 16px;font-weight:700}
+.pill small{color:var(--mut);font-weight:600}
+.pill button{background:var(--tile);border:1px solid var(--line);border-radius:999px;min-height:40px;padding:0 14px;font-weight:700}
+.slot .p{text-align:right}.slot .p s{display:block;font:600 14px Manrope,system-ui,sans-serif;color:var(--mut)}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;max-width:640px}
+.cal b{color:var(--mut);font-size:13px;text-align:center}
+.cd{min-height:56px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-weight:800;font-size:18px}
+.cd[disabled]{opacity:.25;cursor:default}.cd.on{background:var(--gold);color:#16171a}
+.gl{display:flex;flex-direction:column;gap:10px;max-width:640px}
+.g{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--tile);border:1px solid var(--line);border-radius:14px;min-height:64px;padding:0 16px;text-align:left;font-weight:700}
+.g small{display:block;color:var(--mut);font-weight:600}
+.g.on{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold)}
+@media (orientation:portrait){.rooms{grid-template-columns:repeat(2,minmax(0,1fr))}.sum{flex-direction:column;align-items:stretch}.step{margin-left:0}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;max-width:760px}
+.line{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line);font-size:18px}
+.rm{background:transparent;color:var(--mut);min-height:44px;padding:0 8px}
+.tot{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:16px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// Demo data only. "Now" is Wed 16 Dec 16:05. Open slots and host coverage mirror the live Quinbook calendar
+// and L1NDA roster read on 2026-12-16; dates past the roster use a generic pattern. Prices from the Quinbook
+// pool tables (Weekdays / Weekends). A slot without its own discount gets 15% off through a one-time coupon;
+// a slot with its own discount (own) is sold at that online price (Rik 2026-12-30). No percentages on screen. Names and emails are fake.
+const PRICES = {
+  wd: {"The Architect": {2:149,3:149,4:159,5:169,6:179}, "The Vault": {4:199,5:209,6:219,7:239},
+       "The Alchemist": {4:229,5:239,6:249}, "Sherlock's Brain Fog": {2:90,3:120,4:140,5:150,6:165}},
+  we: {"The Architect": {2:159,3:159,4:169,5:179,6:189}, "The Vault": {4:209,5:219,6:229,7:249},
+       "The Alchemist": {4:239,5:249,6:259}, "Sherlock's Brain Fog": {2:90,3:120,4:140,5:150,6:165}}
+};
+const OFF = 15;
+const ROOMS = ["The Architect", "The Vault", "The Alchemist", "Sherlock's Brain Fog"]; // only these rooms, enforced by the app
+const x = (t, o = {}) => ({t, ...o});
+const WD = ["zo","ma","di","wo","do","vr","za"], WDEN = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const MON = ["jan","feb","mrt","apr","mei","jun","jul","aug","sep","okt","nov","dec"], MONEN = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const TODAY = new Date(2026, 11, 16);
+const KNOWN = { // noHost: open in Quinbook, but no host rostered in L1NDA for that room and time
+  0: {"The Architect": [x("17:30",{inMin:85}), x("22:00",{inMin:355})], "The Vault": [x("22:00",{inMin:355,own:10})], "The Alchemist": [],
+      "Sherlock's Brain Fog": [x("17:00",{inMin:55,noHost:true})]},
+  1: {"The Architect": [x("10:00"), x("12:00"), x("14:00")], "The Vault": [x("10:00",{own:5}), x("12:00"), x("20:00"), x("22:00")],
+      "The Alchemist": [x("22:00")], "Sherlock's Brain Fog": [x("10:00",{noHost:true}), x("12:00",{noHost:true})]},
+  2: {"The Architect": [x("10:00")], "The Vault": [], "The Alchemist": [x("14:00")], "Sherlock's Brain Fog": []},
+  3: {"The Architect": [x("09:00"), x("10:30"), x("12:00"), x("22:30")], "The Vault": [x("09:00"), x("22:30")], "The Alchemist": [], "Sherlock's Brain Fog": []},
+  4: {"The Architect": [x("09:00"), x("21:00"), x("22:30")], "The Vault": [x("09:00"), x("19:30",{noHost:true}), x("21:00",{noHost:true}), x("22:30",{noHost:true})],
+      "The Alchemist": [x("10:00"), x("22:00")], "Sherlock's Brain Fog": []}
+};
+const GENERIC = {"The Architect": [x("10:00"), x("14:00"), x("20:00")], "The Vault": [x("12:00"), x("22:00")],
+                 "The Alchemist": [x("16:00")], "Sherlock's Brain Fog": [x("12:00"), x("14:00")]};
+const dayAt = (i) => { const d = new Date(TODAY); d.setDate(d.getDate() + i); return d; };
+function day(i) {
+  const d = dayAt(i), we = d.getDay() === 0 || d.getDay() === 6;
+  return {i, today: i === 0, tier: we ? "we" : "wd", open: KNOWN[i] || GENERIC,
+    nl: i === 0 ? "Vandaag" : i === 1 ? "Morgen" : `${WD[d.getDay()]} ${d.getDate()}`, sub: i < 2 ? `${WD[d.getDay()]} ${d.getDate()}` : MON[d.getMonth()],
+    en: i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${WDEN[d.getDay()]} ${d.getDate()} ${MONEN[d.getMonth()]}`,
+    long: i === 0 ? "vandaag" : `${WD[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`};
+}
+const GUESTS = [ // today's guest list, as the app already has it (masked)
+  {t:"15:00",room:"The Vault",n:5,name:"Sanne",mail:"s***@g***.com",state:"Net klaar"},
+  {t:"14:30",room:"The Alchemist",n:4,name:"Tom",mail:"t***@h***.nl",state:"Net klaar"},
+  {t:"16:00",room:"The Architect",n:3,name:"Lisa",mail:"l***@o***.com",state:"Speelt nu"}
+];
+const S = {view:"players", g:0, n:0, di:0, room:null, slot:null, back:"pick", merch:false};
+const MERCH = {name:"Hoodie Black | M", price:45};
+const eur = (v) => "€ " + v.toFixed(2).replace(".", ",");
+const D = () => day(S.di);
+const list = (d, r) => d.open[r].map((s, j) => ({...s, j})).filter((s) => !s.noHost); // Rik 2026-12-16: only with a host
+const fits = (d, r, n) => PRICES[d.tier][r][n] != null;
+const full = (d, r, n) => PRICES[d.tier][r][n];
+const price = (d, r, n, s) => Math.round(full(d, r, n) * (100 - (s.own ?? OFF))) / 100;
+const dayHas = (d, n) => ROOMS.some((r) => fits(d, r, n) && list(d, r).length);
+const when = (m) => m < 60 ? `over ${m} min` : `over ${Math.floor(m / 60)}u${String(m % 60).padStart(2, "0")}`;
+const whenEn = (m) => m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+
+function rail() {
+  return `<nav class="rail"><div class="who"><b>Jesse Bos</b><small>Uitloggen</small></div>
+  <button class="nav on">Players</button><button class="nav">Vouchers</button><button class="nav">Clothing</button><button class="nav">Shop</button>
+  <div class="paybox"><button class="cartbtn"><small>Payment</small><b>${eur(0)}</b></button></div></nav>`;
+}
+function players() {
+  return `<div class="top"><h1>Players</h1><span class="mut">Vandaag</span></div>
+  ${GUESTS.map((b, i) => `<div class="bk"><span class="t">${b.t}</span>
+    <div><span class="r">${b.room}</span><span class="tag ${b.state === "Speelt nu" ? "live" : ""}">${b.state}</span>
+    <div class="s">${b.name} · ${b.n} spelers</div></div>
+    <button class="more" data-more="${i}">Nog een ronde?</button></div>`).join("")}`;
+}
+function pick() {
+  const g = GUESTS[S.g], d = D();
+  const chips = [0,1,2,3,4,5,6].map((i) => { const dd = day(i);
+    return `<button class="day ${i === S.di ? "on" : ""}" data-day="${i}" ${dayHas(dd, S.n) ? "" : "disabled"}>${dd.nl}<small>${dd.sub}</small></button>`; }).join("");
+  const later = S.di > 6 ? `<button class="day on" data-go="cal">${d.nl}<small>${d.sub}</small></button>` : `<button class="day" data-go="cal">Later<small>kalender</small></button>`;
+  return `<div class="top"><button class="back" data-go="players">‹ Terug</button><h1>Nog een ronde?</h1><span></span></div>
+  <div class="sum"><div class="pill">Op naam van ${g.name} <small>${g.mail}</small><button data-go="guests">Andere gast</button></div>
+    <div class="step"><button class="qb" data-n="-1">−</button><b>${S.n}</b><button class="qb" data-n="1">+</button><span class="mut">spelers</span></div></div>
+  <div class="days">${chips}${later}</div>
+  <div class="rooms">${ROOMS.map((r) => {
+    const l = list(d, r);
+    const why = !fits(d, r, S.n) ? `Niet voor ${S.n} spelers` : !d.open[r].length ? "Vol" : !l.length ? "Geen host" : "";
+    return `<div class="room ${why ? "off" : ""}"><h2>${r}</h2>${why ? `<div class="why">${why}</div>` :
+      l.map((s) => `<button class="slot" data-slot="${r}|${s.j}"><span>${s.t}${d.today ? `<small>${when(s.inMin)}</small>` : ""}</span>
+        <span class="p"><s>${eur(full(d, r, S.n))}</s>${eur(price(d, r, S.n, s))}</span></button>`).join("")}</div>`;
+  }).join("")}</div>`;
+}
+function cal() {
+  const cells = [], start = dayAt(7), lead = (start.getDay() + 6) % 7; // Monday first
+  for (let k = 0; k < lead; k++) cells.push("<span></span>");
+  for (let i = 7; i < 42; i++) { const d = dayAt(i);
+    cells.push(`<button class="cd ${i === S.di ? "on" : ""}" data-day="${i}">${d.getDate()}${d.getDate() === 1 || i === 7 ? `<small style="display:block;font-size:11px;color:var(--mut)">${MON[d.getMonth()]}</small>` : ""}</button>`); }
+  return `<div class="top"><button class="back" data-go="pick">‹ Terug</button><h1>Andere datum</h1><span></span></div>
+  <div class="cal">${["ma","di","wo","do","vr","za","zo"].map((w) => `<b>${w}</b>`).join("")}${cells.join("")}</div>`;
+}
+function guests() {
+  return `<div class="top"><button class="back" data-go="pick">‹ Terug</button><h1>Op naam van</h1><span></span></div>
+  <div class="gl">${GUESTS.map((g, i) => `<button class="g ${i === S.g ? "on" : ""}" data-guest="${i}"><span>${g.name}<small>${g.room} · ${g.t} · ${g.mail}</small></span><span class="tag">${g.state}</span></button>`).join("")}
+  <button class="g" data-go="pick"><span>Ander e-mailadres<small>naam + e-mail (R3)</small></span></button></div>`;
+}
+function guest() {
+  const d = D(), s = d.open[S.room][S.slot];
+  return `<div class="guestv"><div class="k">${d.today ? "One more round?" : "Come back for another one?"}</div><h1>${S.room}</h1>
+  <div class="when">${d.en} ${s.t}${d.today ? ` · ${whenEn(s.inMin)}` : ""}</div>
+  <div class="step"><button class="qb" data-n="-1">−</button><b>${S.n}</b><button class="qb" data-n="1">+</button><span class="mut">players</span></div>
+  <div class="amt big"><s>${eur(full(d, S.room, S.n))}</s>${eur(price(d, S.room, S.n, s))}</div>
+  <div class="row"><button class="ghost" data-go="pick">Other time</button><button class="go" data-go="cart">Book</button></div></div>`;
+}
+const total = () => price(D(), S.room, S.n, D().open[S.room][S.slot]) + (S.merch ? MERCH.price : 0);
+function cart() { // Rik 2026-12-29: booking and merch in principle in one payment
+  const g = GUESTS[S.g], d = D(), s = d.open[S.room][S.slot];
+  return `<div class="top"><button class="back" data-go="pick">‹ Terug</button><h1>Afrekenen</h1><span></span></div>
+  <div class="sum"><div class="pill">Op naam van ${g.name} <small>${g.mail}</small></div></div>
+  <div class="panel">
+    <div class="line"><span><b>${S.room}</b> · ${d.long} ${s.t} · ${S.n} spelers</span><span></span><s class="mut">${eur(full(d, S.room, S.n))}</s><b>${eur(price(d, S.room, S.n, s))}</b></div>
+    ${S.merch ? `<div class="line"><span>${MERCH.name}</span><span></span><button class="rm" data-go="nomerch">Verwijder</button><b>${eur(MERCH.price)}</b></div>` : ""}
+    <div class="tot"><button class="ghost" data-go="addmerch">+ Merch</button><div class="amt" style="font-size:34px">${eur(total())}</div></div>
+  </div>
+  <div style="margin-top:18px;display:flex;justify-content:flex-end"><button class="go" data-go="pay">Afrekenen</button></div>`;
+}
+function pay() {
+  return `<div class="center"><h1>Betalen</h1><div class="amt" style="font-size:44px;color:var(--gold2)">${eur(total())}</div>
+  <div class="solo"><div><i></i>Tik of steek<br>de pas</div></div>
+  <p class="mut">De boeking staat al vast. Mislukt de betaling, dan vervalt hij.</p>
+  <button class="go" data-go="done">Simuleer: betaald</button><button class="ghost" data-go="failed">Simuleer: geannuleerd</button></div>`;
+}
+function failed() {
+  return `<div class="center"><h1>Niet geboekt</h1><p>Betaling afgebroken. Er is niets afgeschreven en de boeking is vervallen.</p>
+  <button class="go" data-go="cart">Opnieuw</button><button class="ghost" data-go="players">Stoppen</button></div>`;
+}
+function done() {
+  const g = GUESTS[S.g], d = D(), s = d.open[S.room][S.slot];
+  return `<div class="center"><h1>Geboekt</h1><h2>${S.room} · ${d.long} ${s.t}</h2><p>${S.n} spelers${S.merch ? ` · ${MERCH.name}` : ""}. Bevestiging naar ${g.mail}.</p>
+  <button class="go" data-go="players">Klaar, uitloggen</button></div>`;
+}
+function render() {
+  document.getElementById("root").innerHTML = S.view === "guest" ? guest() :
+    `<div class="app">${rail()}<main class="main">${({players, pick, cal, guests, cart, pay, failed, done})[S.view]()}</main></div>`;
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button"); if (!t || t.disabled) return;
+  if (t.dataset.more) { S.g = +t.dataset.more; S.n = GUESTS[S.g].n; S.di = Math.max(0, [0,1,2,3,4,5,6].find((i) => dayHas(day(i), S.n)) ?? 0); S.view = "pick"; }
+  else if (t.dataset.day) { S.di = +t.dataset.day; S.view = "pick"; }
+  else if (t.dataset.guest) { S.g = +t.dataset.guest; S.view = "pick"; }
+  else if (t.dataset.slot) { const [r, j] = t.dataset.slot.split("|"); S.room = r; S.slot = +j; S.view = "guest"; }
+  else if (t.dataset.n) { const n = S.n + +t.dataset.n; if (n >= 2 && n <= 7) S.n = n;
+    if (S.view === "guest" && !fits(D(), S.room, S.n)) S.n -= +t.dataset.n; }
+  else if (t.dataset.go === "addmerch") { S.merch = true; S.view = "cart"; }
+  else if (t.dataset.go === "nomerch") { S.merch = false; S.view = "cart"; }
+  else if (t.dataset.go) S.view = t.dataset.go;
+  render();
+});
+render();
+</script>
+</body>
+</html>
