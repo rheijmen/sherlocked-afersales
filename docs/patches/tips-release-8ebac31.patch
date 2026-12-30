@@ -1,0 +1,847 @@
+From d6f5e86148ae80a98a6a3fd65b3be5441ea76023 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 14:01:24 +0000
+Subject: [PATCH] Tips: one checkout for order + tip, tip never sent to
+ Quinbook
+
+Rik (2026-12-15): a 'Fooi' rail entry for the logged-in host; one free amount
+(no presets), one tip line per cart (adding again replaces it), paid together
+with other lines or on its own. Behind TIPS_ENABLED (off by default) until OS
+has aftersales_sales.tip_cents.
+- src/lib/order/tip.ts: quoteWithTip quotes the order lines with the catalogue
+  quote and adds the tip: totalCents (SumUp) = order (Quinbook) + tipCents.
+  Refused (problem on the 'tip' line): tips off, the test account, more than
+  one tip, an amount outside 1 cent..EUR 500. The card minimum is decided on
+  the total with the tip, so a tip-only cart from EUR 1.00 is a payment.
+- Sale.tipCents; one SumUp checkout for the total (tips:false on the reader);
+  the amount check covers the tip; SUMUP_MAX_AMOUNT_CENTS applies to the total.
+- Quinbook gets the order lines and orderCentsOf(sale) only. A tip-only sale
+  has no Quinbook order: it is booked without one.
+- OS: the 'paid' update writes tip_cents only with TIPS_ENABLED (before the
+  column exists it is never named); a tip counts once the Solo payment
+  succeeded (also needs_repair). Tip-only sales reach 'booked' with
+  quinbook_order_id null. No sale line, so no commission and no revenue.
+- Tablet: TipView ('Wil je {voornaam} extra waarderen?', 'Alle fooien gaan
+  direct naar de hosts.'), a confirm above EUR 100, the tip as its own line in
+  the cart and on the done screen. Hidden for the test account.
+- Tests: the split, service (one checkout, Quinbook amount, tip only, amount
+  check, tips off, cap), OS writer with and without the column, the euro field,
+  and on real Postgres a tip-only sale with tip_cents 500 and no sale lines.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/app/api/checkout/quote/route.ts |   3 +-
+ src/app/api/config/route.ts         |   2 +
+ src/app/api/sales/view.ts           |   1 +
+ src/app/globals.css                 |   8 ++
+ src/components/HostApp.tsx          | 103 +++++++++++++++--
+ src/lib/env.ts                      |   5 +
+ src/lib/order/lines.ts              |   1 +
+ src/lib/order/os-log.ts             |  20 ++--
+ src/lib/order/quote.ts              |  13 ++-
+ src/lib/order/runtime.ts            |   2 +
+ src/lib/order/service.ts            |  18 ++-
+ src/lib/order/tip.ts                |  75 ++++++++++++
+ src/lib/order/types.ts              |   3 +
+ tests/os-log.pg.test.ts             |  21 ++++
+ tests/tip.test.ts                   | 170 ++++++++++++++++++++++++++++
+ 15 files changed, 422 insertions(+), 23 deletions(-)
+ create mode 100644 src/lib/order/tip.ts
+ create mode 100644 tests/tip.test.ts
+
+diff --git a/src/app/api/checkout/quote/route.ts b/src/app/api/checkout/quote/route.ts
+index 5d782eb..2932a4d 100644
+--- a/src/app/api/checkout/quote/route.ts
++++ b/src/app/api/checkout/quote/route.ts
+@@ -5,6 +5,7 @@ import { serverEnv } from "@/lib/env";
+ import { lineLimitProblem, sanitizeLines } from "@/lib/order/lines";
+ import { playersQuotesFor, resolveBookings } from "@/lib/order/pricing";
+ import { lineKey, quoteCart, type QuoteProblem } from "@/lib/order/quote";
++import { quoteWithTip } from "@/lib/order/tip";
+ import { quinbookOrderBooker } from "@/lib/quinbook/orders";
+ 
+ export const dynamic = "force-dynamic";
+@@ -32,7 +33,7 @@ export async function POST(req: Request) {
+   try {
+     const host = await findHost(body.hostId);
+     const [catalogue, bookings, playersQuotes] = await Promise.all([getFreshCatalogue(), resolveBookings(lines), playersQuotesFor(lines)]);
+-    const quote = quoteCart(catalogue, lines, host, bookings, playersQuotes);
++    const quote = quoteWithTip(lines, (rest) => quoteCart(catalogue, rest, host, bookings, playersQuotes), { enabled: serverEnv().tipsEnabled, host });
+     return NextResponse.json(refused.length ? { ...quote, ok: false, problems: [...refused, ...quote.problems] } : quote);
+   } catch (e) {
+     console.error("quote failed", e instanceof Error ? e.message : e);
+diff --git a/src/app/api/config/route.ts b/src/app/api/config/route.ts
+index 982b3f0..503c77d 100644
+--- a/src/app/api/config/route.ts
++++ b/src/app/api/config/route.ts
+@@ -29,6 +29,8 @@ export async function GET(req: Request) {
+     ordersEnabled: env.ordersEnabled,
+     pickup: /^(1|true|on|yes)$/i.test((process.env.PICKUP_ENABLED ?? "").trim()),
+     // Testbetaling EUR 1.00 (refunded): only offered when the server allows it; the route re-checks everything.
++    // Tips ("Fooi"): the rail entry shows only with TIPS_ENABLED (needs OS aftersales_sales.tip_cents).
++    tips: env.tipsEnabled,
+     testPayment: env.ordersEnabled && /^(1|true|on|yes)$/i.test((process.env.TEST_PAYMENT_ENABLED ?? "").trim()),
+     scanEnabled: env.scanEnabled,
+     // Log out after this many minutes without a touch (Rik, 2026-12-11: 9). Env now; later an OS setting.
+diff --git a/src/app/api/sales/view.ts b/src/app/api/sales/view.ts
+index cffc22b..af45568 100644
+--- a/src/app/api/sales/view.ts
++++ b/src/app/api/sales/view.ts
+@@ -8,6 +8,7 @@ export function publicSale(s: Sale) {
+     status: s.status,
+     attempt: s.attempt,
+     totalCents: s.totalCents,
++    tipCents: s.tipCents ?? 0,
+     recipient: s.recipientEmail ? maskEmail(s.recipientEmail) : null,
+     vouchers: s.vouchers,
+     orderNumber: s.order?.orderNumber ?? null,
+diff --git a/src/app/globals.css b/src/app/globals.css
+index ba4e314..2dd780b 100644
+--- a/src/app/globals.css
++++ b/src/app/globals.css
+@@ -354,3 +354,11 @@ input.codedisplay::placeholder{color:var(--line)}
+ .vcov{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);color:var(--mut);font-size:14px;font-weight:500;line-height:1.35}
+ .vcard4.chosen{border-color:var(--gold)}
+ .vpill{position:absolute;top:-11px;left:16px;background:var(--gold);color:var(--ongold);border-radius:999px;padding:2px 10px;font-size:13px;font-weight:800;line-height:18px}
++
++/* Tip screen (Rik, 2026-12-15) */
++.tipview{max-width:520px;width:100%}
++.tipform{display:flex;gap:12px;align-items:stretch;margin-top:18px}
++.tipfield{flex:1;display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--line);border-radius:14px;padding:0 16px;font-size:28px;font-weight:800}
++.tipfield input{flex:1;min-width:0;background:none;border:0;color:var(--ink);font:inherit;min-height:64px;outline:none}
++.tipform .go{min-width:150px}
++.tipline{margin:14px 0 0;font-size:17px}
+diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
+index 8e0cd19..8e6bb7e 100644
+--- a/src/components/HostApp.tsx
++++ b/src/components/HostApp.tsx
+@@ -24,6 +24,7 @@ import { pick, UiLangContext, useL, useUiLang, type Pick2 } from "@/lib/ui-lang"
+ import { enrolView, gateInfoFrom, mergeGateInfo, type GateInfo } from "@/lib/gate-refusal";
+ import { IDLE_DEFAULT_MINUTES, idleState } from "@/lib/idle";
+ import { railLocked } from "@/lib/rail";
++import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
+ import { HelpModal } from "./HelpModal";
+ import type { Quote, QuoteProblem } from "@/lib/order/quote";
+ import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
+@@ -52,7 +53,7 @@ type CartLine = {
+   qty: number;
+   priceCents: number;
+   creditCents: number | null;
+-  kind: "voucher" | "merch" | "players" | "free" | "giveaway";
++  kind: "voucher" | "merch" | "players" | "free" | "giveaway" | "tip";
+   /** The tab the item was added from (Tote bag is in Clothing and Shop; OS counts it there). */
+   category?: AppCategoryId;
+   label: string;
+@@ -74,7 +75,9 @@ type Terms = { itemId: number; creditCents: number; priceCents: number; label: s
+ 
+ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+ const toInput = (l: CartLine) =>
+-  l.players
++  l.kind === "tip"
++    ? { type: "tip", amountCents: l.priceCents }
++    : l.players
+     ? { type: "players", bookingRef: l.players.bookingRef, add: l.players.add, priceCents: l.priceCents }
+     : l.free
+       ? { type: "free", id: l.key.slice(5), amountCents: l.priceCents, vat: l.free.vat, note: l.free.note }
+@@ -101,6 +104,8 @@ type Config = {
+   ordersEnabled: boolean;
+   testPayment?: boolean;
+   pickup?: boolean;
++  /** Tips ("Fooi"), TIPS_ENABLED on the server. */
++  tips?: boolean;
+   scanEnabled?: boolean;
+   /** Idle logout in minutes (default 9). */
+   idleMinutes?: number;
+@@ -152,7 +157,7 @@ export default function HostApp() {
+ 
+   const [host, setHost] = useState<Host | null>(null);
+   const [letter, setLetter] = useState<string | null>(null);
+-  const [view, setView] = useState<AppCategoryId | "cart" | "pickup">("vouchers");
++  const [view, setView] = useState<AppCategoryId | "cart" | "pickup" | "tip">("vouchers");
+   const [prod, setProd] = useState<string | null>(null);
+   const [cart, setCart] = useState<CartLine[]>([]);
+   const [terms, setTerms] = useState<Terms | null>(null);
+@@ -275,7 +280,7 @@ export default function HostApp() {
+ 
+   // payment
+   const [attempt, setAttempt] = useState(1);
+-  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null>(null);
++  const [paid, setPaid] = useState<{ vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; tipCents?: number } | null>(null);
+   const saleRef = useRef<{ id: string; clientSaleId: string } | null>(null);
+ 
+   useEffect(() => {
+@@ -605,7 +610,7 @@ export default function HostApp() {
+     setCart((c) =>
+       c.flatMap((l) => {
+         const probs = quote.problems.filter((p) => p.key === l.key);
+-        const drop = ["not_found", "out_of_stock", "not_allowed", "booking_not_found", "players_over_max", "players_no_price", "players_unavailable", "free_invalid", "invalid_qty", "tax_unknown"];
++        const drop = ["not_found", "out_of_stock", "not_allowed", "tip_invalid", "booking_not_found", "players_over_max", "players_no_price", "players_unavailable", "free_invalid", "invalid_qty", "tax_unknown"];
+         if (probs.some((p) => drop.includes(p.reason))) return [];
+         let next = { ...l };
+         for (const p of probs) {
+@@ -711,7 +716,7 @@ export default function HostApp() {
+   }
+ 
+   function finishPaid(vouchers: PaidVoucher[], to: string | null) {
+-    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0 });
++    setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0, tipCents: cart.find((l) => l.kind === "tip")?.priceCents ?? 0 });
+     setStep("done");
+   }
+ 
+@@ -943,6 +948,20 @@ export default function HostApp() {
+       />
+     );
+   else if (view === "pickup") body = <PickupView hostId={host?.id ?? ""} flash={flash} />;
++  else if (view === "tip")
++    body = (
++      <TipView
++        firstName={host.name.split(" ")[0]}
++        current={cart.find((l) => l.kind === "tip")?.priceCents ?? null}
++        onAdd={(cents) => {
++          // One tip per cart: adding again replaces it (Rik, 2026-12-15).
++          const first = host.name.split(" ")[0];
++          setCart((c) => [...c.filter((l) => l.kind !== "tip"), { key: "tip", itemId: 0, qty: 1, priceCents: cents, creditCents: null, kind: "tip", label: L("Fooi", "Tip"), detail: L(`Voor ${first}`, `For ${first}`) }]);
++          flash(L(`Fooi ${eur(cents, uiLang)} toegevoegd`, `Tip ${eur(cents, uiLang)} added`));
++          setView("cart");
++        }}
++      />
++    );
+   else if (view === "cart")
+     body = (
+       <CartView
+@@ -1035,6 +1054,21 @@ export default function HostApp() {
+               {c.name}
+             </button>
+           ))}
++          {config?.tips && !host.test && (
++            <button
++              className={`nav ${view === "tip" && !step && !terms ? "on" : ""}`}
++              onClick={() => {
++                setView("tip");
++                setProd(null);
++                setStep(null);
++                setTerms(null);
++                setChatOpen(false);
++              }}
++            >
++              <TipIcon />
++              {L("Fooi", "Tip")}
++            </button>
++          )}
+           {config?.pickup && (
+             <button
+               className={`nav ${view === "pickup" && !step && !terms ? "on" : ""}`}
+@@ -1631,6 +1665,8 @@ function problemText(p: QuoteProblem, L: Pick2 = pick("nl")): string {
+       return L("bestaat niet meer in Quinbook", "no longer exists in Quinbook");
+     case "not_allowed":
+       return L("alleen voor het testaccount", "test account only");
++    case "tip_invalid":
++      return L("ongeldig fooibedrag", "invalid tip amount");
+     case "invalid_qty":
+       return L("ongeldig aantal", "invalid quantity");
+     case "tax_unknown":
+@@ -1731,7 +1767,7 @@ function CartView(props: {
+               <br />
+               <span className="note">{l.detail}</span>
+             </div>
+-            {l.kind === "players" || l.kind === "free" ? (
++            {l.kind === "players" || l.kind === "free" || l.kind === "tip" ? (
+               <span />
+             ) : (
+             <div className="qty">
+@@ -2393,7 +2429,7 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
+   );
+ }
+ 
+-function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean } | null; host: Host; onDone: () => void }) {
++function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; tipCents?: number } | null; host: Host; onDone: () => void }) {
+   const vouchers = paid?.vouchers ?? [];
+   const L = useL();
+   const ul = useUiLang();
+@@ -2426,6 +2462,11 @@ function DoneStep({ paid, host, onDone }: { paid: { vouchers: PaidVoucher[]; rec
+             </div>
+           </>
+         ) : null}
++        {!!paid?.tipCents && (
++          <p className="tipline">
++            {L(`Fooi voor ${host.name.split(" ")[0]}`, `Tip for ${host.name.split(" ")[0]}`)}: <b>{eur(paid.tipCents, ul)}</b>
++          </p>
++        )}
+         <p className="actions">
+           <button className="go" onClick={onDone}>
+             {L("Klaar, uitloggen", "Done, log out")}
+@@ -3173,3 +3214,49 @@ function GearIcon() {
+     </svg>
+   );
+ }
++
++/** Tip for the logged-in host (Rik, 2026-12-15): one free amount, no presets, then "Toevoegen". */
++function TipView({ firstName, current, onAdd }: { firstName: string; current: number | null; onAdd: (cents: number) => void }) {
++  const L = useL();
++  const ul = useUiLang();
++  const [text, setText] = useState(current ? (current / 100).toFixed(2).replace(".", ",") : "");
++  const cents = parseEuroCents(text);
++  const valid = cents != null && cents >= 1 && cents <= TIP_MAX_CENTS;
++  const add = () => {
++    if (!valid) return;
++    if (cents > TIP_CONFIRM_CENTS && !window.confirm(L(`Fooi van ${eur(cents, ul)}. Klopt dat?`, `Tip of ${eur(cents, ul)}. Is that right?`))) return;
++    onAdd(cents);
++  };
++  return (
++    <div className="center">
++      <div className="tipview">
++        <h1>{L(`Wil je ${firstName} extra waarderen?`, `Want to show ${firstName} some extra appreciation?`)}</h1>
++        <p className="note">{L("Alle fooien gaan direct naar de hosts.", "All tips go straight to the hosts.")}</p>
++        <form
++          className="tipform"
++          onSubmit={(e) => {
++            e.preventDefault();
++            add();
++          }}
++        >
++          <label className="tipfield">
++            <span aria-hidden="true">€</span>
++            <input inputMode="decimal" autoComplete="off" placeholder="0,00" aria-label={L("Bedrag", "Amount")} value={text} onChange={(e) => setText(e.target.value)} />
++          </label>
++          <button className="go" disabled={!valid}>
++            {current ? L("Aanpassen", "Update") : L("Toevoegen", "Add")}
++          </button>
++        </form>
++        {text && !valid && <p className="note bad">{L("Vul een bedrag in, bijvoorbeeld 5 of 2,50.", "Enter an amount, for example 5 or 2.50.")}</p>}
++      </div>
++    </div>
++  );
++}
++
++function TipIcon() {
++  return (
++    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
++      <path d="M12 21s-7-4.4-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2.5 4.6-9.5 9-9.5 9z" />
++    </svg>
++  );
++}
+diff --git a/src/lib/env.ts b/src/lib/env.ts
+index 9800204..aacdf7e 100644
+--- a/src/lib/env.ts
++++ b/src/lib/env.ts
+@@ -46,6 +46,11 @@ export function serverEnv() {
+      * (security review 2026-12-15): anyone at the counter could pick it. Demo always shows it.
+      */
+     testHostEnabled: dataMode === "demo" || flag("TEST_HOST_ENABLED"),
++    /**
++     * Tips ("Fooi", Rik 2026-12-15). Off by default: only on once OS has aftersales_sales.tip_cents,
++     * because a sale with a tip writes that column.
++     */
++    tipsEnabled: flag("TIPS_ENABLED"),
+     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
+   };
+ }
+diff --git a/src/lib/order/lines.ts b/src/lib/order/lines.ts
+index 826b3e2..7ee276e 100644
+--- a/src/lib/order/lines.ts
++++ b/src/lib/order/lines.ts
+@@ -5,6 +5,7 @@ export function sanitizeLines(raw: unknown): CartLineInput[] {
+   if (!Array.isArray(raw)) return [];
+   return raw.map((l): CartLineInput => {
+     const o = (l ?? {}) as Record<string, unknown>;
++    if (o.type === "tip") return { type: "tip", amountCents: Number(o.amountCents) };
+     if (o.type === "players") return { type: "players", bookingRef: String(o.bookingRef ?? ""), add: Number(o.add), priceCents: Number(o.priceCents) };
+     if (o.type === "free")
+       return { type: "free", id: String(o.id ?? ""), amountCents: Number(o.amountCents), vat: Number(o.vat) as 9 | 21, note: String(o.note ?? "") };
+diff --git a/src/lib/order/os-log.ts b/src/lib/order/os-log.ts
+index 59366d5..db240f9 100644
+--- a/src/lib/order/os-log.ts
++++ b/src/lib/order/os-log.ts
+@@ -100,7 +100,7 @@ export class OsLogError extends Error {
+ }
+ 
+ /** Writes and advances one sale in aftersales_sales / aftersales_sale_lines. */
+-export function createOsWriter(sql: SqlClient) {
++export function createOsWriter(sql: SqlClient, opts: { tips?: boolean } = {}) {
+   /** Returns false when the sale already existed (nothing written). */
+   async function insertPending(sale: Sale): Promise<boolean> {
+     const { sale: s, lines } = toOsRows(sale);
+@@ -133,18 +133,22 @@ export function createOsWriter(sql: SqlClient) {
+     }
+     // paid (also on the way to booked, so payment time and reference are always written)
+     if (sale.payment) {
++      // tip_cents (OS migration, owned by OS) only with TIPS_ENABLED: before the column exists the
++      // update must not name it. A tip counts once the Solo payment succeeded, also for needs_repair.
++      const tip = opts.tips ? ", tip_cents = $4" : "";
+       await sql.query(
+-        `update aftersales_sales set status = 'paid', sold_at = $2, payment_reference = $3, updated_at = now()
++        `update aftersales_sales set status = 'paid', sold_at = $2, payment_reference = $3${tip}, updated_at = now()
+          where sale_id = $1 and status = 'pending'`,
+-        [sale.id, sale.paidAt ?? new Date().toISOString(), sale.payment.transactionCode],
++        [sale.id, sale.paidAt ?? new Date().toISOString(), sale.payment.transactionCode, ...(opts.tips ? [sale.tipCents ?? 0] : [])],
+       );
+     }
+-    if (target === "booked" && sale.order) {
+-      // From "paid", or straight from "pending" for a EUR 0.00 giveaway-only sale (b).
++    if (target === "booked" && (sale.order || !sale.lines.length)) {
++      // From "paid", or straight from "pending" for a EUR 0.00 giveaway-only sale (b). A tip-only sale
++      // is booked without a Quinbook order (quinbook_order_id stays null).
+       await sql.query(
+         `update aftersales_sales set status = 'booked', quinbook_order_id = $2, updated_at = now()
+          where sale_id = $1 and status in ('pending', 'paid')`,
+-        [sale.id, String(sale.order.orderId)],
++        [sale.id, sale.order ? String(sale.order.orderId) : null],
+       );
+     }
+   }
+@@ -215,8 +219,8 @@ export function createSessionStore(sql: SqlClient) {
+  *   update, and again on every read while it lags (a failed sync is retried on the next poll and
+  *   never blocks a sale whose card was already charged).
+  */
+-export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: string, e: unknown) => void } = {}): SaleLog {
+-  const os = createOsWriter(sql);
++export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: string, e: unknown) => void; tips?: boolean } = {}): SaleLog {
++  const os = createOsWriter(sql, { tips: opts.tips });
+   const sessions = createSessionStore(sql);
+   const synced = new Map<string, OsStatus>(); // per instance; only saves repeated no-op updates
+ 
+diff --git a/src/lib/order/quote.ts b/src/lib/order/quote.ts
+index c52c17c..626c2c5 100644
+--- a/src/lib/order/quote.ts
++++ b/src/lib/order/quote.ts
+@@ -17,7 +17,9 @@ export type PlayersLineInput = { type: "players"; bookingRef: string; add: numbe
+  * with the line price set through manualAdjustment.
+  */
+ export type FreeLineInput = { type: "free"; id: string; amountCents: number; vat: 9 | 21; note: string };
+-export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput;
++/** A tip for the logged-in host (src/lib/order/tip.ts): never quoted from the catalogue, never sent to Quinbook. */
++export type TipLineInput = { type: "tip"; amountCents: number };
++export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput | TipLineInput;
+ 
+ export const FREE_MIN_CENTS = 100;
+ export const FREE_MAX_CENTS = 100_000; // EUR 1000: a typo guard, not a business rule
+@@ -25,7 +27,7 @@ export const FREE_NOTE_MIN = 3;
+ 
+ /** Stable key of a cart line, shared by the tablet and the server. */
+ export const lineKey = (l: CartLineInput) =>
+-  l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
++  l.type === "tip" ? "tip" : l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
+ 
+ /** Key for a precomputed players quote (server-side Quinbook calculate). */
+ export const playersQuoteKey = (bookingRef: string, add: number) => `${bookingRef}:${add}`;
+@@ -48,6 +50,7 @@ export type QuoteProblem = { key: string } & (
+   /** Delta EUR 0.01-0.99: below SumUp's card minimum; rounding up is not allowed (Rik, 2026-12-08). */
+   | { reason: "players_below_card_minimum"; priceCents: number }
+   | { reason: "free_invalid"; field: "amount" | "vat" | "note" | "count" }
++  | { reason: "tip_invalid" }
+ );
+ 
+ export type QuotedLine = {
+@@ -84,18 +87,20 @@ export type Quote = {
+ 
+ export function quoteCart(
+   catalogue: Catalogue,
+-  input: CartLineInput[],
++  rawInput: CartLineInput[],
+   host: Host | null,
+   bookings: Record<string, BookingInfo | null> = {},
+   /** Live players prices from Quinbook (cart calculate), keyed by playersQuoteKey. Missing = price table. */
+   playersQuotes: Record<string, PlayersQuote> = {},
+ ): Quote {
++  // Tip lines are never quoted from the catalogue (quoteWithTip in ./tip adds them to the total).
++  const input = rawInput.filter((l): l is Exclude<CartLineInput, TipLineInput> => l.type !== "tip");
+   const problems: QuoteProblem[] = [];
+   const lines: QuotedLine[] = [];
+   const errors: Quote["errors"] = [];
+ 
+   // Merge duplicate lines so stock (or player count) is checked on the total.
+-  const merged = new Map<string, CartLineInput>();
++  const merged = new Map<string, Exclude<CartLineInput, TipLineInput>>();
+   for (const l of input) {
+     const key = lineKey(l);
+     const prev = merged.get(key);
+diff --git a/src/lib/order/runtime.ts b/src/lib/order/runtime.ts
+index b9f6287..65a2a49 100644
+--- a/src/lib/order/runtime.ts
++++ b/src/lib/order/runtime.ts
+@@ -52,6 +52,7 @@ function saleLog(): Promise<SaleLog> {
+     if (!serverEnv().osSalesLog) return memorySaleLog;
+     if (!osDbEnabled()) throw new Error("OS_SALES_LOG_ENABLED is on but DATABASE_URL is not set");
+     return createOsSaleLog(await osDb(), {
++      tips: serverEnv().tipsEnabled,
+       onSyncError: (id, e) => console.error("OS sale log sync failed (retried on next poll)", { saleId: id, message: e instanceof Error ? e.message : String(e) }),
+     });
+   })();
+@@ -69,6 +70,7 @@ export const saleService = createSaleService({
+   freshCatalogue: getFreshCatalogue,
+   findHost: (id) => findHost(id),
+   isReader: (id) => isPairedReader(id),
++  tipsEnabled: serverEnv().tipsEnabled,
+   readerOnline: async (id) => (await readerStatus(id))?.online ?? null,
+   payment: sumupProvider,
+   orders: quinbookOrderBooker,
+diff --git a/src/lib/order/service.ts b/src/lib/order/service.ts
+index e50ae6c..0e13edd 100644
+--- a/src/lib/order/service.ts
++++ b/src/lib/order/service.ts
+@@ -5,6 +5,7 @@ import type { Catalogue } from "@/lib/catalogue/types";
+ import type { PaymentProvider } from "@/lib/payment/types";
+ import type { BookingInfo, PlayersQuote } from "@/lib/players";
+ import { bookingRefs, quoteCart } from "./quote";
++import { orderCentsOf, quoteWithTip } from "./tip";
+ import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, type SaleCondition, type SaleLog, type SaleRequest, type StartSaleResult } from "./types";
+ 
+ // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
+@@ -42,6 +43,8 @@ export type SaleServiceDeps = {
+    * null: unknown (older firmware, SumUp error): the start itself decides.
+    */
+   readerOnline?: (readerId: string) => Promise<boolean | null>;
++  /** Tips on (TIPS_ENABLED). Off: a tip line is refused (not_allowed). */
++  tipsEnabled?: boolean;
+   /** Host directory (live: L1nda). Defaults to the static list (tests, demo). */
+   findHost?: (id: string) => Promise<Host | null>;
+ };
+@@ -116,6 +119,13 @@ export function createSaleService(deps: SaleServiceDeps) {
+   }
+ 
+   async function book(sale: Sale): Promise<Sale> {
++    // Tip only: SumUp took the tip, there is nothing for Quinbook.
++    if (!sale.lines.length) {
++      sale.status = "booked";
++      sale.lastError = null;
++      await deps.log.update(sale);
++      return sale;
++    }
+     try {
+       const order = await deps.orders.book({
+         saleId: sale.id,
+@@ -125,7 +135,8 @@ export function createSaleService(deps: SaleServiceDeps) {
+         lines: sale.lines,
+         recipientEmail: sale.recipientEmail,
+         recipientCustomerId: sale.recipientCustomerId ?? null,
+-        amountCents: sale.totalCents,
++        // Quinbook gets the order amount only; the tip stays out (not revenue, no VAT).
++        amountCents: orderCentsOf(sale),
+         transactionCode: sale.payment?.transactionCode ?? null,
+       });
+       sale.order = order;
+@@ -154,7 +165,9 @@ export function createSaleService(deps: SaleServiceDeps) {
+       const refs = bookingRefs(req.lines);
+       const bookings = Object.fromEntries(await Promise.all(refs.map(async (r) => [r, await deps.bookings(r)] as const)));
+       const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};
+-      const quote = quoteCart(await deps.freshCatalogue(), req.lines, host, bookings, playersQuotes);
++      const catalogue = await deps.freshCatalogue();
++      // The tip is added to what SumUp charges, never to the Quinbook order (src/lib/order/tip.ts).
++      const quote = quoteWithTip(req.lines, (rest) => quoteCart(catalogue, rest, host, bookings, playersQuotes), { enabled: !!deps.tipsEnabled, host });
+       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
+       // Above the cap the reader would refuse it: say so now, before any OS row or Quinbook write.
+       if (!quote.noPayment && deps.maxAmountCents === null) {
+@@ -205,6 +218,7 @@ export function createSaleService(deps: SaleServiceDeps) {
+         location: req.location,
+         lines: quote.lines,
+         totalCents: quote.totalCents,
++        tipCents: quote.tipCents,
+         recipientEmail,
+         recipientCustomerId,
+         status: "paying",
+diff --git a/src/lib/order/tip.ts b/src/lib/order/tip.ts
+new file mode 100644
+index 0000000..989e785
+--- /dev/null
++++ b/src/lib/order/tip.ts
+@@ -0,0 +1,75 @@
++// Tips (Rik, 2026-12-15). A tip is its own cart line ("Fooi"), at most one per cart, for the logged-in
++// host. It is paid in the SAME SumUp checkout as the order, but it is never sent to Quinbook (not
++// revenue, no VAT): the Quinbook order and its payment hold the order amount only. SumUp's own tip
++// prompt on the reader stays off (tips:false). OS gets tip_cents per sale (column owned by OS).
++// Behind TIPS_ENABLED (off by default) until OS has the column.
++//
++// The split, in cents:  chargeCents (SumUp) = orderCents (Quinbook) + tipCents (OS, per host).
++
++import type { Host } from "@/config/app";
++import type { CartLineInput, Quote, QuoteProblem, TipLineInput } from "./quote";
++
++export const MIN_CARD_CENTS = 100; // SumUp declines card payments under EUR 1.00 (proven 2026-12-08)
++/** Above this the tablet asks "Weet je het zeker?" before adding the tip. */
++export const TIP_CONFIRM_CENTS = 10_000;
++/** Hard server limit for one tip. */
++export const TIP_MAX_CENTS = 50_000;
++
++export type { TipLineInput } from "./quote";
++
++export const isTipLine = (l: CartLineInput): l is TipLineInput => (l as { type?: string }).type === "tip";
++
++/** Order lines (for the catalogue quote and Quinbook) and the tip lines, apart. */
++export function splitTip(input: CartLineInput[]): { rest: CartLineInput[]; tips: TipLineInput[] } {
++  const tips = input.filter(isTipLine);
++  return { rest: input.filter((l) => !isTipLine(l)), tips };
++}
++
++/** A quote with the tip added to the total; tipCents says how much of totalCents is tip. */
++export type TipQuote = Quote & { tipCents: number };
++
++/**
++ * Quote the order lines with the catalogue quote, then add the tip.
++ * - tips off, the test host, more than one tip line, or an amount outside 1..TIP_MAX_CENTS: a problem
++ *   on the "tip" line (the tablet drops it), nothing is charged for it.
++ * - "empty" and "below_card_minimum" are decided on the total WITH the tip: a tip-only cart of EUR 1.00
++ *   or more is a valid payment without a Quinbook order.
++ */
++export function quoteWithTip(input: CartLineInput[], quoteRest: (rest: CartLineInput[]) => Quote, opts: { enabled: boolean; host: Host | null }): TipQuote {
++  const { rest, tips } = splitTip(input);
++  const base: Quote = rest.length ? quoteRest(rest) : { ok: true, lines: [], totalCents: 0, hasVoucher: false, problems: [], errors: [], noPayment: false };
++  const problems: QuoteProblem[] = [...base.problems];
++  let tipCents = 0;
++  if (tips.length) {
++    const amount = tips[tips.length - 1].amountCents;
++    if (!opts.enabled || opts.host?.test) problems.push({ key: "tip", reason: "not_allowed" });
++    else if (tips.length > 1 || !Number.isInteger(amount) || amount < 1 || amount > TIP_MAX_CENTS) problems.push({ key: "tip", reason: "tip_invalid" });
++    else tipCents = amount;
++  }
++  const totalCents = base.totalCents + tipCents;
++  const noPayment = base.noPayment && tipCents === 0;
++  const errors: Quote["errors"] = [];
++  if (!rest.length && !tips.length) errors.push("empty");
++  else if (!noPayment && totalCents < MIN_CARD_CENTS) errors.push("below_card_minimum");
++  const restErrors = base.errors.filter((e) => e !== "empty" && e !== "below_card_minimum");
++  return {
++    ...base,
++    totalCents,
++    tipCents,
++    problems,
++    errors: [...restErrors, ...errors],
++    noPayment,
++    ok: problems.length === 0 && restErrors.length === 0 && errors.length === 0,
++  };
++}
++
++/** What goes to Quinbook: the charged amount minus the tip. */
++export const orderCentsOf = (sale: { totalCents: number; tipCents?: number }) => sale.totalCents - (sale.tipCents ?? 0);
++
++/** "12,50", "12.50", "€ 12", "12" -> cents; null when it is not a plain euro amount with at most 2 decimals. */
++export function parseEuroCents(input: string): number | null {
++  const v = input.replace(/€|\s/g, "").replace(",", ".");
++  if (!/^\d{1,6}(\.\d{1,2})?$/.test(v)) return null;
++  const [eur, dec = ""] = v.split(".");
++  return Number(eur) * 100 + Number(dec.padEnd(2, "0"));
++}
+diff --git a/src/lib/order/types.ts b/src/lib/order/types.ts
+index df923aa..1aab77e 100644
+--- a/src/lib/order/types.ts
++++ b/src/lib/order/types.ts
+@@ -36,7 +36,10 @@ export type Sale = {
+   testHost: boolean;
+   location: LocationId;
+   lines: QuotedLine[];
++  /** What SumUp charges: the order (Quinbook) plus tipCents. */
+   totalCents: number;
++  /** Tip for the sale's host, inside totalCents; never sent to Quinbook (src/lib/order/tip.ts). */
++  tipCents?: number;
+   recipientEmail: string | null;
+   /** Quinbook customer of the chosen guest's booking (R1); never sent to the tablet. */
+   recipientCustomerId?: number | null;
+diff --git a/tests/os-log.pg.test.ts b/tests/os-log.pg.test.ts
+index 7dcc499..37497c1 100644
+--- a/tests/os-log.pg.test.ts
++++ b/tests/os-log.pg.test.ts
+@@ -106,4 +106,25 @@ describe.skipIf(!url)("OS sale log on real Postgres (postgres.js, prepare: false
+     expect(booked.n).toBe(1);
+     expect((await pg!.unsafe("select status from aftersales_sales"))[0].status).toBe("booked");
+   });
++
++  it("tips: tip_cents written on the paid update; a tip-only sale is booked without an order", async () => {
++    // Local test DB only: the column OS will add (ALTER TABLE ... ADD COLUMN tip_cents integer NOT NULL DEFAULT 0).
++    await pg!.unsafe("alter table aftersales_sales add column if not exists tip_cents integer not null default 0");
++    const catalogue = buildCatalogue(demoStock(), { source: "demo" });
++    const svc = createSaleService({
++      freshCatalogue: async () => catalogue,
++      payment: { name: "demo", startCheckout: async () => ({ checkoutId: "co-tip" }), getResult: async () => ({ status: "successful", transactionCode: "TX", transactionId: "id", amountCents: 500, tipCents: 0 }), cancel: async () => {} },
++      orders: { book: async () => { throw new Error("no Quinbook for a tip"); }, issuedVouchers: async () => [] },
++      log: createOsSaleLog(sql, { tips: true }),
++      guests: { emailFor: async () => null },
++      bookings: async () => null,
++      newId: () => "33333333-2222-4333-8444-555555555555",
++      tipsEnabled: true,
++    });
++    await svc.start({ hostId: HOSTS.find((h) => !h.test)!.id, location: "beurs", clientSaleId: "33333333-2222-4333-8444-555555555555", lines: [{ type: "tip", amountCents: 500 }], readerId: "rdr" });
++    expect((await svc.poll("33333333-2222-4333-8444-555555555555"))!.status).toBe("booked");
++    const row = (await pg!.unsafe("select status, tip_cents, quinbook_order_id from aftersales_sales"))[0];
++    expect(row).toEqual({ status: "booked", tip_cents: 500, quinbook_order_id: null });
++    expect((await pg!.unsafe("select count(*)::int as n from aftersales_sale_lines"))[0].n).toBe(0);
++  });
+ });
+diff --git a/tests/tip.test.ts b/tests/tip.test.ts
+new file mode 100644
+index 0000000..b4ce364
+--- /dev/null
++++ b/tests/tip.test.ts
+@@ -0,0 +1,170 @@
++import { describe, expect, it } from "vitest";
++import { HOSTS } from "@/config/app";
++import { buildCatalogue } from "@/lib/catalogue/build";
++import { demoStock } from "@/lib/catalogue/demo";
++import { createOsWriter, type SqlClient } from "@/lib/order/os-log";
++import { quoteCart } from "@/lib/order/quote";
++import { createSaleService } from "@/lib/order/service";
++import { orderCentsOf, quoteWithTip, splitTip, TIP_MAX_CENTS } from "@/lib/order/tip";
++import type { BookOrderInput, Sale } from "@/lib/order/types";
++import type { PaymentResult } from "@/lib/payment/types";
++
++// Tips (Rik, 2026-12-15): SumUp charges order + tip; Quinbook gets the order only; OS gets tip_cents.
++
++const catalogue = buildCatalogue(demoStock(), { source: "demo" });
++const tote = catalogue.products.find((p) => p.name.startsWith("Tote"))!.variants[0];
++const host = HOSTS.find((h) => !h.test)!;
++const testHost = HOSTS.find((h) => h.test)!;
++const q = (lines: Parameters<typeof quoteWithTip>[0], enabled = true, h = host) => quoteWithTip(lines, (rest) => quoteCart(catalogue, rest, h), { enabled, host: h });
++const item = { itemId: tote.itemId, qty: 1, priceCents: tote.priceCents };
++
++describe("the split", () => {
++  it("order + tip = what SumUp charges; the order alone goes to Quinbook", () => {
++    const r = q([item, { type: "tip", amountCents: 250 }]);
++    expect(r.ok).toBe(true);
++    expect(r.totalCents).toBe(tote.priceCents + 250);
++    expect(r.tipCents).toBe(250);
++    expect(r.lines.map((l) => l.kind)).toEqual(["merch"]);
++    expect(orderCentsOf({ totalCents: r.totalCents, tipCents: r.tipCents })).toBe(tote.priceCents);
++  });
++  it("tip only: valid from EUR 1.00, no order lines", () => {
++    const r = q([{ type: "tip", amountCents: 500 }]);
++    expect(r).toMatchObject({ ok: true, totalCents: 500, tipCents: 500, lines: [], noPayment: false, errors: [] });
++    expect(q([{ type: "tip", amountCents: 99 }]).errors).toEqual(["below_card_minimum"]);
++  });
++  it("a tip lifts a small order over the card minimum, and a giveaway cart into a paid one", () => {
++    const give = catalogue.products.find((p) => p.giveaway)?.variants[0];
++    if (give) {
++      const r = q([{ itemId: give.itemId, qty: 1, priceCents: 0, giveaway: true }, { type: "tip", amountCents: 200 }]);
++      expect(r).toMatchObject({ ok: true, noPayment: false, totalCents: 200, tipCents: 200 });
++    }
++  });
++  it("refused: tips off, the test account, more than one tip, odd amounts", () => {
++    expect(q([item, { type: "tip", amountCents: 200 }], false).problems).toEqual([{ key: "tip", reason: "not_allowed" }]);
++    expect(q([{ type: "tip", amountCents: 200 }], true, testHost).problems).toEqual([{ key: "tip", reason: "not_allowed" }]);
++    expect(q([{ type: "tip", amountCents: 200 }, { type: "tip", amountCents: 300 }]).problems[0].reason).toBe("tip_invalid");
++    for (const a of [0, -100, 12.5, TIP_MAX_CENTS + 1, Number.NaN]) expect(q([item, { type: "tip", amountCents: a }]).problems[0].reason).toBe("tip_invalid");
++  });
++  it("a refused tip is not charged", () => {
++    const r = q([item, { type: "tip", amountCents: 200 }], false);
++    expect(r.totalCents).toBe(tote.priceCents);
++    expect(r.tipCents).toBe(0);
++  });
++  it("splitTip keeps the order lines in order", () => {
++    expect(splitTip([item, { type: "tip", amountCents: 1 }, { ...item, qty: 2 }])).toEqual({ rest: [item, { ...item, qty: 2 }], tips: [{ type: "tip", amountCents: 1 }] });
++  });
++});
++
++describe("sale service with a tip", () => {
++  function setup(result: () => PaymentResult, tipsEnabled = true) {
++    const store = new Map<string, Sale>();
++    const checkouts: number[] = [];
++    const booked: BookOrderInput[] = [];
++    const svc = createSaleService({
++      freshCatalogue: async () => catalogue,
++      payment: { name: "demo", startCheckout: async (r) => (checkouts.push(r.amountCents), { checkoutId: "co-1" }), getResult: async () => result(), cancel: async () => {} },
++      orders: { book: async (i) => (booked.push(i), { orderId: 9, orderNumber: "TEST-9" }), issuedVouchers: async () => [] },
++      log: { create: async (s) => void store.set(s.id, structuredClone(s)), update: async (s) => void store.set(s.id, structuredClone(s)), get: async (id) => structuredClone(store.get(id) ?? null), findByClientSaleId: async () => null },
++      guests: { emailFor: async () => null },
++      bookings: async () => null,
++      newId: () => "s1",
++      tipsEnabled,
++      maxAmountCents: 100_000,
++    });
++    return { svc, store, checkouts, booked };
++  }
++  const paid = (cents: number): PaymentResult => ({ status: "successful", transactionCode: "TX", transactionId: "id", amountCents: cents, tipCents: 0 });
++
++  it("one checkout for order + tip; Quinbook gets the order amount; the tip stays on the sale", async () => {
++    const total = tote.priceCents + 300;
++    const t = setup(() => paid(total));
++    const r = await t.svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c1", lines: [item, { type: "tip", amountCents: 300 }], readerId: "r" });
++    expect(r.ok).toBe(true);
++    expect(t.checkouts).toEqual([total]);
++    expect((await t.svc.poll("s1"))!.status).toBe("booked");
++    expect(t.booked[0].amountCents).toBe(tote.priceCents);
++    expect(t.booked[0].lines.map((l) => l.kind)).toEqual(["merch"]);
++    expect(t.store.get("s1")).toMatchObject({ totalCents: total, tipCents: 300 });
++  });
++
++  it("tip only: SumUp checkout, no Quinbook order, booked", async () => {
++    const t = setup(() => paid(500));
++    await t.svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c1", lines: [{ type: "tip", amountCents: 500 }], readerId: "r" });
++    expect(t.checkouts).toEqual([500]);
++    const s = await t.svc.poll("s1");
++    expect(s).toMatchObject({ status: "booked", order: null, tipCents: 500 });
++    expect(t.booked).toEqual([]);
++  });
++
++  it("the amount check covers the tip: paid without the tip is a repair case, never booked", async () => {
++    const t = setup(() => paid(tote.priceCents));
++    const err = console.error;
++    console.error = () => {};
++    await t.svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c1", lines: [item, { type: "tip", amountCents: 300 }], readerId: "r" });
++    const s = await t.svc.poll("s1");
++    console.error = err;
++    expect(s!.status).toBe("needs_repair");
++    expect(t.booked).toEqual([]);
++  });
++
++  it("tips off: the sale is refused at the quote, nothing is charged", async () => {
++    const t = setup(() => paid(0), false);
++    const r = await t.svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c1", lines: [item, { type: "tip", amountCents: 300 }], readerId: "r" });
++    expect(r).toMatchObject({ ok: false, error: "quote_failed" });
++    expect(t.checkouts).toEqual([]);
++  });
++
++  it("the cap applies to order + tip", async () => {
++    const t = setup(() => paid(0));
++    const svc = createSaleService({
++      freshCatalogue: async () => catalogue,
++      payment: { name: "demo", startCheckout: async () => ({ checkoutId: "x" }), getResult: async () => ({ status: "pending" }), cancel: async () => {} },
++      orders: { book: async () => ({ orderId: 1, orderNumber: null }), issuedVouchers: async () => [] },
++      log: { create: async () => {}, update: async () => {}, get: async () => null, findByClientSaleId: async () => null },
++      guests: { emailFor: async () => null },
++      bookings: async () => null,
++      newId: () => "s",
++      tipsEnabled: true,
++      maxAmountCents: tote.priceCents + 100,
++    });
++    expect(await svc.start({ hostId: host.id, location: "beurs", clientSaleId: "c", lines: [item, { type: "tip", amountCents: 101 }], readerId: "r" })).toMatchObject({ ok: false, error: "above_cap" });
++    expect(t).toBeTruthy();
++  });
++});
++
++describe("OS: tip_cents on the paid update", () => {
++  const sale = { id: "s1", status: "paid", payment: { transactionCode: "TX", transactionId: "i", tipCents: 0 }, paidAt: "2026-12-15T12:00:00Z", tipCents: 300, lines: [], order: null } as unknown as Sale;
++  const recorder = () => {
++    const calls: { text: string; params: unknown[] }[] = [];
++    const sql: SqlClient = { query: async (text, params) => (calls.push({ text: text.replace(/\s+/g, " "), params }), []) };
++    return { sql, calls };
++  };
++  it("with tips on, the paid update writes tip_cents", async () => {
++    const r = recorder();
++    await createOsWriter(r.sql, { tips: true }).sync(sale);
++    expect(r.calls[0].text).toContain("tip_cents = $4");
++    expect(r.calls[0].params[3]).toBe(300);
++  });
++  it("with tips off, the column is never named (it may not exist yet)", async () => {
++    const r = recorder();
++    await createOsWriter(r.sql).sync(sale);
++    expect(r.calls.every((c) => !c.text.includes("tip_cents"))).toBe(true);
++  });
++  it("a tip-only sale is booked in OS without a Quinbook order", async () => {
++    const r = recorder();
++    await createOsWriter(r.sql, { tips: true }).sync({ ...sale, status: "booked" } as Sale);
++    const booked = r.calls.find((c) => c.text.includes("status = 'booked'"))!;
++    expect(booked.params).toEqual(["s1", null]);
++  });
++});
++
++describe("parseEuroCents (tip field)", () => {
++  it("Dutch and English decimals, euro sign and spaces", async () => {
++    const { parseEuroCents } = await import("@/lib/order/tip");
++    expect(parseEuroCents("5")).toBe(500);
++    expect(parseEuroCents("2,50")).toBe(250);
++    expect(parseEuroCents("2.5")).toBe(250);
++    expect(parseEuroCents("€ 12,05")).toBe(1205);
++    for (const bad of ["", "abc", "1,234", "-5", "1.2.3", "5,"]) expect(parseEuroCents(bad)).toBeNull();
++  });
++});
+-- 
+2.43.0
+

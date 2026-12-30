@@ -2,6 +2,7 @@ import "server-only";
 import { SumUpApiError, SumUpClient } from "@/lib/sumup";
 import { sumUpApiKey } from "@/lib/sumup/api-key";
 import type { CheckoutRequest, CheckoutStarted, PaymentProvider, PaymentResult } from "./types";
+import { parseCapCents } from "./cap";
 
 // SumUp Solo via the Cloud API, built on src/lib/sumup (sumup stream). Proven live on the
 // Solo on 2026-12-08: checkout, terminate, guest cancel, auto re-send, READER_BUSY right
@@ -32,6 +33,9 @@ function client(): SumUpClient {
   return cached;
 }
 
+/** The same SumUp client for reader administration (pair/unpair from Settings > Solo). */
+export const sumupClient = client;
+
 // SumUp reader ids look like "rdr_0VVE0CYTCX8E5VHGQNGZA8ADGF"; checked because they go into the URL path.
 const READER_ID = /^rdr_[A-Z0-9]{8,64}$/;
 
@@ -60,7 +64,8 @@ export const sumupProvider: PaymentProvider = {
   name: "sumup",
 
   async startCheckout(req: CheckoutRequest): Promise<CheckoutStarted> {
-    const cap = Number(process.env.SUMUP_MAX_AMOUNT_CENTS ?? 100);
+    const cap = parseCapCents(process.env.SUMUP_MAX_AMOUNT_CENTS);
+    if (cap == null) throw new Error("SUMUP_MAX_AMOUNT_CENTS is not a whole number of cents: refusing to charge");
     if (!Number.isInteger(req.amountCents) || req.amountCents < MIN_CARD_CENTS) {
       throw new Error(`amount ${req.amountCents} cents is below the card minimum of EUR 1.00`);
     }
@@ -103,9 +108,25 @@ export const sumupProvider: PaymentProvider = {
     if (tx?.status === "SUCCESSFUL") {
       return { status: "successful", transactionCode: tx.transactionCode, transactionId: tx.id, amountCents: tx.amountMinor, tipCents: tx.tipMinor };
     }
-    // A guest pressing X on the Solo, a host terminate and a card decline all read FAILED
-    // (proven 2026-12-08); the service tells them apart by its own cancel flag.
-    if (tx?.status === "FAILED") return { status: "failed", reason: "declined" };
+    // A guest pressing X on the Solo, a host terminate and a card decline all read FAILED in the
+    // Transactions API (proven 2026-12-08); the service tells the host's cancel apart by its own flag.
+    // The reader checkout has its own "cancelled" status (API docs: pending/successful/failed/cancelled):
+    // when it says cancelled, it was a cancel, never a decline to retry (Rik, 2026-12-16).
+    if (tx?.status === "FAILED") {
+      const co = checkoutId ? await client().getReaderCheckout(readerId, checkoutId).catch(() => null) : null;
+      // Evidence for Rik's "X on the Solo = cancel" (2026-12-16): on 2026-12-08 an X read FAILED, the
+      // same as a decline. Log what SumUp tells us on every FAILED, to find a signal that separates the
+      // two (reader checkout status, its failure reason, whether a card was presented). No card digits.
+      console.info("sumup FAILED", {
+        ctid,
+        readerCheckout: co?.status ?? null,
+        paymentStatus: co?.payment_status ?? null,
+        failureReason: (co?.payment_failure_reason ?? "").slice(0, 80) || null,
+        entryMode: tx.entryMode ?? null,
+        cardSeen: tx.cardSeen ?? null,
+      });
+      return { status: "failed", reason: co?.status === "cancelled" ? "cancelled" : "declined" };
+    }
     if (tx?.status === "CANCELLED") return { status: "failed", reason: "cancelled" };
     if (checkoutId) {
       const co = await client().getReaderCheckout(readerId, checkoutId).catch(() => null);
@@ -125,3 +146,18 @@ export const sumupProvider: PaymentProvider = {
     }
   },
 };
+
+/**
+ * Stop whatever checkout is open on this Solo (SumUp "Terminate a Reader Checkout"). Only works while
+ * the Solo is online and waiting for the guest; SumUp gives no confirmation. Returns false on 422
+ * (offline, or nothing waiting).
+ */
+export async function terminateReader(readerId: string): Promise<boolean> {
+  try {
+    await client().terminateReaderCheckout(readerFor(readerId));
+    return true;
+  } catch (e) {
+    if (e instanceof SumUpApiError && e.httpStatus === 422) return false;
+    throw e;
+  }
+}

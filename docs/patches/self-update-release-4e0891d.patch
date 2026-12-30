@@ -1,0 +1,369 @@
+From 189e542953ef17f3c2a50789685e3e11a1fac0d3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 18:23:08 +0000
+Subject: [PATCH] Self-update: the tablet refreshes itself when a new version
+ is live
+
+Rik 2026-12-16 ('Ja, laat de app zelf verversen bij een nieuwe versie'). After a deploy an iPad kept
+the old bundle: the service worker re-checks /sw.js?v=<old sha>, which is byte-identical, so no new
+worker and no reload.
+- GET /api/version (no-store) reports the live build (NEXT_PUBLIC_BUILD_SHA, the same value the
+  bundle carries). The tablet asks at start, on resume (visibilitychange/pageshow) and every 5 minutes.
+- A different live build reloads at the next safe moment (no cart, no payment, not on the paid
+  screen: the existing setAppBusy), with the same hard refresh as Settings > Refresh (service worker
+  and caches dropped, so the new bundle is fetched). At most once per live build (localStorage
+  aftersales:reloaded-for): no reload loop. Local/dev builds never reload.
+- The logged-in host is noted in sessionStorage and logged in again after the reload (10 min max).
+- A refused sale on an outdated tablet: 'Nieuwe versie beschikbaar. De app wordt ververst.', then
+  the same refresh with the cart kept and restored.
+- Tests: tests/app-version.test.ts; browser run (Chromium) of idle reload, no loop, wait while a cart
+  is open, and refused sale -> refresh with cart kept.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/app/api/version/route.ts     |   9 +++
+ src/components/HostApp.tsx       |  67 +++++++++++++++++---
+ src/components/ServiceWorker.tsx | 102 +++++++++++++++++++++++++++++++
+ src/lib/app-version.ts           |  32 ++++++++++
+ tests/app-version.test.ts        |  47 ++++++++++++++
+ 5 files changed, 247 insertions(+), 10 deletions(-)
+ create mode 100644 src/app/api/version/route.ts
+ create mode 100644 src/lib/app-version.ts
+ create mode 100644 tests/app-version.test.ts
+
+diff --git a/src/app/api/version/route.ts b/src/app/api/version/route.ts
+new file mode 100644
+index 0000000..bf4ba23
+--- /dev/null
++++ b/src/app/api/version/route.ts
+@@ -0,0 +1,9 @@
++import { NextResponse } from "next/server";
++
++export const dynamic = "force-dynamic";
++
++// GET /api/version: the live build, so an open tablet can tell it runs an old bundle (self-update,
++// Rik 2026-12-16). Never cached. The same value the client bundle carries (next.config.ts).
++export async function GET() {
++  return NextResponse.json({ build: process.env.NEXT_PUBLIC_BUILD_SHA ?? "dev" }, { headers: { "Cache-Control": "no-store, max-age=0" } });
++}
+diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
+index 741ab63..439d420 100644
+--- a/src/components/HostApp.tsx
++++ b/src/components/HostApp.tsx
+@@ -35,7 +35,8 @@ import { useCatalogue } from "./useCatalogue";
+ import { LiveLoader } from "./LiveLoader";
+ import { AppFooter, AppMenu } from "./AppFooter";
+ import { applyTheme, loadHostPrefs, saveHostPrefs, type Theme } from "@/lib/host-prefs";
+-import { hardRefresh, setAppBusy } from "./ServiceWorker";
++import { hardRefresh, outdatedBuild, setAppBusy, setResumeWriter, updateNow } from "./ServiceWorker";
++import { parseResume, RESUME_KEY } from "@/lib/app-version";
+ import { CartIcon, CategoryIcon, CheckIcon, EuroIcon, PickupIcon, ScanIcon } from "./icons";
+ 
+ // Loaded only when a host taps Scan: keeps the ZXing decoder out of the first page load.
+@@ -370,6 +371,58 @@ export default function HostApp() {
+   const cartTotal = cart.reduce((a, l) => a + l.qty * l.priceCents, 0);
+   const hasVoucher = cart.some((l) => l.kind === "voucher");
+ 
++  function loginAs(h: Host) {
++    setHost(h);
++    const prefs = loadHostPrefs(h.id); // language and light/dark, remembered per host
++    setLang(prefs.lang);
++    setUiLang(prefs.lang);
++    setTheme(prefs.theme);
++    void refresh(); // fresh prices, stock and items for every shift
++    void fetchGuests(); // warm the server cache and keep today's guests in memory
++  }
++
++  // Self-update (Rik, 2026-12-16): before the reload, note the logged-in host (and the cart when a
++  // refused sale triggered it) in sessionStorage; after the reload, log the host in again.
++  const live = useRef<{ host: Host | null; cart: CartLine[] }>({ host: null, cart: [] });
++  live.current = { host, cart };
++  useEffect(() => {
++    setResumeWriter((keepCart) => {
++      const h = live.current.host;
++      if (!h) return;
++      sessionStorage.setItem(RESUME_KEY, JSON.stringify({ hostId: h.id, cart: keepCart ? live.current.cart : undefined, at: Date.now() }));
++    });
++    return () => setResumeWriter(null);
++  }, []);
++  const resumed = useRef(false);
++  useEffect(() => {
++    if (resumed.current || host || !hosts.length) return;
++    resumed.current = true;
++    let note: ReturnType<typeof parseResume> = null;
++    try {
++      note = parseResume(sessionStorage.getItem(RESUME_KEY), Date.now());
++      sessionStorage.removeItem(RESUME_KEY);
++    } catch {
++      /* private mode: no resume */
++    }
++    const h = note && hosts.find((x) => x.id === note!.hostId);
++    if (!note || !h) return;
++    loginAs(h);
++    if (note.cart?.length) {
++      setCart(note.cart as CartLine[]);
++      setView("cart");
++    }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [hosts, host]);
++
++  /** A refused sale or quote: an outdated tablet refreshes itself and keeps the cart. True when it does. */
++  async function refreshIfOutdated(): Promise<boolean> {
++    const liveBuild = await outdatedBuild();
++    if (!liveBuild) return false;
++    flash(L("Nieuwe versie beschikbaar. De app wordt ververst.", "New version available. The app is refreshing."));
++    window.setTimeout(() => void updateNow(liveBuild, true), 1500);
++    return true;
++  }
++
+   const flash = useCallback((t: string, kind: "ok" | "error" = "ok") => {
+     const next = { text: t, error: kind === "error" };
+     setToast(next);
+@@ -700,6 +753,8 @@ export default function HostApp() {
+       if (!res.ok || !data.ok) {
+         setStep(null);
+         setView("cart");
++        // Refused because this tablet runs an old version (e.g. no guest step yet): refresh, keep the cart.
++        if (res.status !== 401 && (await refreshIfOutdated())) return;
+         if (data?.error === "reader_required" || data?.error === "unknown_reader") {
+           setReaderModal("required");
+           return flash(L("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.", "Card reader not connected or not reachable. Choose the card reader again."), "error");
+@@ -952,15 +1007,7 @@ export default function HostApp() {
+           hosts={hosts}
+           letter={letter}
+           setLetter={setLetter}
+-          onHost={(h) => {
+-            setHost(h);
+-            const prefs = loadHostPrefs(h.id); // language and light/dark, remembered per host
+-            setLang(prefs.lang);
+-            setUiLang(prefs.lang);
+-            setTheme(prefs.theme);
+-            void refresh(); // fresh prices, stock and items for every shift
+-            void fetchGuests(); // warm the server cache and keep today's guests in memory
+-          }}
++          onHost={loginAs}
+           catalogueInfo={{ fetchedAt, loading, error: catError, source: catalogue?.source ?? null, refresh }}
+           location={location}
+           dataMode={config?.dataMode ?? null}
+diff --git a/src/components/ServiceWorker.tsx b/src/components/ServiceWorker.tsx
+index 1530182..7006ab8 100644
+--- a/src/components/ServiceWorker.tsx
++++ b/src/components/ServiceWorker.tsx
+@@ -1,6 +1,7 @@
+ "use client";
+ 
+ import { useEffect } from "react";
++import { RELOADED_FOR_KEY, shouldReload } from "@/lib/app-version";
+ 
+ export const BUILD_SHA = process.env.NEXT_PUBLIC_BUILD_SHA ?? "dev";
+ 
+@@ -10,6 +11,65 @@ export function setAppBusy(busy: boolean) {
+ }
+ const appBusy = () => !!(window as unknown as { __aftersalesBusy?: boolean }).__aftersalesBusy;
+ 
++type ResumeWriter = (keepCart: boolean) => void;
++/** HostApp registers how to note the logged-in host (and the cart) before a self-update reload. */
++export function setResumeWriter(w: ResumeWriter | null) {
++  (window as unknown as { __aftersalesResume?: ResumeWriter | null }).__aftersalesResume = w;
++}
++const writeResume = (keepCart: boolean) => {
++  try {
++    (window as unknown as { __aftersalesResume?: ResumeWriter | null }).__aftersalesResume?.(keepCart);
++  } catch {
++    /* ignore */
++  }
++};
++
++/** The live build from the server, or null (offline, gate, error). */
++async function liveBuild(): Promise<string | null> {
++  try {
++    const r = await fetch("/api/version", { cache: "no-store" });
++    if (!r.ok) return null;
++    const j = (await r.json()) as { build?: unknown };
++    return typeof j.build === "string" ? j.build : null;
++  } catch {
++    return null;
++  }
++}
++const reloadedFor = () => {
++  try {
++    return localStorage.getItem(RELOADED_FOR_KEY);
++  } catch {
++    return null;
++  }
++};
++
++/**
++ * Self-update now: note host (and cart, when asked), remember the build we reload for (one try per
++ * live build: no loop if the reload still lands on an old bundle), then the hard refresh of
++ * Settings > Refresh, which drops the service worker and its caches so the new bundle is fetched.
++ */
++export async function updateNow(live: string, keepCart: boolean) {
++  writeResume(keepCart);
++  try {
++    localStorage.setItem(RELOADED_FOR_KEY, live);
++  } catch {
++    /* ignore */
++  }
++  await hardRefresh();
++}
++
++/**
++ * Called when the server refused a sale: is this tablet on an old version? Then the caller shows
++ * "Nieuwe versie beschikbaar" and calls updateNow(live, true) (the cart survives the reload).
++ */
++export async function outdatedBuild(): Promise<string | null> {
++  const live = await liveBuild();
++  return shouldReload(BUILD_SHA, live, reloadedFor()) ? live : null;
++}
++
++/** How often an open tablet asks for the live build (Rik, 2026-12-16: every 5 minutes). */
++const VERSION_CHECK_MS = 5 * 60 * 1000;
++
+ // Registers public/sw.js (installable PWA, offline catalogue and images). The script URL carries
+ // the build sha, so each deploy installs a new worker with its own caches (skipWaiting +
+ // clients.claim in sw.js); when it takes over, the page reloads once, unless a sale is open, in
+@@ -51,6 +111,48 @@ export default function ServiceWorker() {
+       window.clearInterval(idleCheck);
+     };
+   }, []);
++
++  // Self-update (Rik, 2026-12-16): the service worker alone does not catch a new deploy on an open
++  // Home Screen app (it re-checks the old sw.js?v=<old sha>, which is byte-identical). So ask the server
++  // which build is live: at start, on resume, and every 5 minutes. A newer build reloads at the next
++  // safe moment (no cart, no payment, not on the paid screen: setAppBusy), at most once per build.
++  useEffect(() => {
++    if (process.env.NODE_ENV !== "production" && !process.env.NEXT_PUBLIC_VERSION_CHECK) return;
++    let pendingLive: string | null = null;
++    let lastCheck = 0;
++    let stopped = false;
++    const tryReload = () => {
++      if (stopped || !pendingLive || appBusy()) return;
++      const live = pendingLive;
++      pendingLive = null;
++      void updateNow(live, false);
++    };
++    const check = async () => {
++      if (stopped || Date.now() - lastCheck < 30_000) return tryReload();
++      lastCheck = Date.now();
++      const live = await liveBuild();
++      if (shouldReload(BUILD_SHA, live, reloadedFor())) {
++        if (pendingLive !== live) console.info("new app version available", { running: BUILD_SHA, live });
++        pendingLive = live;
++      }
++      tryReload();
++    };
++    const first = window.setTimeout(() => void check(), 3000);
++    const every = window.setInterval(() => void check(), VERSION_CHECK_MS);
++    // Busy now, safe later: look again shortly after the cart is emptied or the sale ends.
++    const idle = window.setInterval(tryReload, 5000);
++    const onVisible = () => document.visibilityState === "visible" && void check();
++    document.addEventListener("visibilitychange", onVisible);
++    window.addEventListener("pageshow", onVisible);
++    return () => {
++      stopped = true;
++      window.clearTimeout(first);
++      window.clearInterval(every);
++      window.clearInterval(idle);
++      document.removeEventListener("visibilitychange", onVisible);
++      window.removeEventListener("pageshow", onVisible);
++    };
++  }, []);
+   return null;
+ }
+ 
+diff --git a/src/lib/app-version.ts b/src/lib/app-version.ts
+new file mode 100644
+index 0000000..e5a85af
+--- /dev/null
++++ b/src/lib/app-version.ts
+@@ -0,0 +1,32 @@
++// Self-update (Rik, 2026-12-16: "Ja, laat de app zelf verversen bij een nieuwe versie"). Pure helpers.
++// The client knows its own build (NEXT_PUBLIC_BUILD_SHA, baked in at build time); GET /api/version
++// tells the live one. Different -> reload with a hard refresh at the next safe moment, at most once
++// per live build (a reload that still lands on an old bundle must not loop).
++
++export const RELOADED_FOR_KEY = "aftersales:reloaded-for";
++export const RESUME_KEY = "aftersales:resume";
++/** A resume note older than this is ignored (the iPad was put away meanwhile). */
++export const RESUME_MAX_AGE_MS = 10 * 60 * 1000;
++
++const known = (b: string | null | undefined): b is string => !!b && b !== "dev";
++
++/** Is a reload to the live build due? Never for local/dev builds, never twice for the same live build. */
++export function shouldReload(client: string | null | undefined, live: string | null | undefined, reloadedFor: string | null | undefined): boolean {
++  if (!known(client) || !known(live) || client === live) return false;
++  return reloadedFor !== live;
++}
++
++/** What survives the reload: the logged-in host, and the cart when the reload interrupts a sale. */
++export type ResumeNote = { hostId: string; cart?: unknown[]; at: number };
++
++export function parseResume(raw: string | null, now: number): ResumeNote | null {
++  if (!raw) return null;
++  try {
++    const r = JSON.parse(raw) as Partial<ResumeNote>;
++    if (typeof r.hostId !== "string" || !r.hostId || typeof r.at !== "number") return null;
++    if (now - r.at > RESUME_MAX_AGE_MS || r.at > now + 60_000) return null;
++    return { hostId: r.hostId, cart: Array.isArray(r.cart) ? r.cart : undefined, at: r.at };
++  } catch {
++    return null;
++  }
++}
+diff --git a/tests/app-version.test.ts b/tests/app-version.test.ts
+new file mode 100644
+index 0000000..c142619
+--- /dev/null
++++ b/tests/app-version.test.ts
+@@ -0,0 +1,47 @@
++import { readFileSync } from "node:fs";
++import { describe, expect, it } from "vitest";
++import { parseResume, RESUME_MAX_AGE_MS, shouldReload } from "@/lib/app-version";
++
++// Self-update (Rik, 2026-12-16): an iPad on an old bundle after a deploy refreshes itself.
++describe("when to reload", () => {
++  it("only for a different, known live build, and once per live build", () => {
++    expect(shouldReload("aaaaaaa", "bbbbbbb", null)).toBe(true);
++    expect(shouldReload("aaaaaaa", "aaaaaaa", null)).toBe(false);
++    expect(shouldReload("aaaaaaa", "bbbbbbb", "bbbbbbb")).toBe(false); // already tried: no loop
++    expect(shouldReload("aaaaaaa", "ccccccc", "bbbbbbb")).toBe(true); // a newer deploy since
++  });
++  it("never for local builds or when the server did not answer", () => {
++    expect(shouldReload("dev", "bbbbbbb", null)).toBe(false);
++    expect(shouldReload("aaaaaaa", "dev", null)).toBe(false);
++    expect(shouldReload("aaaaaaa", null, null)).toBe(false);
++  });
++});
++
++describe("resume note across the reload", () => {
++  const now = 1_800_000_000_000;
++  it("host and cart come back when fresh", () => {
++    expect(parseResume(JSON.stringify({ hostId: "l1nda-7", cart: [{ key: "item:1" }], at: now - 5000 }), now)).toEqual({ hostId: "l1nda-7", cart: [{ key: "item:1" }], at: now - 5000 });
++    expect(parseResume(JSON.stringify({ hostId: "l1nda-7", at: now }), now)).toEqual({ hostId: "l1nda-7", cart: undefined, at: now });
++  });
++  it("stale, broken or empty notes are ignored", () => {
++    expect(parseResume(JSON.stringify({ hostId: "h", at: now - RESUME_MAX_AGE_MS - 1 }), now)).toBeNull();
++    expect(parseResume("{not json", now)).toBeNull();
++    expect(parseResume(JSON.stringify({ at: now }), now)).toBeNull();
++    expect(parseResume(null, now)).toBeNull();
++  });
++});
++
++describe("wiring", () => {
++  const sw = readFileSync("src/components/ServiceWorker.tsx", "utf8");
++  const route = readFileSync("src/app/api/version/route.ts", "utf8");
++  it("the version route is never cached and reports the build the bundle carries", () => {
++    expect(route).toMatch(/no-store/);
++    expect(route).toMatch(/NEXT_PUBLIC_BUILD_SHA/);
++  });
++  it("checks at start, on resume and every 5 minutes; reloads only when not busy, with the hard refresh", () => {
++    expect(sw).toMatch(/VERSION_CHECK_MS = 5 \* 60 \* 1000/);
++    expect(sw).toMatch(/visibilitychange/);
++    expect(sw).toMatch(/!pendingLive \|\| appBusy\(\)/);
++    expect(sw).toMatch(/await hardRefresh\(\)/);
++  });
++});
+-- 
+2.43.0
+

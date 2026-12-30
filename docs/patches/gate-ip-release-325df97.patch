@@ -1,0 +1,160 @@
+From 29dd1d1da127eb6c948a755de385bee42ed540f0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 18:47:03 +0000
+Subject: [PATCH] Blocked screen shows the caller's own address again
+
+Rik 2026-12-20 ('Wil je hier ook weer het IP adres bij vermelden?'). Since 010e87b (review
+2026-12-15) the gate refusal carried no ip, so the screen could not show it.
+- proxy: 401 ip_not_allowed and 503 list_unavailable carry { ip } = the caller's own address as the
+  server sees it (only when valid). Nothing else: no list contents, no adminRoute; no_code unchanged.
+- Blocked screen: 'This address | Dit adres' with the address large (32 px, selectable).
+- Tests: both refusals carry the ip, the whitelist never appears, no ip field without an address.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/app/globals.css        |  4 ++++
+ src/components/HostApp.tsx |  6 ++++--
+ src/lib/gate-refusal.ts    |  5 +++--
+ src/proxy.ts               | 17 ++++++++++++-----
+ tests/ip-allowlist.test.ts | 21 +++++++++++++--------
+ 5 files changed, 36 insertions(+), 17 deletions(-)
+
+diff --git a/src/app/globals.css b/src/app/globals.css
+index ab503c3..d5a4e62 100644
+--- a/src/app/globals.css
++++ b/src/app/globals.css
+@@ -399,3 +399,7 @@ input.codedisplay::placeholder{color:var(--line)}
+ .paywait .spin{width:20px;height:20px;border-radius:50%;border:3px solid var(--goldfaint);border-top-color:var(--gold);animation:spin .9s linear infinite;flex:none}
+ @keyframes spin{to{transform:rotate(360deg)}}
+ @media(prefers-reduced-motion:reduce){.paywait .spin{animation-duration:3s}}
++/* Blocked screen: the caller's own address, readable from a distance (Rik, 2026-12-20) */
++.gateip{display:grid;gap:4px;justify-items:center;margin:18px auto;padding:14px 22px;border:1px solid var(--line);border-radius:14px;background:var(--tile);width:max-content;max-width:100%}
++.gateip span{font-size:14px;color:var(--mut)}
++.gateip b{font-size:32px;letter-spacing:.02em;font-variant-numeric:tabular-nums;word-break:break-all;user-select:all}
+diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
+index b128b87..12a428d 100644
+--- a/src/components/HostApp.tsx
++++ b/src/components/HostApp.tsx
+@@ -2659,8 +2659,10 @@ function EnrolScreen({ info }: { info?: GateInfo | null }) {
+         </p>
+       ))}
+       {v.showIp && (
+-        <p className="note">
+-          IP: <b>{info?.ip ?? "?"}</b>
++        // Large enough to read off an iPad and copy into OS Beurs Settings (Rik, 2026-12-20).
++        <p className="gateip">
++          <span>This address | Dit adres</span>
++          <b>{info?.ip ?? "?"}</b>
+         </p>
+       )}
+       {v.showCode && (
+diff --git a/src/lib/gate-refusal.ts b/src/lib/gate-refusal.ts
+index 6176bed..e72d07b 100644
+--- a/src/lib/gate-refusal.ts
++++ b/src/lib/gate-refusal.ts
+@@ -19,8 +19,9 @@ export function gateInfoFrom(status: number, body: unknown): GateInfo | null {
+   if (status === 503 && b.error === "device_gate_misconfigured") return { reason: "list_unavailable", ip, adminRoute: false };
+   if (status !== 401) return null;
+   const reason = b.reason === "ip_not_allowed" || b.reason === "no_code" ? b.reason : undefined;
+-  // Since the security review (2026-12-15) the server sends neither ip nor adminRoute. "no_code" is
+-  // only sent when valid codes exist (no whitelist), so that reason alone offers the code route.
++  // Since the security review (2026-12-15) the server sends no adminRoute; the caller's own ip is back
++  // for ip_not_allowed and list_unavailable (Rik, 2026-12-20). "no_code" is only sent when valid codes
++  // exist (no whitelist), so that reason alone offers the code route.
+   return { reason, ip, adminRoute: b.adminRoute === true || reason === "no_code" };
+ }
+ 
+diff --git a/src/proxy.ts b/src/proxy.ts
+index 032a72e..1a89693 100644
+--- a/src/proxy.ts
++++ b/src/proxy.ts
+@@ -49,12 +49,19 @@ export async function proxy(request: NextRequest) {
+   if (cfg.misconfigured) {
+     logGateProblems(cfg.problems);
+     // No whitelist and no usable codes: closed, never open by accident.
+-    if (!allow.ips.length) return NextResponse.json({ error: "device_gate_misconfigured", reason: "list_unavailable" }, { status: 503 });
++    if (!allow.ips.length) return NextResponse.json({ error: "device_gate_misconfigured", reason: "list_unavailable", ...ownIp(ip) }, { status: 503 });
+   }
+-  // No IP address and no hint about the admin route in the body (security review 2026-12-15): the
+-  // refused address goes to the server log, where an admin can find it to add it in OS.
+-  if (allow.ips.length) console.info("gate refused", { ip, path: request.nextUrl.pathname });
+-  return NextResponse.json({ error: "device_not_enrolled", reason: allow.ips.length ? "ip_not_allowed" : "no_code" }, { status: 401 });
++  // No hint about the admin route in the body (security review 2026-12-15). The caller's OWN address is
++  // back for ip_not_allowed (Rik, 2026-12-20): the blocked screen shows it, so an admin can copy it into
++  // OS Beurs Settings. Nothing else: no list contents. Also in the server log.
++  if (allow.ips.length) {
++    console.info("gate refused", { ip, path: request.nextUrl.pathname });
++    return NextResponse.json({ error: "device_not_enrolled", reason: "ip_not_allowed", ...ownIp(ip) }, { status: 401 });
++  }
++  return NextResponse.json({ error: "device_not_enrolled", reason: "no_code" }, { status: 401 });
+ }
+ 
++/** The caller's own address as the server sees it, only when there is a valid one. */
++const ownIp = (ip: string | null) => (ip ? { ip } : {});
++
+ export const config = { matcher: "/api/:path*" };
+diff --git a/tests/ip-allowlist.test.ts b/tests/ip-allowlist.test.ts
+index dcf592c..77b572c 100644
+--- a/tests/ip-allowlist.test.ts
++++ b/tests/ip-allowlist.test.ts
+@@ -94,19 +94,24 @@ describe("proxy with an IP whitelist", () => {
+     expect(forwarded(res, ACCESS_HEADER)).toBe("ip");
+     expect(forwarded(res, DEVICE_HEADER)).toBeNull();
+   });
+-  it("any other address gets 401 with the reason only (no address, no admin route: review 2026-12-15)", async () => {
++  it("any other address gets 401 with the reason and its own address only (no list, no admin route)", async () => {
+     vi.stubEnv("ALLOWED_IPS", BEURS);
+     const info = vi.spyOn(console, "info").mockImplementation(() => {});
+     const res = await callProxy("/api/config", { ip: ELSEWHERE });
+     expect(res.status).toBe(401);
+-    expect(await res.json()).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed" });
+-    // The refused address is in the server log, for an admin to add in OS.
++    const body = await res.json();
++    // Rik 2026-12-20: the caller's own address is back, for the blocked screen. Nothing of the list.
++    expect(body).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed", ip: ELSEWHERE });
++    expect(JSON.stringify(body)).not.toContain(BEURS);
++    // Also in the server log, for an admin to add in OS.
+     expect(info).toHaveBeenCalledWith("gate refused", { ip: ELSEWHERE, path: "/api/config" });
+     info.mockRestore();
+   });
+-  it("no address at all is refused", async () => {
++  it("no address at all is refused, and the body then carries no ip field", async () => {
+     vi.stubEnv("ALLOWED_IPS", BEURS);
+-    expect((await callProxy("/api/config")).status).toBe(401);
++    const res = await callProxy("/api/config");
++    expect(res.status).toBe(401);
++    expect(await res.json()).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed" });
+   });
+   it("a visitor cannot claim a whitelisted address or ip access through their own headers", async () => {
+     vi.stubEnv("ALLOWED_IPS", BEURS);
+@@ -137,7 +142,7 @@ describe("proxy with an IP whitelist", () => {
+     expect(passed(await callProxy("/api/config", { ip: BEURS }))).toBe(true);
+     const res = await callProxy("/api/config", { ip: ELSEWHERE });
+     expect(res.status).toBe(401);
+-    expect(await res.json()).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed" });
++    expect(await res.json()).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed", ip: ELSEWHERE });
+     err.mockRestore();
+   });
+   it("no whitelist: exactly the old behaviour (code only; misconfigured stays closed with 503)", async () => {
+@@ -155,7 +160,7 @@ describe("proxy with an IP whitelist", () => {
+     for (const path of ["/api/config", "/api/catalogue", "/api/guests"]) {
+       const res = await callProxy(path, { ip: ELSEWHERE });
+       expect(res.status).toBe(503);
+-      expect(await res.json()).toEqual({ error: "device_gate_misconfigured", reason: "list_unavailable" });
++      expect(await res.json()).toEqual({ error: "device_gate_misconfigured", reason: "list_unavailable", ip: ELSEWHERE });
+     }
+     err.mockRestore();
+   });
+@@ -166,7 +171,7 @@ describe("proxy with an IP whitelist", () => {
+     const a = await (await callProxy("/api/config", { ip: ELSEWHERE })).json();
+     const b = await (await callProxy("/api/catalogue", { ip: ELSEWHERE })).json();
+     expect(b).toEqual(a);
+-    expect(b).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed" });
++    expect(b).toEqual({ error: "device_not_enrolled", reason: "ip_not_allowed", ip: ELSEWHERE });
+     err.mockRestore();
+   });
+   it("the gate switched off stays open (local development)", async () => {
+-- 
+2.43.0
+
