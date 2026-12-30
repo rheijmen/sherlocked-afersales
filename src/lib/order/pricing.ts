@@ -24,7 +24,8 @@ export async function livePlayersQuote(ref: string, add: number): Promise<Player
     return { ok: true, currentCents: d.paidCents, newCents: d.newTotalCents, diffCents: d.deltaCents, max: d.max ?? d.newQty };
   } catch (e) {
     if (e instanceof PlayersError) {
-      if (e.code === "ROOM_FULL") return { ok: false, reason: "over_max", max: null, message: e.message };
+      if (e.code === "ROOM_FULL") return { ok: false, reason: "over_max", max: e.max, message: e.message };
+      if (e.code === "LIMITS_UNKNOWN") return { ok: false, reason: "unavailable", max: null, message: "Quinbook gaf geen maximum aantal spelers" };
       if (e.code === "MULTI_ITEM") return { ok: false, reason: "multi_item", max: null, message: e.message };
       // The booking's discount would be lost (T5): one fixed host line, nothing charged.
       if (e.code === "DISCOUNT_LOST") return { ok: false, reason: "blocked", max: null, message: e.message };

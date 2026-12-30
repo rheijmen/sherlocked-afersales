@@ -34,7 +34,7 @@ import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/ti
 import { HelpModal } from "./HelpModal";
 import { CompanyFields, emptyInvoice, invoiceBody, invoiceCompanyBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
-import { resolveRoomBounds, type BookingInfo, type PlayersQuote } from "@/lib/players";
+import { type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
 import { LiveLoader } from "./LiveLoader";
 import { AppFooter, AppMenu } from "./AppFooter";
@@ -3141,8 +3141,8 @@ function PlayersView({
   if (stage === "add" && booking) {
     title = L("+ speler", "+ player");
     const q = pq?.key === quoteKey ? pq.q : null;
-    // Stepper capped by the room policy (Architect 2-6, Vault 4-7, Alchemist 4-6).
-    const max = resolveRoomBounds(booking.room)?.max ?? (q && q.max) ?? booking.players + k;
+    // Stepper capped by Quinbook's maximum for the room, which comes with every quote for this booking.
+    const max = (pq?.key.startsWith(`${booking.ref}:`) ? pq.q.max : null) ?? booking.players + k;
     body = (
       <div className="panel" style={{ maxWidth: 620 }}>
         <span className="note">

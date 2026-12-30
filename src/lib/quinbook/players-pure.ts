@@ -1,9 +1,10 @@
 // Pure helpers for adding players to a Quinbook booking. Mirrors the booking portal
-// (SherlockedTeam/sherlocked-booking-portal: src/lib/modify.ts, cart-line-match, room-policy.ts).
+// (SherlockedTeam/sherlocked-booking-portal: src/lib/modify.ts, cart-line-match).
 
 export type QbOrderItem = {
   iOrderItem: number;
   iSku: number;
+  iEvent?: number | null;
   quantity: number;
   slotStart?: string | null;
   iEventSlot?: number | null;
@@ -14,12 +15,14 @@ export type QbOrder = { iOrder: number; totalPayed: number; items: QbOrderItem[]
 
 export type QbCartItem = { iCartItem: number; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null };
 
-export type PlayersErrorCode = "ROOM_FULL" | "MULTI_ITEM" | "UNKNOWN_ROOM" | "CART_MISMATCH" | "EMPTY_CART" | "QUINBOOK" | "INVALID_INPUT" | "DISABLED" | "CHANGED" | "DISCOUNT_LOST";
+export type PlayersErrorCode = "ROOM_FULL" | "LIMITS_UNKNOWN" | "MULTI_ITEM" | "UNKNOWN_ROOM" | "CART_MISMATCH" | "EMPTY_CART" | "QUINBOOK" | "INVALID_INPUT" | "DISABLED" | "CHANGED" | "DISCOUNT_LOST";
 
 export class PlayersError extends Error {
   constructor(
     message: string,
     readonly code: PlayersErrorCode,
+    /** The room maximum, on ROOM_FULL. */
+    readonly max: number | null = null,
   ) {
     super(message);
     this.name = "PlayersError";
