@@ -7,6 +7,7 @@ let idStyle = false;
 // The real GET /v2/order/{id} line (quinbook stream T7): iEvent and skuName, no event name.
 let realLine = false;
 const q = {
+  day: "2026-12-16",
   quantity: 4,
   total: 229, // after the PATCH
   totalPayed: 219,
@@ -16,6 +17,7 @@ const q = {
   orderDiscount: undefined as number | undefined,
   calcDiscount: undefined as number | undefined,
   couponErrors: null as unknown[] | null,
+  limits: { minOrder: 2, maxOrder: 6 } as { minOrder: number; maxOrder: number } | "fails" | "none",
 };
 vi.mock("@/lib/quinbook/client", async (orig) => {
   const real = await orig<typeof import("@/lib/quinbook/client")>();
@@ -25,6 +27,11 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
       calls.push({ method: "GET", path });
       // Real shape (quinbook stream raw responses): totalDiscount top level, couponErrors per line.
       if (path.endsWith("/calculate")) return { items: [{ iCartItem: 44029, couponErrors: q.couponErrors }], coupons: null, subtotal: q.total, totalDiscount: q.calcDiscount ?? 0, taxTotal: 0, totalFee: 0, totalQuantity: 1, total: q.total, currency: "EUR" };
+      if (path.startsWith("/v1/slots/event/")) {
+        if (q.limits === "fails") throw new real.QuinbookError("down", 503, "rid", null);
+        if (q.limits === "none") return { event: { slots: [] } };
+        return { event: { slots: [{ ticketPool: { iTicketPool: 1, name: "Weekdays", iSku: realLine ? 214764 : 214746, ...q.limits } }] } };
+      }
       const id = Number(path.split("/").pop());
       return {
         iOrder: id,
@@ -35,14 +42,14 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
         items: [
           realLine
             ? { iOrderItem: 1, iSku: 214764, iEvent: 12943, skuName: "Weekdays", quantity: q.quantity, slotStart: "2026-12-16 19:00:00" }
-            : { ...(idStyle ? { id: 1 } : { iOrderItem: 1 }), iSku: 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00", eventName: "The Alchemist" },
+            : { ...(idStyle ? { id: 1 } : { iOrderItem: 1 }), iSku: 214746, iEvent: 14287, quantity: q.quantity, slotStart: `${q.day}${idStyle ? "T" : " "}19:00:00`, eventName: "The Alchemist" },
           { ...(idStyle ? { id: 2 } : { iOrderItem: 2 }), iSku: 999, quantity: 1, slotStart: null, eventName: "Fee" },
         ],
       };
     },
     quinbookWrite: async (method: string, path: string, body?: unknown, key?: string) => {
       calls.push({ method, path, body, key });
-      if (path.endsWith("/to-cart")) return { iCart: 24379, items: [{ ...(idStyle ? { id: 44029 } : { iCartItem: 44029 }), iSku: realLine ? 214764 : 214746, quantity: q.quantity, slotStart: idStyle ? "2026-12-16T19:00:00" : "2026-12-16 19:00:00" }] };
+      if (path.endsWith("/to-cart")) return { iCart: 24379, items: [{ ...(idStyle ? { id: 44029 } : { iCartItem: 44029 }), iSku: realLine ? 214764 : 214746, quantity: q.quantity, slotStart: `${q.day}${idStyle ? "T" : " "}19:00:00` }] };
       if (path.endsWith("/checkout")) {
         const e = q.checkoutError.shift();
         if (e) throw e;
@@ -57,6 +64,7 @@ vi.mock("@/lib/quinbook/client", async (orig) => {
 import { QuinbookError } from "@/lib/quinbook/client";
 import { amsterdamToIso } from "@/lib/quinbook/bookings";
 import { calculateAddPlayers, commitAddPlayers, quinbookErrorCode, roomNameOf, successorOf } from "@/lib/quinbook/players";
+import { clearRoomLimitsCache, limitsFromEvent } from "@/lib/quinbook/room-limits";
 import { DISCOUNT_LOST_MESSAGE, discountLost } from "@/lib/quinbook/players-pure";
 import { playersRefusal, quinbookOrderBooker } from "@/lib/quinbook/orders";
 import { parseLiveRef } from "@/lib/order/live-ref";
@@ -78,7 +86,8 @@ afterEach(() => {
   calls.length = 0;
   idStyle = false;
   realLine = false;
-  Object.assign(q, { quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420, orderDiscount: undefined, calcDiscount: undefined, couponErrors: null });
+  Object.assign(q, { day: "2026-12-16", quantity: 4, total: 229, totalPayed: 219, checkoutError: [], paymentError: null, successor: 11896420, orderDiscount: undefined, calcDiscount: undefined, couponErrors: null, limits: { minOrder: 2, maxOrder: 6 } });
+  clearRoomLimitsCache();
 });
 const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
 
@@ -313,6 +322,53 @@ describe("room from iEvent: the server-side player maximum", () => {
     realLine = true;
     q.quantity = 6;
     const { livePlayersQuote } = await import("@/lib/order/pricing");
-    expect(await livePlayersQuote("qb-12041377-1", 1)).toMatchObject({ ok: false, reason: "over_max" });
+    expect(await livePlayersQuote("qb-12041377-1", 1)).toMatchObject({ ok: false, reason: "over_max", max: 6 });
+  });
+});
+
+// Rik, 2026-12-30: Quinbook is the only source of the player limits; The Alchemist is 2-6 there.
+describe("player limits from Quinbook", () => {
+  const quote = (add: number) => calculateAddPlayers({ iOrder: 11895826, iOrderItem: 1, add });
+
+  it.each([2, 3])("an Alchemist booking of %i players can get one more", async (from) => {
+    q.quantity = from;
+    expect(await quote(1)).toMatchObject({ currentQty: from, newQty: from + 1, max: 6 });
+    expect(calls.map((c) => c.path)).toContain("/v1/slots/event/14287/16-12-2026");
+  });
+  it("up to the maximum is fine, one over is refused before any cart", async () => {
+    q.quantity = 5;
+    expect(await quote(1)).toMatchObject({ newQty: 6, max: 6 });
+    calls.length = 0;
+    await expect(quote(2)).rejects.toMatchObject({ code: "ROOM_FULL", max: 6 });
+    expect(writes()).toEqual([]);
+  });
+  it("a new maximum in Quinbook counts without a code change", async () => {
+    q.limits = { minOrder: 2, maxOrder: 5 };
+    q.quantity = 5;
+    await expect(quote(1)).rejects.toMatchObject({ code: "ROOM_FULL", max: 5 });
+  });
+  it("a rescheduled booking of 2 is checked on its new day", async () => {
+    Object.assign(q, { quantity: 2, day: "2026-12-19" });
+    expect(await quote(1)).toMatchObject({ currentQty: 2, newQty: 3, max: 6 });
+    expect(calls.map((c) => c.path)).toContain("/v1/slots/event/14287/19-12-2026");
+  });
+  it.each(["fails", "none"] as const)("limits read %s: no quote, nothing opened in Quinbook", async (how) => {
+    q.limits = how;
+    await expect(quote(1)).rejects.toMatchObject({ code: "LIMITS_UNKNOWN" });
+    const { livePlayersQuote } = await import("@/lib/order/pricing");
+    expect(await livePlayersQuote("qb-11895826-1", 1)).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(writes()).toEqual([]);
+  });
+  it("limits read fails after the payment: the paid sale is still booked", async () => {
+    q.limits = "fails";
+    expect((await quinbookOrderBooker.book(input)).orderId).toBe(11896420);
+  });
+  it("picks the booking's own pool, else the day's pool, never an OLD one", () => {
+    const pool = (name: string, iSku: number, minOrder: number, maxOrder: number) => ({ iTicketPool: iSku, name, iSku, minOrder, maxOrder });
+    const body = { event: { slots: [{ ticketPool: null }, { ticketPool: pool("Weekends / Holidays", 2, 2, 6) }], additionalTicketpools: [pool("Weekdays", 1, 2, 5), pool("OLD - Regular", 3, 3, 4)] } };
+    expect(limitsFromEvent(body, 1)).toEqual({ min: 2, max: 5 });
+    expect(limitsFromEvent(body, 2)).toEqual({ min: 2, max: 6 });
+    expect(limitsFromEvent(body, 3)).toEqual({ min: 2, max: 6 });
+    expect(limitsFromEvent(null, 1)).toBeNull();
   });
 });
