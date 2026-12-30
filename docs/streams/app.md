@@ -544,3 +544,20 @@ Rik saw "Connect this iPad | Koppel deze iPad" with a code field on production (
 - Proxy: with no codes and the whitelist empty or unreadable (a cold start without a cached list), 503 now carries `reason: "list_unavailable"`, the visitor's `ip` and `adminRoute: false`. The screen shows "Geen toegang vanaf hier", the address, "the list cannot be read right now, try again in a minute" and a Try again button. The cached catalogue is kept on that 503; only a 401 wipes the device data.
 - The log line for missing codes no longer says "every API route answers 503"; it now says the code route is off and access is by whitelist only.
 - Tests: tests/gate-refusal.test.ts; tests/ip-allowlist.test.ts (503 on config/catalogue/guests carries ip and no code route; catalogue refusal equals config refusal). Browser check: both screens, 0 code fields.
+
+## Solo: an old battery reading never alarms (Rik, 2026-12-30)
+
+The app showed 2% for a Solo that was at 100%. SumUp's status is "the last known status"; there is no
+call to refresh it. On 2026-12-30 SumUp kept 1.8% from 08:26 for the Alchemist while it was at 100%, and
+the earlier rule (low battery + silent = red) blinked red on that iPad.
+
+- Only a recent reading (last_activity within STALE_ACTIVITY_MS, 30 min) can make the light orange. An old
+  low reading stays green without an alarm; the Solo modal shows "Laatste meting: 1.8% om 09:26" and
+  "Kijk op de Solo", the Solo list "Gemeten: 09:26" and "Kijk op de Solo". Red stays for OFFLINE,
+  unpaired, no Solo chosen and iPad offline. (Age text and list refresh from PR #24.)
+- The open Solo list re-reads itself every 10 seconds.
+- Not built: contacting the Solo through Get Reader Settings (PR #24's askReaderStatus). Read-only probe,
+  2026-12-30 12:41Z: GET settings answered 200 in about 0.9 s for both Solos, but the status did not
+  change (Vault-Architect last_activity stayed 10:28:58Z at +1, +6, +17 and +62 s). SumUp documents that an
+  offline Solo returns its last saved settings (404 only when none are saved), so a 200 is no proof of
+  life either. Off-Solo behaviour not tested (no Solo was off).

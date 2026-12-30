@@ -8,8 +8,8 @@ describe("Solo status light (Rik, 2026-12-15)", () => {
     expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT + 0.5 }, false).color).toBe("green");
   });
   it("orange at or below the threshold while online", () => {
-    expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT }, false)).toEqual({ color: "orange", label: "battery_low", batteryLevel: LOW_BATTERY_PERCENT });
-    expect(soloLight(true, { online: true, batteryLevel: 3 }, false).color).toBe("orange");
+    expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT, lastActivity: new Date().toISOString() }, false)).toEqual({ color: "orange", label: "battery_low", batteryLevel: LOW_BATTERY_PERCENT });
+    expect(soloLight(true, { online: true, batteryLevel: 3, lastActivity: new Date().toISOString() }, false).color).toBe("orange");
   });
   it("red when offline or no Solo chosen", () => {
     expect(soloLight(true, { online: false, batteryLevel: 2 }, false).color).toBe("red");
