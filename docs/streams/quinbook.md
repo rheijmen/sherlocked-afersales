@@ -1042,3 +1042,5 @@ Until T9 is done, do not remove `ROOM_BOUNDS` or `room-policy.ts`: if Quinbook d
 Relayed by the orchestrator, 2026-12-30: slots with their own discount are sold at Quinbook's own price without a coupon; only slots without one get the 15% coupon. **Replaces the rule of 2026-12-29** (hide unless exactly 15%).
 
 Follow-up on the T7 side finding (2026-12-30): the server-side maximum now resolves the room from `iEvent` (commit fa3e51e). Deployed on 2026-12-29 according to the orchestrator; not run against a live order and not checked by this stream. T9 is on hold: the orchestrator and this stream both advise keeping The Alchemist at minimum 2; Rik has not decided yet.
+
+Rik, 2026-12-30 (in this session): **"Houd minimaal 2"** for The Alchemist. Quinbook stays as it is (2-6) and is the only source for player limits. Shop and booking portal drop their own minimum of 4 and read `ticketPool.minOrder/maxOrder`, checking it themselves (whether Quinbook enforces it is unknown). Rik was told that guests can then lower an Alchemist booking to 3 or 2 players in the portal. T9 is cancelled.
