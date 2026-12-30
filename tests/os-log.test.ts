@@ -50,6 +50,21 @@ function fakeSql(opts: { failInsertSale?: boolean; failUpdates?: number } = {}) 
         if (!sessions.has(p[0] as string)) sessions.set(p[0] as string, { state: JSON.parse(p[1] as string), updated_at: Date.now() });
         return [];
       }
+      if (q.startsWith("update aftersales_app_sessions") && q.endsWith("returning sale_id")) {
+        // Compare-and-set (updateIfQuery): evaluate the WHERE like Postgres would.
+        const s = sessions.get(p[0] as string);
+        if (!s) return [];
+        const st = s.state as Sale;
+        const arg = (re: RegExp) => p[Number(q.match(re)![1]) - 1];
+        let ok = st.status === p[2];
+        if (q.includes("->>'checkoutId' is null")) ok &&= st.checkoutId == null;
+        if (/->>'checkoutId' = \$(\d+)/.test(q)) ok &&= st.checkoutId === arg(/->>'checkoutId' = \$(\d+)/);
+        if (/'bookingClaimAt', ''\) < \$(\d+)/.test(q)) ok &&= (st.bookingClaimAt ?? "") < (arg(/'bookingClaimAt', ''\) < \$(\d+)/) as string);
+        if (q.includes("'cancelRequested', 'false') <> 'true'")) ok &&= !st.cancelRequested;
+        if (!ok) return [];
+        Object.assign(s, { state: JSON.parse(p[1] as string), updated_at: Date.now() });
+        return [{ sale_id: p[0] }];
+      }
       if (q.startsWith("update aftersales_app_sessions")) {
         const s = sessions.get(p[0] as string);
         if (s) Object.assign(s, { state: JSON.parse(p[1] as string), updated_at: Date.now() });
@@ -59,7 +74,7 @@ function fakeSql(opts: { failInsertSale?: boolean; failUpdates?: number } = {}) 
         const s = sessions.get(p[0] as string);
         return s ? [{ state: structuredClone(s.state) }] : [];
       }
-      if (q.startsWith("select state from aftersales_app_sessions where state->>'clientSaleId'")) {
+      if (q.startsWith("select state from aftersales_app_sessions where") && q.includes("->>'clientSaleId' = $1")) {
         const s = [...sessions.values()].find((x) => (x.state as Sale).clientSaleId === p[0]);
         return s ? [{ state: structuredClone(s.state) }] : [];
       }
@@ -123,7 +138,7 @@ describe("OS sale log mapping", () => {
     const { sale: s, lines } = toOsRows(sale);
     expect(s).toMatchObject({ host_id: "l1nda-7", host_name: "Zoë de Vries", payment_channel: "none", sold_at: "2026-12-09T10:00:00.000Z" });
     expect(lines.map((l) => [l.line_id, l.product_id, l.product_name, l.category_id, l.unit_price_paid_cents, l.vat_rate_bps])).toEqual([
-      ["giveaway:1", "1", "Tote bag", "shop", 0, 2100],
+      ["giveaway:1", "1", "Tote bag", "shop", 0, 0], // EUR 0.00 giveaway: no VAT (os stream, 2026-12-10)
       ["free:x", "1", "Vrij bedrag", "free_amount", 1000, 900], // the note never goes to OS
       ["players:qb-1-2", "booking:qb-1-2", "+1 player The Vault", "players", 1000, 900],
     ]);
@@ -195,7 +210,8 @@ describe("OS sale log through the sale service", () => {
   });
 
   it("retries a failed OS update on the next poll, without blocking the sale", async () => {
-    const db = fakeSql({ failUpdates: 2 });
+    // Three OS writes fail: paid, paid again with the booking claim, booked.
+    const db = fakeSql({ failUpdates: 3 });
     const svc = service(db.client, [ok]);
     const r = await svc.start(voucherReq());
     const id = r.ok ? r.sale.id : "";

@@ -14,7 +14,10 @@ export type BookingInfo = {
   ref: string;
   room: string;
   start: string; // ISO
-  when: "done" | "next";
+  /** Played, playing now, or still to start (relative to now). Used by the voucher picker. */
+  when: "done" | "now" | "next";
+  /** The same for the Players flow, where "now" lasts PLAYERS_NOW_GRACE_MINUTES after the end. */
+  playersWhen?: "done" | "now" | "next";
   shortName: string;
   maskedEmail: string;
   players: number;
@@ -75,7 +78,7 @@ export function playersDelta(newTotalCents: number, paidCents: number): number {
 
 export type PlayersQuote =
   | { ok: true; currentCents: number; newCents: number; diffCents: number; max: number }
-  | { ok: false; reason: "no_price" | "over_max" | "invalid_add" | "multi_item" | "unavailable"; max: number | null; message?: string };
+  | { ok: false; reason: "no_price" | "over_max" | "invalid_add" | "multi_item" | "unavailable" | "blocked"; max: number | null; message?: string };
 
 /**
  * Preview from the room price table (demo, and the tablet before the live route exists).
