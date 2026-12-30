@@ -1019,3 +1019,24 @@ Rik, 2026-12-29 (in this session), on slots with their own discount: "Ik denk da
 | Any other own discount (5%, 10%, a fixed amount or price) | no | - |
 
 Detect with `priceAdjustment` on the calendar slot (`discountPerc`, `discountAmount`, `price`), which was also filled for the `options` form in T8. Before payment, always check that calculate returns 85% of the list price; if not, stop. That also catches a slot whose discount changed in between. The coupon-free path on an exact 15% slot is not tested end to end.
+
+### Player limits per room: only in Quinbook, Alchemist minimum 4 (2026-12-30, read-only; task from the orchestrator)
+
+Relayed by the orchestrator: Rik wants the limits to live only in Quinbook, with The Alchemist at minimum 4 instead of 2. GET calls, docs and code only; nothing changed.
+
+| # | Question | Result | Evidence | Status |
+|---|---|---|---|---|
+| 1 | Where do min and max sit, and what are they? | On the **ticket pool** (`ticketPool.minOrder` / `maxOrder`, one pool for weekdays and one for weekends), plus **one price row per player count**. The slot has a separate capacity (`eventCapacity`, `maxOrder`). Architect **2-6**, Vault **4-7**, Alchemist **2-6**, Brain Fog **2-6**: the upsell stream's values are right. Price rows cover exactly the same range | calendar 10 and 13 Feb 2027; prices: Architect 67371/67374, Vault 67143/67146, Alchemist 67365 (`9b3e3ee9a91a4be2ae62a597663a035c`) and 67368 (`ec7bfc8717374d2c9bf919b9619dd35f`), Brain Fog 69901. Brain Fog's weekend pool was not returned on 13 Feb | Proven (read) |
+| 2a | Online booking at minimum 4 | Groups of 2 and 3 **can book The Alchemist online today**, at the price rows 2p and 3p (219 weekdays, 239 weekends). With minimum 4 the shop should stop offering that | price rows; 31 online bookings in row 3 | Today: proven. After the change: not verified |
+| 2b | Booking portal | Adding or removing players already uses 4-6 from `room-policy.ts`, so no change there once the override goes. **Rescheduling and changing room read Quinbook's `minOrder`**: a group of 2 or 3 can move its Alchemist booking today, and would then be refused ("That room needs at least 4 players") | portal origin/HEAD 93864d0: `reschedule/actions.ts` 315, 581-586, 764; `room-change.ts` 81; `modify/actions.ts` 195, 530 | Read in code, not run |
+| 2c | Price lookup | Unchanged if only the pool minimum changes and the 2p and 3p price rows **stay**. Removing those rows could leave existing small bookings without a price | `room-prices.ts`, portal calculate flow | Reasoned, not tested |
+| 3 | Future Alchemist bookings with 2 or 3 players | **31 of 153** booked Alchemist slots from 30 Dec 2026 (13 with 2 players, 18 with 3): **all booked online and paid**, 24 of them made in December. List value about EUR 7,100 before discounts. First one: tonight 22:00 | calendar scan of 365 days, all 153 orders read (counts only) | Proven (read) |
+| 3b | Would those break? | Playing is not affected by anything we found. Reschedule in the portal would be refused (2b). Adding a player from 2 to 3 still passes the portal and the shop, which only check the maximum; whether Quinbook then refuses a total below 4 is unknown | code as above | Partly read, partly unknown |
+| 4 | Does Quinbook enforce min and max itself? | **Docs say nothing** (no rule or error code on cart items, calculate or checkout). A code comment in the portal says Quinbook refuses to price above the maximum; no response is saved with it. None of our own runs went outside the limits | docs build 1.02.20261216.179; portal `modify/page.tsx` | **Unknown, needs a live test (T9)** |
+| 5 | Clicks in the backend | Not available through the API and not documented: the public API has no write call for ticket pools. It must be the minimum on both Alchemist pools ("Weekdays" and "Weekends / Holidays"). I have not seen that screen, so I give no click path; a screenshot from Rik settles it | docs (only GET on ticket pools) | Not found |
+
+T9, proposed, waits for Rik's direct OK (carts only, no booking, deleted at once), on 10 Feb 2027: Architect with 1 and with 7 players, Vault with 3 players; for each: add to cart, calculate, delete. Refusal of the add or of calculate = Quinbook enforces the limit. Checkout is not covered. What happens to an **existing** 2-player booking after the change can only be tested with a TEST Alchemist booking made before the change and a to-cart after it.
+
+Until T9 is done, do not remove `ROOM_BOUNDS` or `room-policy.ts`: if Quinbook does not enforce the limits, the code must keep reading `ticketPool.minOrder/maxOrder` and check them itself. An exemption for existing small bookings in the portal's reschedule is needed if Rik goes ahead.
+
+Relayed by the orchestrator, 2026-12-30: slots with their own discount are sold at Quinbook's own price without a coupon; only slots without one get the 15% coupon. **Replaces the rule of 2026-12-29** (hide unless exactly 15%).
