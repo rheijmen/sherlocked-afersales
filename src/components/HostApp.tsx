@@ -3,7 +3,7 @@
 import { SoloArt } from "./SoloArt";
 import { SoloSteps } from "./SoloSteps";
 import { SoloStatusContext, useSoloMonitor, useSoloStatus } from "./useSoloStatus";
-import { isLowBattery, isRecent, oldReadingTime, soloAlert, soloLabel, type ReaderLive } from "@/lib/solo-light";
+import { isLowBattery, isRecent, isSilent, readingTime, soloAlert, soloLabel, type ReaderLive } from "@/lib/solo-light";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LOCATIONS,
@@ -2615,7 +2615,7 @@ function ReaderModal({
               {readers?.map((r) => {
                 const online = r.live ? r.live.online : null;
                 const battery = r.live?.batteryLevel ?? null;
-                const measured = battery != null ? oldReadingTime(r.live?.lastActivity) : null;
+                const measured = battery != null ? readingTime(r.live?.lastActivity) : null;
                 return (
                   <button key={r.id} className={`readerpick ${current?.id === r.id ? "on" : ""}`} onClick={() => choose(r)}>
                     <SoloArt online={online} />
@@ -2686,7 +2686,9 @@ function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const battery = live?.batteryLevel ?? null;
-  const measured = battery != null && light?.label !== "unpaired" && light?.label !== "ipad_offline" ? oldReadingTime(live?.lastActivity) : null;
+  const measured = battery != null && light?.label !== "unpaired" && light?.label !== "ipad_offline" ? readingTime(live?.lastActivity) : null;
+  // A recent level stands next to the status; an old one only in the line with its time.
+  const levelInStatus = battery != null && isRecent(live?.lastActivity) && (light?.color === "green" || light?.color === "orange");
   const problem = light && light.color !== "green" ? light.label : null;
   return (
     <>
@@ -2699,11 +2701,17 @@ function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onCl
           <b>{current.name}</b>
           <span className="solonow" role="status">
             {soloLabel(light, L)}
-            {battery != null && isRecent(live?.lastActivity) && (light?.color === "green" || light?.color === "orange") ? ` · ${battery}%` : ""}
+            {levelInStatus ? ` · ${battery}%` : ""}
           </span>
-          {measured && <small>{L(`Laatste meting: ${battery}% om ${measured}`, `Last reading: ${battery}% at ${measured}`)}</small>}
+          {measured && (
+            <small>
+              {levelInStatus
+                ? L(`Gemeten: ${measured}`, `Measured: ${measured}`)
+                : L(`Laatste meting: ${battery}% om ${measured}`, `Last reading: ${battery}% at ${measured}`)}
+            </small>
+          )}
           {/* An old low reading may be out of date (Alchemist, 2026-12-30): check, do not claim, no alarm. */}
-          {measured && isLowBattery(battery) && <small className="warnline">{L("Kijk op de Solo", "Check the Solo")}</small>}
+          {measured && isSilent(live?.lastActivity) && isLowBattery(battery) && <small className="warnline">{L("Kijk op de Solo", "Check the Solo")}</small>}
         </div>
       </div>
       {problem && <SoloSteps problem={problem} live={live} L={L} />}
