@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { isLowBattery, nextAlarm, soloLight, type ReaderLive, type SoloLight } from "@/lib/solo-light";
+import { isLowBattery, isRecent, nextAlarm, soloLight, type ReaderLive, type SoloLight } from "@/lib/solo-light";
 
 /** Background check while a host is logged in (Rik, 2026-12-30). */
 export const SOLO_POLL_IDLE_MS = 60_000;
@@ -47,7 +47,8 @@ export function useSoloMonitor(readerId: string | null, opts: { background: bool
   idRef.current = readerId;
 
   const apply = useCallback((l: SoloLight, liveNow: ReaderLive | undefined, hasReader: boolean) => {
-    if (liveNow) wasLow.current = isLowBattery(liveNow.batteryLevel, wasLow.current);
+    // Only a recent reading moves the low-battery memory; an old value says nothing about now.
+    if (liveNow && isRecent(liveNow.lastActivity)) wasLow.current = isLowBattery(liveNow.batteryLevel, wasLow.current);
     setLight(l);
     const n = nextAlarm(badCount.current, l, hasReader);
     badCount.current = n.badCount;

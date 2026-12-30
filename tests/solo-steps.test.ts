@@ -39,7 +39,7 @@ describe("Solo status in the card reader modal (Rik, 2026-12-30)", () => {
   });
 
   it("battery low: orange, one charging step", () => {
-    const l = soloLight(true, { online: true, batteryLevel: 7 }, false);
+    const l = soloLight(true, { online: true, batteryLevel: 7, lastActivity: new Date().toISOString() }, false);
     expect(l.color).toBe("orange");
     expect(soloLabel(l, NL)).toBe("Batterij bijna leeg");
     expect(soloSteps("battery_low", undefined, NL)[0]).toBe("Zet de Solo in de houder of aan de lader.");
@@ -64,8 +64,8 @@ describe("Solo status in the card reader modal (Rik, 2026-12-30)", () => {
   });
 
   it("one threshold: LOW_BATTERY_PERCENT decides both orange and the picker's Opladen", () => {
-    expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT }, false).color).toBe("orange");
-    expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT + 1 }, false).color).toBe("green");
+    expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT, lastActivity: new Date().toISOString() }, false).color).toBe("orange");
+    expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT + 1, lastActivity: new Date().toISOString() }, false).color).toBe("green");
   });
 });
 
@@ -80,10 +80,22 @@ describe("Solo lamp on Settings (Rik, 2026-12-30)", () => {
     expect(soloLight(true, on(24), false, { now }).color).toBe("green");
   });
 
-  it("empty but ONLINE and silent (Alchemist: 1.8%, last_activity 2 h old): red, charging step first", () => {
+  it("old low reading, ONLINE (Alchemist: SumUp kept 1.8% from 08:26, real 100%): green, no alarm", () => {
     const live = { online: true, batteryLevel: 1.8, lastActivity: "2026-12-30T08:26:29Z" };
     const l = soloLight(true, live, false, { now });
-    expect(l).toEqual({ color: "red", label: "not_connected" });
+    expect(l).toEqual({ color: "green", label: "connected" });
+    expect(nextAlarm(nextAlarm(0, l, true).badCount, l, true).alarm).toBeNull();
+    // also when the previous reading was low: an old value never keeps it orange
+    expect(soloLight(true, live, false, { now, wasLow: true }).color).toBe("green");
+  });
+
+  it("a low reading without a time counts as old: no orange", () => {
+    expect(soloLight(true, { online: true, batteryLevel: 5, lastActivity: null }, false, { now }).color).toBe("green");
+  });
+
+  it("OFFLINE with an old low reading: red (OFFLINE), charging step first only as order", () => {
+    const live = { online: false, batteryLevel: 1.8, lastActivity: "2026-12-30T08:26:29Z" };
+    expect(soloLight(true, live, false, { now }).color).toBe("red");
     expect(soloSteps("not_connected", live, NL)[0]).toMatch(/^Batterij leeg\?/);
   });
 
