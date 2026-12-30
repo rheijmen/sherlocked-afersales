@@ -3,12 +3,14 @@ import { ACCESS_HEADER, DEVICE_COOKIE, DEVICE_HEADER, DEVICE_READER_HEADER, enco
 import { clientIp, isIpAllowed, loadAllowlist } from "@/lib/ip-allowlist";
 import { readOsIpWhitelist } from "@/lib/ip-allowlist-os";
 import { csrfRefusal } from "@/lib/csrf";
+import { isOsStatusRequest } from "@/lib/os-status-path";
 
 // One central check in front of every /api/* route (Next.js 16 "proxy" file convention).
 // Same shape as the host cockpit (Rik, 2026-12-10):
 //   1. a device with a valid signed cookie passes (the admin route: a code, once);
 //   2. a request from a whitelisted IP address passes without a code;
-//   3. anything else gets 401. POST /api/enrol is the one open route.
+//   3. anything else gets 401. POST /api/enrol is the one open route; GET /api/readers/status (OS, own
+//      secret header) skips the device and IP checks.
 // Before all of that, a write (non-GET) must be same-origin JSON (src/lib/csrf.ts).
 // Identity is handed to route handlers in request headers that the proxy sets itself (incoming
 // copies are dropped).
@@ -27,6 +29,9 @@ export async function proxy(request: NextRequest) {
 
   const cfg = gateConfig(process.env);
   if (!cfg.enabled || OPEN.has(request.nextUrl.pathname)) return NextResponse.next({ request: { headers } });
+  // OS reads the Solo status server to server (Rik, 2026-12-30): exactly GET /api/readers/status skips
+  // the device and IP checks; the route itself demands the x-os-secret header.
+  if (isOsStatusRequest(request.method, request.nextUrl.pathname)) return NextResponse.next({ request: { headers } });
 
   // The cookie goes first: an enrolled device keeps its name and its bound Solo, also at the Beurs.
   if (!cfg.misconfigured) {

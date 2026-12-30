@@ -1,0 +1,427 @@
+From 470b0b900f8f10c5e8a6705fd6cb85b400b81f3d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 14:04:36 +0000
+Subject: [PATCH] OS reads the Solo status: GET /api/readers/status (server to
+ server)
+
+- Header x-os-secret vs env OS_STATUS_SECRET (SHA-256 + timingSafeEqual);
+  not set = 404 (off), missing or wrong = 401. Never logged.
+- Proxy: exactly GET /api/readers/status skips the device and IP checks;
+  look-alike paths and other methods keep the gate (tests).
+- Per paired Solo: id, name, light and reason from lib/solo-light, raw SumUp
+  values (status, batteryLevel, lastActivity, connectionType,
+  firmwareVersion) and readAt. A failed status read is that Solo's own grey
+  entry with an error reason. 30 s cache per instance; response no-store.
+  No merchant code, no settings endpoint.
+- readers.ts: readReaderStatus() returns the reason a status is missing;
+  readerStatus() keeps its old contract on top of it.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
+---
+ src/app/api/readers/status/route.ts |  14 +++
+ src/lib/os-status-path.ts           |   7 ++
+ src/lib/os-status.ts                |  89 +++++++++++++++++++
+ src/lib/readers.ts                  |  51 +++++++----
+ src/proxy.ts                        |   7 +-
+ tests/device-gate.test.ts           |   5 +-
+ tests/os-status.test.ts             | 131 ++++++++++++++++++++++++++++
+ 7 files changed, 285 insertions(+), 19 deletions(-)
+ create mode 100644 src/app/api/readers/status/route.ts
+ create mode 100644 src/lib/os-status-path.ts
+ create mode 100644 src/lib/os-status.ts
+ create mode 100644 tests/os-status.test.ts
+
+diff --git a/src/app/api/readers/status/route.ts b/src/app/api/readers/status/route.ts
+new file mode 100644
+index 0000000..5d36563
+--- /dev/null
++++ b/src/app/api/readers/status/route.ts
+@@ -0,0 +1,14 @@
++import { NextResponse } from "next/server";
++import { osStatus } from "@/lib/os-status";
++import { pairedReaders, readReaderStatus } from "@/lib/readers";
++
++export const dynamic = "force-dynamic";
++
++// GET /api/readers/status: every paired Solo's light, reason and raw SumUp values, for OS (server to
++// server). Header x-os-secret must equal env OS_STATUS_SECRET (constant time); not set = 404 (off),
++// wrong or missing = 401. The proxy lets exactly this path through the IP whitelist, GET only.
++// Never calls SumUp's settings endpoint. Cached 30 s per server instance; the response is no-store.
++export async function GET(req: Request) {
++  const r = await osStatus(req.headers.get("x-os-secret"), { pairedReaders, readReaderStatus });
++  return NextResponse.json(r.body, { status: r.status, headers: { "Cache-Control": "no-store" } });
++}
+diff --git a/src/lib/os-status-path.ts b/src/lib/os-status-path.ts
+new file mode 100644
+index 0000000..5c58774
+--- /dev/null
++++ b/src/lib/os-status-path.ts
+@@ -0,0 +1,7 @@
++// The one path OS reads server to server (Rik, 2026-12-30): exempt from the IP whitelist for GET only.
++// Kept apart from os-status.ts so the proxy imports no server code.
++
++export const OS_STATUS_PATH = "/api/readers/status";
++
++/** Exactly GET /api/readers/status: no trailing slash, no sub-path, no other method. */
++export const isOsStatusRequest = (method: string, pathname: string): boolean => method === "GET" && pathname === OS_STATUS_PATH;
+diff --git a/src/lib/os-status.ts b/src/lib/os-status.ts
+new file mode 100644
+index 0000000..d4ed820
+--- /dev/null
++++ b/src/lib/os-status.ts
+@@ -0,0 +1,89 @@
++import "server-only";
++import { createHash, timingSafeEqual } from "node:crypto";
++import { soloLight, type SoloLight } from "@/lib/solo-light";
++import type { PairedReader, ReaderStatusRead } from "@/lib/readers";
++
++// GET /api/readers/status for OS (Rik, 2026-12-30: messages to Marcello). Read-only, server to server.
++// The light and reason come from lib/solo-light (the same rules as the iPads); the raw values are
++// SumUp's last known status. No merchant code, no secrets, no host or guest data.
++
++/** OS polls; this keeps SumUp calls down to one round per 30 s per server instance. */
++export const OS_STATUS_CACHE_MS = 30_000;
++
++/** "off": OS_STATUS_SECRET not set (endpoint answers 404). "ok" or "denied" (401). Constant time. */
++export function checkOsSecret(given: string | null, env: Record<string, string | undefined> = process.env): "off" | "ok" | "denied" {
++  const secret = (env.OS_STATUS_SECRET ?? "").trim();
++  if (!secret) return "off";
++  if (!given) return "denied";
++  // Hash both so the comparison has a fixed length and does not leak the secret's length.
++  const a = createHash("sha256").update(given).digest();
++  const b = createHash("sha256").update(secret).digest();
++  return timingSafeEqual(a, b) ? "ok" : "denied";
++}
++
++export type OsSoloStatus = {
++  id: string;
++  name: string;
++  light: SoloLight["color"];
++  reason: SoloLight["label"];
++  /** Why there is no status (light grey): no_status, timeout, unreachable, http_404, ... Null when read. */
++  error: string | null;
++  raw: { status: "ONLINE" | "OFFLINE" | null; batteryLevel: number | null; lastActivity: string | null; connectionType: string | null; firmwareVersion: string | null };
++  readAt: string;
++};
++
++/** One entry per paired Solo; a failed status read stays that Solo's own grey entry. */
++export function osSoloStatus(reader: PairedReader, read: ReaderStatusRead, now: number): OsSoloStatus {
++  const live = read.ok ? read.live : null;
++  const light = soloLight(true, live, false, { now });
++  return {
++    id: reader.id,
++    name: reader.name,
++    light: light.color,
++    reason: light.label,
++    error: read.ok ? null : read.reason,
++    raw: {
++      status: live ? (live.online ? "ONLINE" : "OFFLINE") : null,
++      batteryLevel: live?.batteryLevel ?? null,
++      lastActivity: live?.lastActivity ?? null,
++      connectionType: live?.connectionType ?? null,
++      firmwareVersion: live?.firmwareVersion ?? null,
++    },
++    readAt: new Date(now).toISOString(),
++  };
++}
++
++type Deps = {
++  pairedReaders: () => Promise<PairedReader[]>;
++  readReaderStatus: (id: string) => Promise<ReaderStatusRead>;
++  now?: () => number;
++  env?: Record<string, string | undefined>;
++};
++
++let cache: { at: number; readers: OsSoloStatus[] } | null = null;
++/** Tests only. */
++export const resetOsStatusCache = () => {
++  cache = null;
++};
++
++/** The whole answer of GET /api/readers/status (the route only turns it into a response). */
++export async function osStatus(secretHeader: string | null, deps: Deps): Promise<{ status: number; body: Record<string, unknown> }> {
++  const auth = checkOsSecret(secretHeader, deps.env);
++  if (auth === "off") return { status: 404, body: { error: "not_found" } };
++  if (auth === "denied") return { status: 401, body: { error: "unauthorized" } };
++  const now = deps.now ?? Date.now;
++  const t = now();
++  if (cache && t - cache.at < OS_STATUS_CACHE_MS) return { status: 200, body: { cached: true, readers: cache.readers } };
++  let readers: PairedReader[];
++  try {
++    readers = await deps.pairedReaders();
++  } catch (e) {
++    const kind = e instanceof Error && "kind" in e ? String((e as { kind: unknown }).kind) : "unreachable";
++    console.error("os reader status failed", { kind });
++    return { status: 502, body: { error: kind === "not_configured" ? "sumup_not_configured" : "sumup_unreachable" } };
++  }
++  const reads = await Promise.all(readers.map((r) => deps.readReaderStatus(r.id).catch((): ReaderStatusRead => ({ ok: false, reason: "unreachable" }))));
++  const list = readers.map((r, i) => osSoloStatus(r, reads[i], now()));
++  cache = { at: t, readers: list };
++  return { status: 200, body: { cached: false, readers: list } };
++}
+diff --git a/src/lib/readers.ts b/src/lib/readers.ts
+index 48479c2..9ba315f 100644
+--- a/src/lib/readers.ts
++++ b/src/lib/readers.ts
+@@ -74,34 +74,53 @@ export async function isPairedReader(id: unknown): Promise<boolean> {
+ }
+ 
+ /** state: what the Solo shows (IDLE, WAITING_FOR_CARD, WAITING_FOR_PIN, ...), null when not reported. */
+-export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null; state: string | null; connectionType?: string | null; lastActivity?: string | null };
++export type ReaderLiveStatus = {
++  online: boolean;
++  batteryLevel: number | null;
++  state: string | null;
++  connectionType?: string | null;
++  lastActivity?: string | null;
++  firmwareVersion?: string | null;
++};
++
++/** One status read: the parsed status, or why there is none (for OS: one Solo's failure stays its own). */
++export type ReaderStatusRead = { ok: true; live: ReaderLiveStatus } | { ok: false; reason: "no_status" | "not_configured" | "timeout" | "unreachable" | `http_${number}` };
+ 
+ /**
+  * Last known status of a reader: GET /v0.1/merchants/{code}/readers/{id}/status (SumUp "Get a Reader
+  * Status", read-only; data.status ONLINE/OFFLINE, data.battery_level 0-100; Solo firmware >= 3.3.39.0).
+- * Null when unknown (demo readers, older firmware, SumUp error): the picker then shows nothing.
+  */
+-export async function readerStatus(readerId: string): Promise<ReaderLiveStatus | null> {
+-  if (!usesSumUp()) return null;
++export async function readReaderStatus(readerId: string): Promise<ReaderStatusRead> {
++  if (!usesSumUp()) return { ok: false, reason: "not_configured" };
+   try {
+     const res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers/${encodeURIComponent(readerId)}/status`, {
+       headers: headers(),
+       cache: "no-store",
+       signal: AbortSignal.timeout(4000),
+     });
+-    if (!res.ok) return null;
+-    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string; connection_type?: string; last_activity?: string } }).data;
+-    if (!d?.status) return null;
++    if (!res.ok) return { ok: false, reason: `http_${res.status}` };
++    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string; connection_type?: string; last_activity?: string; firmware_version?: string } }).data;
++    if (!d?.status) return { ok: false, reason: "no_status" };
+     return {
+-      online: d.status === "ONLINE",
+-      batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null,
+-      state: typeof d.state === "string" ? d.state : null,
+-      // Last connection SumUp saw: "Wi-Fi", or mobile data ("lte", "umts", "edge", "gprs"), "usb", "btle".
+-      connectionType: typeof d.connection_type === "string" ? d.connection_type : null,
+-      // When the Solo last reported anything. ONLINE with an old last_activity is not proof of life.
+-      lastActivity: typeof d.last_activity === "string" ? d.last_activity : null,
++      ok: true,
++      live: {
++        online: d.status === "ONLINE",
++        batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null,
++        state: typeof d.state === "string" ? d.state : null,
++        // Last connection SumUp saw: "Wi-Fi", or mobile data ("lte", "umts", "edge", "gprs"), "usb", "btle".
++        connectionType: typeof d.connection_type === "string" ? d.connection_type : null,
++        // When the Solo last reported anything. Every value above is from that moment, not from now.
++        lastActivity: typeof d.last_activity === "string" ? d.last_activity : null,
++        firmwareVersion: typeof d.firmware_version === "string" ? d.firmware_version : null,
++      },
+     };
+-  } catch {
+-    return null;
++  } catch (e) {
++    return { ok: false, reason: e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError") ? "timeout" : "unreachable" };
+   }
+ }
++
++/** The status, or null when unknown (demo readers, older firmware, SumUp error): the picker then shows nothing. */
++export async function readerStatus(readerId: string): Promise<ReaderLiveStatus | null> {
++  const r = await readReaderStatus(readerId);
++  return r.ok ? r.live : null;
++}
+diff --git a/src/proxy.ts b/src/proxy.ts
+index 1a89693..e8582f7 100644
+--- a/src/proxy.ts
++++ b/src/proxy.ts
+@@ -3,12 +3,14 @@ import { ACCESS_HEADER, DEVICE_COOKIE, DEVICE_HEADER, DEVICE_READER_HEADER, enco
+ import { clientIp, isIpAllowed, loadAllowlist } from "@/lib/ip-allowlist";
+ import { readOsIpWhitelist } from "@/lib/ip-allowlist-os";
+ import { csrfRefusal } from "@/lib/csrf";
++import { isOsStatusRequest } from "@/lib/os-status-path";
+ 
+ // One central check in front of every /api/* route (Next.js 16 "proxy" file convention).
+ // Same shape as the host cockpit (Rik, 2026-12-10):
+ //   1. a device with a valid signed cookie passes (the admin route: a code, once);
+ //   2. a request from a whitelisted IP address passes without a code;
+-//   3. anything else gets 401. POST /api/enrol is the one open route.
++//   3. anything else gets 401. POST /api/enrol is the one open route; GET /api/readers/status (OS, own
++//      secret header) skips the device and IP checks.
+ // Before all of that, a write (non-GET) must be same-origin JSON (src/lib/csrf.ts).
+ // Identity is handed to route handlers in request headers that the proxy sets itself (incoming
+ // copies are dropped).
+@@ -27,6 +29,9 @@ export async function proxy(request: NextRequest) {
+ 
+   const cfg = gateConfig(process.env);
+   if (!cfg.enabled || OPEN.has(request.nextUrl.pathname)) return NextResponse.next({ request: { headers } });
++  // OS reads the Solo status server to server (Rik, 2026-12-30): exactly GET /api/readers/status skips
++  // the device and IP checks; the route itself demands the x-os-secret header.
++  if (isOsStatusRequest(request.method, request.nextUrl.pathname)) return NextResponse.next({ request: { headers } });
+ 
+   // The cookie goes first: an enrolled device keeps its name and its bound Solo, also at the Beurs.
+   if (!cfg.misconfigured) {
+diff --git a/tests/device-gate.test.ts b/tests/device-gate.test.ts
+index 6356c20..df1b832 100644
+--- a/tests/device-gate.test.ts
++++ b/tests/device-gate.test.ts
+@@ -47,13 +47,14 @@ beforeEach(() => vi.resetModules());
+ afterEach(() => vi.unstubAllEnvs());
+ 
+ describe("device gate", () => {
+-  it("answers 401 on every API route without a cookie (live), except /api/enrol", async () => {
++  it("answers 401 on every API route without a cookie (live), except /api/enrol and GET /api/readers/status (OS, own secret)", async () => {
+     liveEnv();
+     const routes = apiRoutes();
+     expect(routes.length).toBeGreaterThan(10);
++    expect(routes).toContain("/api/readers/status");
+     for (const r of routes) {
+       const res = await callProxy(r);
+-      if (r === "/api/enrol") expect(passed(res)).toBe(true);
++      if (r === "/api/enrol" || r === "/api/readers/status") expect(passed(res)).toBe(true);
+       else expect([r, res.status]).toEqual([r, 401]);
+     }
+   });
+diff --git a/tests/os-status.test.ts b/tests/os-status.test.ts
+new file mode 100644
+index 0000000..aa5019b
+--- /dev/null
++++ b/tests/os-status.test.ts
+@@ -0,0 +1,131 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { NextRequest } from "next/server";
++
++vi.mock("server-only", () => ({}));
++vi.mock("@/lib/ip-allowlist-os", () => ({ readOsIpWhitelist: async () => null }));
++
++import { proxy } from "@/proxy";
++import { isOsStatusRequest, OS_STATUS_PATH } from "@/lib/os-status-path";
++import { checkOsSecret, osStatus, resetOsStatusCache, OS_STATUS_CACHE_MS } from "@/lib/os-status";
++import type { ReaderStatusRead } from "@/lib/readers";
++
++// OS reads the Solo status server to server (Rik, 2026-12-30).
++const SECRET = "s3cret-for-tests-only-0123456789";
++
++describe("proxy: only GET /api/readers/status skips the IP whitelist", () => {
++  beforeEach(() => {
++    vi.stubEnv("DEVICE_GATE", "on");
++    vi.stubEnv("DEVICE_GATE_SECRET", "x".repeat(40));
++    vi.stubEnv("DEVICE_CODES", "Balie:code-1234");
++    vi.stubEnv("ALLOWED_IPS", "203.0.113.1");
++  });
++  afterEach(() => vi.unstubAllEnvs());
++  const call = (method: string, path: string) =>
++    proxy(new NextRequest(`https://shop.example${path}`, { method, headers: { "x-real-ip": "198.51.100.9", "sec-fetch-site": "same-origin", "content-type": "application/json" } }));
++  const passed = (r: Response) => r.headers.get("x-middleware-next") === "1";
++
++  it("lets GET /api/readers/status through from an address not on the list", async () => {
++    expect(passed(await call("GET", "/api/readers/status"))).toBe(true);
++  });
++  it("keeps the gate for look-alikes, other methods and other routes", async () => {
++    for (const [m, p] of [
++      ["GET", "/api/readers/status/"],
++      ["GET", "/api/readers/status/x"],
++      ["GET", "/api/readers/statusx"],
++      ["GET", "/api/readers/STATUS"],
++      ["GET", "/api/readers"],
++      ["GET", "/api/readers/demo-solo-1"],
++      ["HEAD", "/api/readers/status"],
++      ["POST", "/api/readers/status"],
++      ["DELETE", "/api/readers/status"],
++      ["GET", "/api/config"],
++    ]) {
++      const r = await call(m, p);
++      expect(passed(r), `${m} ${p}`).toBe(false);
++      expect(r.status, `${m} ${p}`).toBe(401);
++    }
++  });
++  it("the exemption is the exact path and GET", () => {
++    expect(OS_STATUS_PATH).toBe("/api/readers/status");
++    expect(isOsStatusRequest("GET", "/api/readers/status")).toBe(true);
++    expect(isOsStatusRequest("get", "/api/readers/status")).toBe(false);
++    expect(isOsStatusRequest("GET", "/api/readers/status?x=1")).toBe(false);
++  });
++});
++
++describe("x-os-secret", () => {
++  it("not set = off; missing or wrong = denied; equal = ok", () => {
++    expect(checkOsSecret(SECRET, {})).toBe("off");
++    expect(checkOsSecret(SECRET, { OS_STATUS_SECRET: "  " })).toBe("off");
++    expect(checkOsSecret(null, { OS_STATUS_SECRET: SECRET })).toBe("denied");
++    expect(checkOsSecret("", { OS_STATUS_SECRET: SECRET })).toBe("denied");
++    expect(checkOsSecret(SECRET + "x", { OS_STATUS_SECRET: SECRET })).toBe("denied");
++    expect(checkOsSecret("short", { OS_STATUS_SECRET: SECRET })).toBe("denied");
++    expect(checkOsSecret(SECRET, { OS_STATUS_SECRET: SECRET })).toBe("ok");
++  });
++});
++
++describe("GET /api/readers/status body", () => {
++  const now = Date.parse("2026-12-30T13:00:00Z");
++  const env = { OS_STATUS_SECRET: SECRET };
++  const readers = async () => [
++    { id: "rdr_A", name: "Alchemist", status: "paired", model: "solo" },
++    { id: "rdr_V", name: "Vault-Architect", status: "paired", model: "solo" },
++    { id: "rdr_X", name: "Spare", status: "paired", model: "solo" },
++  ];
++  const reads: Record<string, ReaderStatusRead> = {
++    rdr_A: { ok: true, live: { online: true, batteryLevel: 2, state: "IDLE", connectionType: null, lastActivity: "2026-12-30T08:26:29Z", firmwareVersion: "3.3.44.1" } },
++    rdr_V: { ok: true, live: { online: true, batteryLevel: 12, state: "IDLE", connectionType: "Wi-Fi", lastActivity: "2026-12-30T12:55:00Z", firmwareVersion: "3.3.44.1" } },
++    rdr_X: { ok: false, reason: "timeout" },
++  };
++  let calls = 0;
++  const deps = () => ({ env, now: () => now, pairedReaders: readers, readReaderStatus: async (id: string) => (calls++, reads[id]) });
++  beforeEach(() => {
++    resetOsStatusCache();
++    calls = 0;
++  });
++
++  it("404 when off, 401 without or with a wrong secret; no SumUp call then", async () => {
++    expect((await osStatus(SECRET, { ...deps(), env: {} })).status).toBe(404);
++    expect((await osStatus(null, deps())).status).toBe(401);
++    expect((await osStatus("nope", deps())).status).toBe(401);
++    expect(calls).toBe(0);
++  });
++
++  it("per Solo: light and reason from solo-light, raw values, read time; one failure stays its own", async () => {
++    const r = await osStatus(SECRET, deps());
++    expect(r.status).toBe(200);
++    const list = r.body.readers as Record<string, unknown>[];
++    expect(list.map((x) => [x.name, x.light, x.reason, x.error])).toEqual([
++      ["Alchemist", "green", "connected", null], // old 2% reading: never an alarm
++      ["Vault-Architect", "orange", "battery_low", null],
++      ["Spare", "grey", "unknown", "timeout"],
++    ]);
++    expect(list[0]).toEqual({
++      id: "rdr_A",
++      name: "Alchemist",
++      light: "green",
++      reason: "connected",
++      error: null,
++      raw: { status: "ONLINE", batteryLevel: 2, lastActivity: "2026-12-30T08:26:29Z", connectionType: null, firmwareVersion: "3.3.44.1" },
++      readAt: "2026-12-30T13:00:00.000Z",
++    });
++    expect(JSON.stringify(r.body)).not.toMatch(/merchant|passcode|menu_lock|secret/i);
++  });
++
++  it("caches 30 s: a second call within the window does not call SumUp", async () => {
++    await osStatus(SECRET, deps());
++    expect(calls).toBe(3);
++    const again = await osStatus(SECRET, deps());
++    expect(again.body.cached).toBe(true);
++    expect(calls).toBe(3);
++    const later = await osStatus(SECRET, { ...deps(), now: () => now + OS_STATUS_CACHE_MS + 1 });
++    expect(later.body.cached).toBe(false);
++    expect(calls).toBe(6);
++  });
++
++  it("the paired list failing is a 502 without details", async () => {
++    const r = await osStatus(SECRET, { ...deps(), pairedReaders: async () => Promise.reject(Object.assign(new Error("x"), { kind: "unreachable" })) });
++    expect(r).toEqual({ status: 502, body: { error: "sumup_unreachable" } });
++  });
++});
+-- 
+2.43.0
+

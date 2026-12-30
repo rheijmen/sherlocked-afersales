@@ -74,34 +74,53 @@ export async function isPairedReader(id: unknown): Promise<boolean> {
 }
 
 /** state: what the Solo shows (IDLE, WAITING_FOR_CARD, WAITING_FOR_PIN, ...), null when not reported. */
-export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null; state: string | null; connectionType?: string | null; lastActivity?: string | null };
+export type ReaderLiveStatus = {
+  online: boolean;
+  batteryLevel: number | null;
+  state: string | null;
+  connectionType?: string | null;
+  lastActivity?: string | null;
+  firmwareVersion?: string | null;
+};
+
+/** One status read: the parsed status, or why there is none (for OS: one Solo's failure stays its own). */
+export type ReaderStatusRead = { ok: true; live: ReaderLiveStatus } | { ok: false; reason: "no_status" | "not_configured" | "timeout" | "unreachable" | `http_${number}` };
 
 /**
  * Last known status of a reader: GET /v0.1/merchants/{code}/readers/{id}/status (SumUp "Get a Reader
  * Status", read-only; data.status ONLINE/OFFLINE, data.battery_level 0-100; Solo firmware >= 3.3.39.0).
- * Null when unknown (demo readers, older firmware, SumUp error): the picker then shows nothing.
  */
-export async function readerStatus(readerId: string): Promise<ReaderLiveStatus | null> {
-  if (!usesSumUp()) return null;
+export async function readReaderStatus(readerId: string): Promise<ReaderStatusRead> {
+  if (!usesSumUp()) return { ok: false, reason: "not_configured" };
   try {
     const res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers/${encodeURIComponent(readerId)}/status`, {
       headers: headers(),
       cache: "no-store",
       signal: AbortSignal.timeout(4000),
     });
-    if (!res.ok) return null;
-    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string; connection_type?: string; last_activity?: string } }).data;
-    if (!d?.status) return null;
+    if (!res.ok) return { ok: false, reason: `http_${res.status}` };
+    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string; connection_type?: string; last_activity?: string; firmware_version?: string } }).data;
+    if (!d?.status) return { ok: false, reason: "no_status" };
     return {
-      online: d.status === "ONLINE",
-      batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null,
-      state: typeof d.state === "string" ? d.state : null,
-      // Last connection SumUp saw: "Wi-Fi", or mobile data ("lte", "umts", "edge", "gprs"), "usb", "btle".
-      connectionType: typeof d.connection_type === "string" ? d.connection_type : null,
-      // When the Solo last reported anything. ONLINE with an old last_activity is not proof of life.
-      lastActivity: typeof d.last_activity === "string" ? d.last_activity : null,
+      ok: true,
+      live: {
+        online: d.status === "ONLINE",
+        batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null,
+        state: typeof d.state === "string" ? d.state : null,
+        // Last connection SumUp saw: "Wi-Fi", or mobile data ("lte", "umts", "edge", "gprs"), "usb", "btle".
+        connectionType: typeof d.connection_type === "string" ? d.connection_type : null,
+        // When the Solo last reported anything. Every value above is from that moment, not from now.
+        lastActivity: typeof d.last_activity === "string" ? d.last_activity : null,
+        firmwareVersion: typeof d.firmware_version === "string" ? d.firmware_version : null,
+      },
     };
-  } catch {
-    return null;
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError") ? "timeout" : "unreachable" };
   }
+}
+
+/** The status, or null when unknown (demo readers, older firmware, SumUp error): the picker then shows nothing. */
+export async function readerStatus(readerId: string): Promise<ReaderLiveStatus | null> {
+  const r = await readReaderStatus(readerId);
+  return r.ok ? r.live : null;
 }

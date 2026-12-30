@@ -740,3 +740,40 @@ the earlier rule (low battery + silent = red) blinked red on that iPad.
   change (Vault-Architect last_activity stayed 10:28:58Z at +1, +6, +17 and +62 s). SumUp documents that an
   offline Solo returns its last saved settings (404 only when none are saved), so a 200 is no proof of
   life either. Off-Solo behaviour not tested (no Solo was off).
+
+## OS reads the Solo status: GET /api/readers/status (Rik, 2026-12-30)
+
+Server to server, for OS (messages to Marcello). Release patch: docs/patches/os-solo-status-release-72aaad1.patch.
+
+- Auth: header `x-os-secret` must equal env `OS_STATUS_SECRET` (SHA-256 both, timingSafeEqual). Env not set:
+  404 `{"error":"not_found"}` (endpoint off). Missing or wrong header: 401 `{"error":"unauthorized"}`.
+- Proxy: exactly `GET /api/readers/status` skips the device and IP checks. `/api/readers/status/`,
+  `/api/readers/status/x`, `/api/readers/STATUS`, HEAD/POST/DELETE and every other route keep the gate.
+- 30 s cache per server instance; `Cache-Control: no-store` on every answer. Never calls the settings endpoint.
+- Light and reason come from lib/solo-light (same rules as the iPads). `batteryLevel` is rounded to a
+  whole percent (shared parser; 99.83 -> 100). Every raw value is SumUp's last known state, from
+  `lastActivity`, not from `readAt`.
+
+Example (fake values):
+
+```json
+{
+  "cached": false,
+  "readers": [
+    { "id": "rdr_EXAMPLE1", "name": "Alchemist", "light": "green", "reason": "connected", "error": null,
+      "raw": { "status": "ONLINE", "batteryLevel": 2, "lastActivity": "2026-12-30T08:26:29Z", "connectionType": "Wi-Fi", "firmwareVersion": "3.3.44.1" },
+      "readAt": "2026-12-30T13:00:00.000Z" },
+    { "id": "rdr_EXAMPLE2", "name": "Vault-Architect", "light": "red", "reason": "not_connected", "error": null,
+      "raw": { "status": "OFFLINE", "batteryLevel": 40, "lastActivity": "2026-12-30T12:10:00Z", "connectionType": "Wi-Fi", "firmwareVersion": "3.3.44.1" },
+      "readAt": "2026-12-30T13:00:00.000Z" },
+    { "id": "rdr_EXAMPLE3", "name": "Spare", "light": "grey", "reason": "unknown", "error": "timeout",
+      "raw": { "status": null, "batteryLevel": null, "lastActivity": null, "connectionType": null, "firmwareVersion": null },
+      "readAt": "2026-12-30T13:00:00.000Z" }
+  ]
+}
+```
+
+- `light`: green | orange | red | grey. `reason`: connected | battery_low | not_connected | unknown
+  (unpaired and ipad_offline do not occur here: the list holds only paired Solos and this is server side).
+- `error` (grey only): no_status | not_configured | timeout | unreachable | http_<code>.
+- Whole list unreadable: 502 `{"error":"sumup_unreachable"}` or `{"error":"sumup_not_configured"}`.
