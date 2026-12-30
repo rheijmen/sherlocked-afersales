@@ -555,6 +555,9 @@ the earlier rule (low battery + silent = red) blinked red on that iPad.
   low reading stays green without an alarm; the Solo modal shows "Laatste meting: 1.8% om 09:26" and
   "Kijk op de Solo", the Solo list "Gemeten: 09:26" and "Kijk op de Solo". Red stays for OFFLINE,
   unpaired, no Solo chosen and iPad offline. (Age text and list refresh from PR #24.)
+- The time of the reading now stands with every battery level, also a recent one. Before, only a reading
+  older than 30 minutes had it, so one Solo in the list showed a time and the other did not (Rik asked why).
+  "Kijk op de Solo" and the light still follow the 30-minute rule.
 - The open Solo list re-reads itself every 10 seconds.
 - Not built: contacting the Solo through Get Reader Settings (PR #24's askReaderStatus). Read-only probe,
   2026-12-30 12:41Z: GET settings answered 200 in about 0.9 s for both Solos, but the status did not
