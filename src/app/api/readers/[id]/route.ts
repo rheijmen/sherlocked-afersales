@@ -3,7 +3,7 @@ import { deviceFromHeaders } from "@/lib/device-gate";
 import { serverEnv } from "@/lib/env";
 import { findHost } from "@/lib/hosts";
 import { sumupClient } from "@/lib/payment/sumup";
-import { isPairedReader, readerStatus, ReadersError } from "@/lib/readers";
+import { askReaderStatus, isPairedReader, readerStatus, ReadersError } from "@/lib/readers";
 import { unpair } from "@/lib/sumup/pairing";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +11,12 @@ export const dynamic = "force-dynamic";
 // GET /api/readers/{id}: live status of ONE Solo (this iPad's), for the rail lamp and the Solo modal.
 // One SumUp call (reader status). Only when SumUp gives no status is the paired list read (a second
 // call) to tell "no longer paired" from "no status" (older firmware). Read-only, no guest data.
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+// ?ask=1 (a Solo screen was opened): an old reading first contacts the Solo itself (askReaderStatus).
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
-    const live = await readerStatus(id);
+    const ask = new URL(req.url).searchParams.get("ask") === "1";
+    const live = ask ? await askReaderStatus(id) : await readerStatus(id);
     if (live) return NextResponse.json({ live, unpaired: false }, { headers: { "Cache-Control": "no-store" } });
     const paired = await isPairedReader(id);
     return NextResponse.json({ live: null, unpaired: !paired }, { headers: { "Cache-Control": "no-store" } });

@@ -544,3 +544,13 @@ Rik saw "Connect this iPad | Koppel deze iPad" with a code field on production (
 - Proxy: with no codes and the whitelist empty or unreadable (a cold start without a cached list), 503 now carries `reason: "list_unavailable"`, the visitor's `ip` and `adminRoute: false`. The screen shows "Geen toegang vanaf hier", the address, "the list cannot be read right now, try again in a minute" and a Try again button. The cached catalogue is kept on that 503; only a 401 wipes the device data.
 - The log line for missing codes no longer says "every API route answers 503"; it now says the code route is off and access is by whitelist only.
 - Tests: tests/gate-refusal.test.ts; tests/ip-allowlist.test.ts (503 on config/catalogue/guests carries ip and no code route; catalogue refusal equals config refusal). Browser check: both screens, 0 code fields.
+
+## Solo: age of the battery reading (Rik, 2026-12-30)
+
+The app showed 2% for a Solo that was at 100%. SumUp's status is "the last known status"; there is no call to refresh it.
+
+- A reading older than 30 minutes shows its Amsterdam time in the Solo list and the Solo modal. An old low reading says "Kijk op de Solo" instead of "Opladen" in the list.
+- Opening a Solo screen (or "Opnieuw controleren") contacts a silent, online Solo through Get Reader Settings, the only read-only call SumUp documents as answered by the device, and reads the status again (`askReaderStatus`, `GET /api/readers/{id}?ask=1`). The body (it holds the menu-lock passcode) is discarded unread. A Solo with a recent reading is never contacted, so this cannot run during a payment.
+- **Not proven:** SumUp does not document that this contact renews `battery_level` / `last_activity`. To check on a real, idle Solo.
+- The open Solo list re-reads itself every 10 seconds.
+- Unchanged: the light and the rail alarm. An old low reading is still red "Niet verbonden".

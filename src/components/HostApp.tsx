@@ -3,7 +3,7 @@
 import { SoloArt } from "./SoloArt";
 import { SoloSteps } from "./SoloSteps";
 import { SoloStatusContext, useSoloMonitor, useSoloStatus } from "./useSoloStatus";
-import { isLowBattery, soloAlert, soloLabel } from "@/lib/solo-light";
+import { isLowBattery, isSilent, oldReadingTime, soloAlert, soloLabel, type ReaderLive } from "@/lib/solo-light";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LOCATIONS,
@@ -142,7 +142,9 @@ function clearDeviceData() {
   }
 }
 type ChosenReader = { id: string; name: string };
-type PairedReader = { id: string; name: string; status: string; model: string | null; live?: { online: boolean; batteryLevel: number | null } | null; usedBy?: string | null };
+/** The open Solo list reads itself again this often. */
+const SOLO_LIST_POLL_MS = 10_000;
+type PairedReader = { id: string; name: string; status: string; model: string | null; live?: ReaderLive; usedBy?: string | null };
 function readStoredReader(): ChosenReader | null {
   try {
     const r = JSON.parse(localStorage.getItem(READER_KEY) ?? "null");
@@ -2497,6 +2499,38 @@ function ReaderModal({
       })
       .catch(() => setError("The card readers could not be loaded. | Pinapparaten konden niet geladen worden."));
   }, [picking, listKey]);
+  // Old readings: contact those Solos once per opened list, and re-read the list every 10 s while it is
+  // open, so a Solo that wakes up shows its new battery level by itself. Failures keep what is shown.
+  const loaded = readers !== null;
+  const listOpen = picking && !wizard && !unpairAsk && !confirm;
+  useEffect(() => {
+    if (!listOpen || !loaded) return;
+    let stop = false;
+    for (const r of readers ?? [])
+      if (r.live?.online && isSilent(r.live.lastActivity))
+        void fetch(`/api/readers/${encodeURIComponent(r.id)}?ask=1`, { cache: "no-store" })
+          .then(async (res) => {
+            const live = res.ok ? ((await res.json()) as { live?: ReaderLive }).live : null;
+            if (!stop && live) setReaders((list) => list?.map((x) => (x.id === r.id ? { ...x, live } : x)) ?? list);
+          })
+          .catch(() => {});
+    const t = setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      fetch("/api/readers", { cache: "no-store" })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const next = ((await res.json()) as { readers: PairedReader[] }).readers;
+          if (!stop) setReaders(next);
+        })
+        .catch(() => {});
+    }, SOLO_LIST_POLL_MS);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+    // Not on every reading: `readers` is only read when the list has just loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listOpen, loaded, listKey]);
 
   async function doUnpair(r: PairedReader) {
     setError(null);
@@ -2592,6 +2626,7 @@ function ReaderModal({
               {readers?.map((r) => {
                 const online = r.live ? r.live.online : null;
                 const battery = r.live?.batteryLevel ?? null;
+                const measured = battery != null ? oldReadingTime(r.live?.lastActivity) : null;
                 return (
                   <button key={r.id} className={`readerpick ${current?.id === r.id ? "on" : ""}`} onClick={() => choose(r)}>
                     <SoloArt online={online} />
@@ -2601,7 +2636,9 @@ function ReaderModal({
                       {online === null ? "" : online ? "Online" : "Offline"}
                       {battery != null ? ` · ${battery}%` : ""}
                     </small>
-                    {isLowBattery(battery) && <small className="warnline">Charge it | Opladen</small>}
+                    {measured && <small>{L(`Gemeten: ${measured}`, `Measured: ${measured}`)}</small>}
+                    {/* An old low reading may be out of date (Rik, 2026-12-30: 2% shown, 100% real): check, do not claim. */}
+                    {isLowBattery(battery) && <small className="warnline">{measured ? "Check the Solo | Kijk op de Solo" : "Charge it | Opladen"}</small>}
                     {r.usedBy && (
                       <small>
                         In use by | In gebruik door {r.usedBy}
@@ -2655,11 +2692,12 @@ function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onCl
   const { light, live, loading, check, setModalOpen } = useSoloStatus();
   useEffect(() => {
     setModalOpen(true);
-    void check();
+    void check(true);
     return () => setModalOpen(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const battery = live?.batteryLevel ?? null;
+  const measured = battery != null && light?.label !== "unpaired" && light?.label !== "ipad_offline" ? oldReadingTime(live?.lastActivity) : null;
   const problem = light && light.color !== "green" ? light.label : null;
   return (
     <>
@@ -2674,6 +2712,7 @@ function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onCl
             {soloLabel(light, L)}
             {battery != null && (light?.color === "green" || light?.color === "orange") ? ` · ${battery}%` : ""}
           </span>
+          {measured && <small>{L(`Laatste meting: ${battery}% om ${measured}`, `Last reading: ${battery}% at ${measured}`)}</small>}
         </div>
       </div>
       {problem && <SoloSteps problem={problem} live={live} L={L} />}
@@ -2682,7 +2721,7 @@ function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onCl
           {L("Sluiten", "Close")}
         </button>
         {problem && problem !== "unpaired" && (
-          <button className="go" disabled={loading} onClick={() => void check()}>
+          <button className="go" disabled={loading} onClick={() => void check(true)}>
             {L("Opnieuw controleren", "Check again")}
           </button>
         )}

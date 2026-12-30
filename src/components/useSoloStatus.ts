@@ -17,7 +17,8 @@ export type SoloStatus = {
   loading: boolean;
   /** Rail lamp: only after two bad readings in a row; null = off. */
   alarm: "red" | "orange" | null;
-  check: () => Promise<void>;
+  /** ask: contact the Solo itself when the last reading is old (a person opened a Solo screen). */
+  check: (ask?: boolean) => Promise<void>;
   /** The Solo modal is open: check every SOLO_POLL_MODAL_MS while not green. */
   setModalOpen: (open: boolean) => void;
 };
@@ -41,6 +42,8 @@ export function useSoloMonitor(readerId: string | null, opts: { background: bool
   const [loading, setLoading] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const busy = useRef(false);
+  const askNext = useRef(false);
+  const checkRef = useRef<(ask?: boolean) => Promise<void>>(noop);
   const badCount = useRef(0);
   const wasLow = useRef(false);
   const idRef = useRef(readerId);
@@ -54,17 +57,21 @@ export function useSoloMonitor(readerId: string | null, opts: { background: bool
     setAlarm(n.alarm);
   }, []);
 
-  const check = useCallback(async () => {
+  const check = useCallback(async (ask = false) => {
     const id = idRef.current;
     if (!id) return apply(soloLight(false, null, false), null, false);
-    if (busy.current) return;
+    if (busy.current) {
+      // Never lose a person's request to a background reading that is still running.
+      if (ask) askNext.current = true;
+      return;
+    }
     if (typeof navigator !== "undefined" && navigator.onLine === false) return apply(soloLight(true, undefined, false, { ipadOffline: true }), undefined, true);
     busy.current = true;
     setLoading(true);
     try {
       let res: Response;
       try {
-        res = await fetch(`/api/readers/${encodeURIComponent(id)}`, { cache: "no-store" });
+        res = await fetch(`/api/readers/${encodeURIComponent(id)}${ask ? "?ask=1" : ""}`, { cache: "no-store" });
       } catch {
         // The request never reached the server: the iPad has no internet (not the Solo).
         return apply(soloLight(true, undefined, false, { ipadOffline: true }), undefined, true);
@@ -79,8 +86,13 @@ export function useSoloMonitor(readerId: string | null, opts: { background: bool
     } finally {
       busy.current = false;
       setLoading(false);
+      if (askNext.current) {
+        askNext.current = false;
+        void checkRef.current(true);
+      }
     }
   }, [apply]);
+  checkRef.current = check;
 
   // A new Solo: start fresh and read at once.
   useEffect(() => {

@@ -1,6 +1,7 @@
 import "server-only";
 import { describeKeyRefusal, sumUpApiKey } from "@/lib/sumup/api-key";
 import { serverEnv } from "@/lib/env";
+import { isSilent } from "@/lib/solo-light";
 
 // Paired SumUp Solo readers, for the tablet's one-time "which reader is mine" choice.
 // Read-only: GET /v0.1/merchants/{merchant_code}/readers (SumUp Cloud API, "List Readers";
@@ -104,4 +105,28 @@ export async function readerStatus(readerId: string): Promise<ReaderLiveStatus |
   } catch {
     return null;
   }
+}
+
+/**
+ * Status after contacting the Solo itself. SumUp has no "refresh status" call: the status is always the
+ * last one it kept. "Get Reader Settings" is the only read-only call that reaches an online Solo ("the
+ * settings reported by the device"), so for an old reading we make that call and read the status again.
+ * SumUp does not document that this renews battery_level; if it does not, the old reading stays, with
+ * its time. Only for a silent Solo, so never during a payment. The settings hold the menu-lock passcode:
+ * the body is discarded unread.
+ */
+export async function askReaderStatus(readerId: string): Promise<ReaderLiveStatus | null> {
+  const before = await readerStatus(readerId);
+  if (!before?.online || !isSilent(before.lastActivity)) return before;
+  try {
+    const res = await fetch(`${SUMUP}/v0.1/merchants/${encodeURIComponent(await merchantCode())}/readers/${encodeURIComponent(readerId)}/settings`, {
+      headers: headers(),
+      cache: "no-store",
+      signal: AbortSignal.timeout(6000),
+    });
+    await res.body?.cancel();
+  } catch {
+    return before;
+  }
+  return (await readerStatus(readerId)) ?? before;
 }

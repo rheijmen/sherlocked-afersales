@@ -54,6 +54,21 @@ export function isRecent(lastActivity: string | null | undefined, now = Date.now
 }
 
 /**
+ * When an old reading was taken, in Amsterdam time: "09:26" today, "29-12 09:26" on another day.
+ * Null when the reading is recent or its time is unknown: then the percentage stands on its own.
+ */
+export function oldReadingTime(lastActivity: string | null | undefined, now = Date.now()): string | null {
+  if (!isSilent(lastActivity, now)) return null;
+  const parts = (t: number) => {
+    const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hourCycle: "h23", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(t));
+    const get = (type: string) => p.find((x) => x.type === type)?.value ?? "";
+    return { day: `${get("day")}-${get("month")}`, time: `${get("hour")}:${get("minute")}` };
+  };
+  const at = parts(Date.parse(lastActivity as string));
+  return at.day === parts(now).day ? at.time : `${at.day} ${at.time}`;
+}
+
+/**
  * - no Solo chosen, SumUp says OFFLINE, or ONLINE but silent with a low battery: red "Niet verbonden"
  *   (ONLINE, silent, good battery = a normal idle Solo: green)
  * - the chosen Solo is no longer paired: red "Niet meer gekoppeld"
