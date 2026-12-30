@@ -561,3 +561,14 @@ the earlier rule (low battery + silent = red) blinked red on that iPad.
   change (Vault-Architect last_activity stayed 10:28:58Z at +1, +6, +17 and +62 s). SumUp documents that an
   offline Solo returns its last saved settings (404 only when none are saved), so a 200 is no proof of
   life either. Off-Solo behaviour not tested (no Solo was off).
+
+## One-time introduction: room prices and NL | EN (Rik, 2026-12-30)
+
+Hosts asked where to find the room prices; they were there, top right on the voucher screen. Rik: show it once.
+
+- `src/components/PricesIntro.tsx`: on a host's first login the screen dims except for the two real buttons,
+  with a short card below. The buttons stay tappable (prices open, NL | EN also switches the card). Only
+  "Duidelijk" closes it for good; an idle logout before that shows it again next time.
+- Every host gets it once, also hosts who already used the app. Stored as `pricesIntroSeen` in
+  `host-prefs.ts`, so once per host per iPad, like language and theme.
+- It waits for the Solo picker, and shows on the voucher screen only.

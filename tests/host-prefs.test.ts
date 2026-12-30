@@ -20,6 +20,15 @@ describe("host prefs (language and theme per host, Rik 2026-12-10)", () => {
     expect(loadHostPrefs("l1nda-2", s)).toEqual({ lang: "nl", theme: "light" });
     expect(loadHostPrefs("l1nda-3", s)).toEqual(DEFAULT_PREFS);
   });
+  it("remembers per host that the room prices introduction was closed, through later choices (Rik 2026-12-30)", () => {
+    const s = mem();
+    saveHostPrefs("l1nda-1", { lang: "en" }, s); // a host from before the introduction still gets it once
+    expect(loadHostPrefs("l1nda-1", s).pricesIntroSeen).toBeUndefined();
+    saveHostPrefs("l1nda-1", { pricesIntroSeen: true }, s);
+    saveHostPrefs("l1nda-1", { theme: "light" }, s);
+    expect(loadHostPrefs("l1nda-1", s)).toEqual({ lang: "en", theme: "light", pricesIntroSeen: true });
+    expect(loadHostPrefs("l1nda-2", s).pricesIntroSeen).toBeUndefined();
+  });
   it("survives corrupt or hostile storage and blocked writes", () => {
     const s = mem();
     s.m.set("aftersales.hostPrefs.v1", "{not json");

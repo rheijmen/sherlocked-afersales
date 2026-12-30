@@ -32,6 +32,7 @@ import { railLocked } from "@/lib/rail";
 import { failedOutcome } from "@/lib/pay-outcome";
 import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
 import { HelpModal } from "./HelpModal";
+import { PricesIntro } from "./PricesIntro";
 import { CompanyFields, emptyInvoice, invoiceBody, invoiceCompanyBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { type BookingInfo, type PlayersQuote } from "@/lib/players";
@@ -208,6 +209,10 @@ export default function HostApp() {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatLog, setChatLog] = useState<number[]>([]);
   const [showPrices, setShowPrices] = useState(false);
+  // One-time introduction of the room prices and NL | EN (Rik, 2026-12-30), per host on this iPad. The ref
+  // also remembers it while the app is open, so blocked storage never shows it again after every sale.
+  const [introOpen, setIntroOpen] = useState(false);
+  const introSeen = useRef(new Set<string>());
   const [confirmOut, setConfirmOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -385,6 +390,7 @@ export default function HostApp() {
     setLang(prefs.lang);
     setUiLang(prefs.lang);
     setTheme(prefs.theme);
+    setIntroOpen(!prefs.pricesIntroSeen && !introSeen.current.has(h.id));
     void refresh(); // fresh prices, stock and items for every shift
     void fetchGuests(); // warm the server cache and keep today's guests in memory
   }
@@ -470,6 +476,15 @@ export default function HostApp() {
     flash(L("Testbetaling: geen uitslag. Kijk in SumUp.", "Test payment: no result. Check SumUp."), "error");
   }
 
+  // Not while the Solo picker is open: first the Solo, then the introduction.
+  const showIntro = introOpen && readerModal === null;
+  function closeIntro() {
+    setIntroOpen(false);
+    if (!host) return;
+    introSeen.current.add(host.id);
+    saveHostPrefs(host.id, { pricesIntroSeen: true });
+  }
+
   // ---- idle logout ----
   // Never during a payment on the Solo or a test payment; the full time starts again afterwards.
   idleBusy.current = step === "pay" || testPaying || invoiceWaiting;
@@ -539,6 +554,7 @@ export default function HostApp() {
     setChatOpen(false);
     setChatLog([]);
     setShowPrices(false);
+    setIntroOpen(false);
     setConfirmOut(false);
     setQuoteProblems(null);
     setRecipient(null);
@@ -1168,7 +1184,7 @@ export default function HostApp() {
         guestFirst={hasVoucher || (!!config?.cartGuest && cart.some((l) => GUEST_KINDS.has(l.kind)))}
       />
     );
-  else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
+  else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" onIntroDone={showIntro ? closeIntro : undefined} />;
   else if (view === "test") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={(p) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p))} category="test" />;
   else if (view === "players")
     body = (
@@ -1592,11 +1608,12 @@ function LangSwitch({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
 
 type TT = (typeof TEXT)["nl"];
 
-function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang: (l: Lang) => void; onPrices: () => void; onChoose: (p: Product) => void; category: "vouchers" | "test" }) {
+function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang: (l: Lang) => void; onPrices: () => void; onChoose: (p: Product) => void; category: "vouchers" | "test"; onIntroDone?: () => void }) {
   const { catalogue, T, lang } = props;
   const items = catalogue.products.filter((p) => p.category === props.category);
   const test = props.category === "test";
   const [info, setInfo] = useState(false);
+  const tools = useRef<HTMLDivElement>(null);
   return (
     <>
       {info && (
@@ -1626,7 +1643,7 @@ function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang:
           </h1>
         </div>
         {!test && (
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <div ref={tools} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <button className="ghost" style={{ minHeight: 48 }} onClick={props.onPrices}>
               {T.roomPrices}
             </button>
@@ -1656,6 +1673,8 @@ function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang:
           );
         })}
       </div>
+      {/* Last: its first measure needs the ref on the buttons above, which React sets in tree order. */}
+      {props.onIntroDone && <PricesIntro target={tools} lang={lang} onDone={props.onIntroDone} />}
     </>
   );
 }

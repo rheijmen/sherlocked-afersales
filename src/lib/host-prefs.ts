@@ -7,7 +7,8 @@ import type { Lang } from "@/lib/i18n";
  * one seam to swap. Every read and write is guarded: private mode or cleared storage just gives defaults.
  */
 export type Theme = "dark" | "light";
-export type HostPrefs = { lang: Lang; theme: Theme };
+/** pricesIntroSeen: this host closed the one-time room prices and NL | EN introduction (Rik, 2026-12-30). */
+export type HostPrefs = { lang: Lang; theme: Theme; pricesIntroSeen?: true };
 
 export const DEFAULT_PREFS: HostPrefs = { lang: "nl", theme: "dark" };
 const KEY = "aftersales.hostPrefs.v1";
@@ -35,6 +36,7 @@ export function loadHostPrefs(hostId: string, s: Store | null = store()): HostPr
   return {
     lang: p.lang === "en" ? "en" : "nl",
     theme: p.theme === "light" ? "light" : "dark",
+    ...(p.pricesIntroSeen === true ? { pricesIntroSeen: true as const } : {}),
   };
 }
 
