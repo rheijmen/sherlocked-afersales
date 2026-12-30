@@ -47,13 +47,14 @@ beforeEach(() => vi.resetModules());
 afterEach(() => vi.unstubAllEnvs());
 
 describe("device gate", () => {
-  it("answers 401 on every API route without a cookie (live), except /api/enrol", async () => {
+  it("answers 401 on every API route without a cookie (live), except /api/enrol and GET /api/readers/status (OS, own secret)", async () => {
     liveEnv();
     const routes = apiRoutes();
     expect(routes.length).toBeGreaterThan(10);
+    expect(routes).toContain("/api/readers/status");
     for (const r of routes) {
       const res = await callProxy(r);
-      if (r === "/api/enrol") expect(passed(res)).toBe(true);
+      if (r === "/api/enrol" || r === "/api/readers/status") expect(passed(res)).toBe(true);
       else expect([r, res.status]).toEqual([r, 401]);
     }
   });
