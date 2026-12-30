@@ -42,27 +42,10 @@ export function roomPrice(rows: RoomPriceRow[], room: string, players: number, w
 }
 
 /**
- * Sherlocked player-count policy per room (same as the booking portal's room-policy.ts,
- * Rik 2026-05-10 / 2026-12-08). Wins over Quinbook's technical ticket-pool bounds.
- * Sherlock's Brain Fog has no override: it falls back to Quinbook's bounds (or no price).
+ * Highest player count for a room in the price table (Quinbook's ticket pool prices, one row per count).
+ * Demo and preview only: live, the limits come from the ticket pool itself (src/lib/quinbook/room-limits.ts).
  */
-export const ROOM_BOUNDS: Record<string, { min: number; max: number }> = {
-  "The Architect": { min: 2, max: 6 },
-  "The Vault": { min: 4, max: 7 },
-  "The Alchemist": { min: 4, max: 6 },
-};
-
-export function resolveRoomBounds(room: string, quinbook?: { min?: number | null; max?: number | null }): { min: number; max: number } | null {
-  const policy = ROOM_BOUNDS[room];
-  if (policy) return policy;
-  if (typeof quinbook?.min === "number" && typeof quinbook?.max === "number") return { min: quinbook.min, max: quinbook.max };
-  return null;
-}
-
-/** Highest player count for a room: the policy max, else the largest row in the price table. */
 export function maxPlayers(rows: RoomPriceRow[], room: string): number | null {
-  const bounds = resolveRoomBounds(room);
-  if (bounds) return bounds.max;
   const ns = rows.filter((r) => r.room === room).map((r) => Number(r.players.split("-").pop()));
   return ns.length ? Math.max(...ns) : null;
 }

@@ -1,21 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { buildCatalogue } from "@/lib/catalogue/build";
 import { demoStock } from "@/lib/catalogue/demo";
-import { maxPlayers, playersDelta, quotePlayers, resolveRoomBounds } from "@/lib/players";
+import { DEMO_POOL_PRICES, roomPricesFromPools } from "@/lib/catalogue/room-prices";
+import { maxPlayers, playersDelta, quotePlayers } from "@/lib/players";
 import { matchCartLine, pickRoomItem, PlayersError, type QbOrder } from "@/lib/quinbook/players-pure";
 
 const rows = buildCatalogue(demoStock(), { source: "demo" }).roomPrices;
 
-describe("room policy (same as the booking portal)", () => {
-  it("Architect 2-6, Vault 4-7, Alchemist 4-6; others fall back to Quinbook bounds", () => {
-    expect(resolveRoomBounds("The Architect")).toEqual({ min: 2, max: 6 });
-    expect(resolveRoomBounds("The Vault")).toEqual({ min: 4, max: 7 });
-    expect(resolveRoomBounds("The Alchemist")).toEqual({ min: 4, max: 6 });
-    expect(resolveRoomBounds("Sherlock's Brain Fog")).toBeNull();
-    expect(resolveRoomBounds("Sherlock's Brain Fog", { min: 2, max: 5 })).toEqual({ min: 2, max: 5 });
+// Quinbook's own price matrix (one row per player count), as the demo and preview use it.
+const matrix = roomPricesFromPools(DEMO_POOL_PRICES);
+
+describe("player maximum in the preview: from Quinbook's price rows, no copy in the app", () => {
+  it("highest priced count per room", () => {
+    expect(["The Architect", "The Vault", "The Alchemist", "Sherlock's Brain Fog"].map((r) => maxPlayers(matrix, r))).toEqual([6, 7, 6, 6]);
     expect(maxPlayers(rows, "The Vault")).toBe(7);
+    expect(maxPlayers(rows, "Unknown room")).toBeNull();
   });
-  it("caps the table preview at the policy max", () => {
+  it("an Alchemist booking of 2 can go to 3, and of 3 to 4", () => {
+    expect(quotePlayers(matrix, { room: "The Alchemist", players: 2, weekend: false }, 1)).toMatchObject({ ok: true, diffCents: 0, max: 6 });
+    expect(quotePlayers(matrix, { room: "The Alchemist", players: 3, weekend: false }, 1)).toMatchObject({ ok: true, diffCents: 1000, max: 6 });
+  });
+  it("up to the maximum, not over it", () => {
+    expect(quotePlayers(matrix, { room: "The Alchemist", players: 5, weekend: false }, 1)).toMatchObject({ ok: true, max: 6 });
+    expect(quotePlayers(matrix, { room: "The Alchemist", players: 6, weekend: false }, 1)).toMatchObject({ ok: false, reason: "over_max", max: 6 });
     expect(quotePlayers(rows, { room: "The Architect", players: 6, weekend: false }, 1)).toMatchObject({ ok: false, reason: "over_max", max: 6 });
   });
 });
