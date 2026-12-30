@@ -1,9 +1,10 @@
 import "server-only";
-import { playersDelta, resolveRoomBounds } from "@/lib/players";
+import { playersDelta } from "@/lib/players";
 import { ROOM_EVENTS } from "@/config/app";
 import { amsterdamToIso } from "./bookings";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
 import { DISCOUNT_LOST_MESSAGE, discountLost, matchCartLine, pickRoomItem, PlayersError, roomItems, type QbCartItem, type QbOrder } from "./players-pure";
+import { readRoomLimits } from "./room-limits";
 
 // Live price for added players, the same way the booking portal does it
 // (SherlockedTeam/sherlocked-booking-portal src/lib/modify.ts):
@@ -82,20 +83,24 @@ export async function calculateAddPlayers(input: {
   expectFrom?: number;
   /** Slot start (epoch minutes) of the room line, from a today's-bookings ref; used when iOrderItem is not known. */
   startMinutes?: number | null;
+  /** After the payment: the quote already checked the maximum, so a failed read of the limits must not strand a paid sale. */
+  limitsCheckedBefore?: boolean;
 }): Promise<LivePlayersDelta> {
   if (!Number.isInteger(input.add) || input.add < 1) throw new PlayersError("add must be a positive integer.", "INVALID_INPUT");
   const raw = await quinbookGet<OrderResponse>(`/v2/order/${input.iOrder}`);
   const order: QbOrder = {
     iOrder: raw.iOrder,
     totalPayed: raw.totalPayed,
-    items: (raw.items ?? raw.orderItems ?? []).map((i) => ({ ...i, iOrderItem: Number(i.iOrderItem ?? i.id), eventName: roomNameOf(i) })),
+    items: (raw.items ?? raw.orderItems ?? []).map((i) => ({ ...i, iOrderItem: Number(i.iOrderItem ?? i.id), iEvent: i.iEvent != null ? Number(i.iEvent) : null, eventName: roomNameOf(i) })),
   };
   const room = pickRoomItem(order, input.iOrderItem ?? roomAtStart(order, input.startMinutes));
   if (input.expectFrom !== undefined && room.quantity !== input.expectFrom)
     throw new PlayersError(`Booking changed: ${room.quantity} players now, ${input.expectFrom} when quoted.`, "CHANGED");
-  const bounds = resolveRoomBounds(room.eventName ?? "");
+  // The limits come from Quinbook. It is not proven that Quinbook refuses a count outside them, so check here.
+  const limits = await readRoomLimits(room);
   const newQty = room.quantity + input.add;
-  if (bounds && newQty > bounds.max) throw new PlayersError(`Maximum ${bounds.max} players for ${room.eventName}.`, "ROOM_FULL");
+  if (limits && newQty > limits.max) throw new PlayersError(`Maximum ${limits.max} players for ${room.eventName}.`, "ROOM_FULL", limits.max);
+  if (!limits && !input.limitsCheckedBefore) throw new PlayersError("Quinbook gave no player limits for this room.", "LIMITS_UNKNOWN");
 
   let cart: CartResponse;
   try {
@@ -129,7 +134,7 @@ export async function calculateAddPlayers(input: {
       newTotalCents,
       paidCents,
       deltaCents: playersDelta(newTotalCents, paidCents),
-      max: bounds?.max ?? null,
+      max: limits?.max ?? null,
     };
   } catch (e) {
     await tryDeleteCart(cart.iCart);
@@ -191,7 +196,7 @@ export async function commitAddPlayers(input: CommitPlayersInput): Promise<{ ord
   let iOrderItem = input.iOrderItem;
   const startMinutes = input.startMinutes ?? null;
   for (let round = 0; round < 2; round++) {
-    const d = await calculateAddPlayers({ iOrder, iOrderItem, startMinutes, add: input.add, keepCart: true, expectFrom: input.from }).catch((e) => {
+    const d = await calculateAddPlayers({ iOrder, iOrderItem, startMinutes, add: input.add, keepCart: true, expectFrom: input.from, limitsCheckedBefore: true }).catch((e) => {
       throw new Error(`players: no cart for order ${iOrder} (sumup ${sumup}): ${e instanceof Error ? e.message : String(e)}`);
     });
     const iCart = d.iCart!;
