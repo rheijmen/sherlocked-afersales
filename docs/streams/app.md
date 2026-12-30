@@ -577,11 +577,12 @@ Hosts asked where to find the room prices; they were there, top right on the vou
 
 Guests can change their booking themselves through "Manage my booking" in the confirmation email.
 
-- Players start screen: a tip with the button "Verstuur mail opnieuw" › today's bookings (still to start first)
+- Players start screen: a tip with the button "Verstuur mail opnieuw" › today's bookings (playing now first)
   › one tap sends › back to the Players start screen. The host stays logged in.
 - `POST /api/bookings/resend { hostId, bookingRef }` calls Quinbook `POST /v2/order/{iOrder}/resend-confirmation`
   (no body; Quinbook uses the booker's address and language). Known host, today's bookings, ORDERS_ENABLED;
   one mail per order per minute. The booking-portal repo proved the endpoint live on 2026-04-18
   (docs/quinbook-mail-behaviour.md, scenario D). Not yet run from this app against live Quinbook.
-- What the link allows is the portal's own policy: adding players is open until that game starts, changing the date
+- What the link allows is the portal's own policy: adding players is open until the end of
+  the game day (needs booking-portal PR 147 live; before that it closes at the start), changing the date
   only more than 48 hours before.

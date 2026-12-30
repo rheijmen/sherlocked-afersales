@@ -3136,7 +3136,7 @@ function PlayersView({
         </div>
         <div className="panel managetip">
           <div>
-            <b>{L("Gasten kunnen dit ook zelf, tot hun game begint", "Guests can do this themselves too, until their game starts")}</b>
+            <b>{L("Gasten kunnen dit ook zelf, tot het einde van de dag", "Guests can do this themselves too, until the end of the day")}</b>
             <p>{L("Met “Manage my booking” in hun bevestigingsmail. Mail kwijt? Stuur hem opnieuw.", "With “Manage my booking” in their confirmation email. Lost it? Send it again.")}</p>
           </div>
           <button className="ghost" onClick={() => setStage("mail")}>
@@ -3147,8 +3147,8 @@ function PlayersView({
     );
   if (stage === "mail") {
     title = L("Wie krijgt de mail?", "Who gets the email?");
-    // Still to start first (only they can still add players online), then playing, then played.
-    const order = { next: 0, now: 1, done: 2 };
+    // Playing first (they are at the desk with an extra player), then still to start, then played.
+    const order = { now: 0, next: 1, done: 2 };
     const rows = [...(list ?? [])].sort((a, b) => order[a.when] - order[b.when] || a.start.localeCompare(b.start));
     body = (
       <>
