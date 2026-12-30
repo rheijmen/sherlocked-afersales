@@ -42,7 +42,9 @@ describe("Solo status in the card reader modal (Rik, 2026-12-30)", () => {
     const l = soloLight(true, { online: true, batteryLevel: 7 }, false);
     expect(l.color).toBe("orange");
     expect(soloLabel(l, NL)).toBe("Batterij bijna leeg");
-    expect(soloSteps("battery_low", undefined, NL)[0]).toBe("Zet de Solo in de houder of aan de lader. Betalen kan nog.");
+    expect(soloSteps("battery_low", undefined, NL)[0]).toBe("Zet de Solo in de houder of aan de lader.");
+    expect(soloSteps("battery_low", { online: true, batteryLevel: 7, lastActivity: new Date().toISOString() }, NL)[0]).toBe("Zet de Solo in de houder of aan de lader. Betalen kan nog.");
+    expect(soloSteps("battery_low", { online: true, batteryLevel: 7, lastActivity: null }, NL)[0]).not.toMatch(/Betalen kan nog/);
   });
 
   it("unknown (call failed, or no status on firmware below 3.3.39.0): grey, iPad wifi first, never 'Solo is off'", () => {

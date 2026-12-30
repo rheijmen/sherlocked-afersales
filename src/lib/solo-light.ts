@@ -46,6 +46,13 @@ export function isSilent(lastActivity: string | null | undefined, now = Date.now
   return Number.isFinite(t) && now - t > STALE_ACTIVITY_MS;
 }
 
+/** last_activity known and within STALE_ACTIVITY_MS: the Solo demonstrably reported recently. */
+export function isRecent(lastActivity: string | null | undefined, now = Date.now()): boolean {
+  if (!lastActivity) return false;
+  const t = Date.parse(lastActivity);
+  return Number.isFinite(t) && now - t <= STALE_ACTIVITY_MS;
+}
+
 /**
  * - no Solo chosen, SumUp says OFFLINE, or ONLINE but silent with a low battery: red "Niet verbonden"
  *   (ONLINE, silent, good battery = a normal idle Solo: green)
@@ -118,7 +125,10 @@ export type SoloProblem = Exclude<SoloLabel, "connected">;
 export function soloSteps(problem: SoloProblem, live: ReaderLive | undefined, L: L): string[] {
   if (problem === "battery_low")
     return [
-      L("Zet de Solo in de houder of aan de lader. Betalen kan nog.", "Put the Solo in its holder or on the charger. Payments still work."),
+      // "Betalen kan nog" only when the Solo is demonstrably alive: a recent last_activity.
+      isRecent(live?.lastActivity)
+        ? L("Zet de Solo in de houder of aan de lader. Betalen kan nog.", "Put the Solo in its holder or on the charger. Payments still work.")
+        : L("Zet de Solo in de houder of aan de lader.", "Put the Solo in its holder or on the charger."),
       L("Staat hij al aan de lader? Laat hem daar; het lampje gaat uit boven 25%.", "Already charging? Leave it there; the light goes out above 25%."),
     ];
   if (problem === "unpaired")

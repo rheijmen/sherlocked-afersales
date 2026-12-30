@@ -1,4 +1,4 @@
-From f543c3344f5e48d137e06ae180677610cd642e13 Mon Sep 17 00:00:00 2001
+From 06e0d45609892275c560fac6c34028f617756082 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 30 Dec 2026 11:02:53 +0000
 Subject: [PATCH] Solo status: live light in the modal, rail lamp on Settings,
@@ -25,13 +25,13 @@ Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
  src/app/globals.css               |  18 ++++
  src/components/AppFooter.tsx      |  48 +++------
  src/components/HelpModal.tsx      |   5 +-
- src/components/HostApp.tsx        |  95 ++++++++++++++----
+ src/components/HostApp.tsx        |  95 +++++++++++++----
  src/components/SoloSteps.tsx      |  12 +++
- src/components/useSoloStatus.ts   | 130 +++++++++++++++++++++++++
+ src/components/useSoloStatus.ts   | 130 +++++++++++++++++++++++
  src/lib/readers.ts                |  14 ++-
- src/lib/solo-light.ts             | 156 +++++++++++++++++++++++++++---
- tests/solo-steps.test.ts          | 140 +++++++++++++++++++++++++++
- 10 files changed, 563 insertions(+), 74 deletions(-)
+ src/lib/solo-light.ts             | 166 +++++++++++++++++++++++++++---
+ tests/solo-steps.test.ts          | 142 +++++++++++++++++++++++++
+ 10 files changed, 575 insertions(+), 74 deletions(-)
  create mode 100644 src/components/SoloSteps.tsx
  create mode 100644 src/components/useSoloStatus.ts
  create mode 100644 tests/solo-steps.test.ts
@@ -572,10 +572,10 @@ index d845bf7..48479c2 100644
      return null;
    }
 diff --git a/src/lib/solo-light.ts b/src/lib/solo-light.ts
-index 022b031..978f3f0 100644
+index 022b031..4b902c6 100644
 --- a/src/lib/solo-light.ts
 +++ b/src/lib/solo-light.ts
-@@ -1,28 +1,158 @@
+@@ -1,28 +1,168 @@
 -// The Solo's status light in the menu (Rik, 2026-12-15), from SumUp's reader status
 -// (GET .../readers/{id}/status: data.status ONLINE/OFFLINE, data.battery_level 0-100; SumUp gives no
 -// "charging" field, so a low level is the only battery signal).
@@ -629,6 +629,13 @@ index 022b031..978f3f0 100644
 +  if (!lastActivity) return false;
 +  const t = Date.parse(lastActivity);
 +  return Number.isFinite(t) && now - t > STALE_ACTIVITY_MS;
++}
++
++/** last_activity known and within STALE_ACTIVITY_MS: the Solo demonstrably reported recently. */
++export function isRecent(lastActivity: string | null | undefined, now = Date.now()): boolean {
++  if (!lastActivity) return false;
++  const t = Date.parse(lastActivity);
++  return Number.isFinite(t) && now - t <= STALE_ACTIVITY_MS;
 +}
  
  /**
@@ -709,7 +716,10 @@ index 022b031..978f3f0 100644
 +export function soloSteps(problem: SoloProblem, live: ReaderLive | undefined, L: L): string[] {
 +  if (problem === "battery_low")
 +    return [
-+      L("Zet de Solo in de houder of aan de lader. Betalen kan nog.", "Put the Solo in its holder or on the charger. Payments still work."),
++      // "Betalen kan nog" only when the Solo is demonstrably alive: a recent last_activity.
++      isRecent(live?.lastActivity)
++        ? L("Zet de Solo in de houder of aan de lader. Betalen kan nog.", "Put the Solo in its holder or on the charger. Payments still work.")
++        : L("Zet de Solo in de houder of aan de lader.", "Put the Solo in its holder or on the charger."),
 +      L("Staat hij al aan de lader? Laat hem daar; het lampje gaat uit boven 25%.", "Already charging? Leave it there; the light goes out above 25%."),
 +    ];
 +  if (problem === "unpaired")
@@ -749,10 +759,10 @@ index 022b031..978f3f0 100644
 +}
 diff --git a/tests/solo-steps.test.ts b/tests/solo-steps.test.ts
 new file mode 100644
-index 0000000..72d0f3d
+index 0000000..c0c0e52
 --- /dev/null
 +++ b/tests/solo-steps.test.ts
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,142 @@
 +import { describe, expect, it } from "vitest";
 +import { LOW_BATTERY_PERCENT, nextAlarm, soloAlert, soloLabel, soloLight, soloSteps } from "@/lib/solo-light";
 +
@@ -797,7 +807,9 @@ index 0000000..72d0f3d
 +    const l = soloLight(true, { online: true, batteryLevel: 7 }, false);
 +    expect(l.color).toBe("orange");
 +    expect(soloLabel(l, NL)).toBe("Batterij bijna leeg");
-+    expect(soloSteps("battery_low", undefined, NL)[0]).toBe("Zet de Solo in de houder of aan de lader. Betalen kan nog.");
++    expect(soloSteps("battery_low", undefined, NL)[0]).toBe("Zet de Solo in de houder of aan de lader.");
++    expect(soloSteps("battery_low", { online: true, batteryLevel: 7, lastActivity: new Date().toISOString() }, NL)[0]).toBe("Zet de Solo in de houder of aan de lader. Betalen kan nog.");
++    expect(soloSteps("battery_low", { online: true, batteryLevel: 7, lastActivity: null }, NL)[0]).not.toMatch(/Betalen kan nog/);
 +  });
 +
 +  it("unknown (call failed, or no status on firmware below 3.3.39.0): grey, iPad wifi first, never 'Solo is off'", () => {
