@@ -405,3 +405,21 @@ input.codedisplay::placeholder{color:var(--line)}
 .gateip b{font-size:32px;letter-spacing:.02em;font-variant-numeric:tabular-nums;word-break:break-all;user-select:all}
 /* Login hint (Rik, 2026-12-21): one line, heading-sized, above the alphabet */
 .login h2.loginhint{font-family:Cinzel,serif;font-size:24px;font-weight:700;margin:14px 0 0;color:var(--ink);letter-spacing:.01em}
+/* Card reader modal: live state of this iPad's Solo + help steps (Rik, 2026-12-30). */
+.readerpick .soloicon.big{position:relative;display:block;width:96px;height:104px}
+.readerpick .soloicon.big .soloart{width:96px;height:104px;margin:0;display:block}
+.readerpick .soloicon.big .dot{position:absolute;right:-6px;top:-6px;width:22px;height:22px;box-shadow:0 0 0 4px var(--tile)}
+.readerpick .solonow{font-size:18px;font-weight:700;color:var(--ink)}
+.readerpick.state-red{border-color:#e5484d}.readerpick.state-orange{border-color:#e8912d}
+.solosteps{font-size:17px;gap:8px;margin:6px 0 4px;text-align:left}
+.readerpanel .solosteps{max-width:520px;margin-left:auto;margin-right:auto}
+/* Solo lamp on Settings + problem/fix lines (Rik, 2026-12-30). Absolute: no layout shift. */
+.setbtn{position:relative}
+.setlamp{position:absolute;top:-7px;right:-7px;width:18px;height:18px;border-radius:50%;box-shadow:0 0 0 3px var(--rail);animation:setlamp 1s ease-in-out infinite}
+.setlamp.red{background:#e5484d}.setlamp.orange{background:#e8912d}
+@keyframes setlamp{0%,100%{opacity:1}50%{opacity:.2}}
+@media (prefers-reduced-motion: reduce){.setlamp{animation:none}}
+.soloalert{display:flex;flex-direction:column;align-items:flex-start;gap:0;width:100%;margin-top:6px;padding:5px 9px;border-radius:10px;background:transparent;border:1px solid var(--line);color:var(--ink);text-align:left;cursor:pointer;font-size:14px;line-height:1.25}
+.soloalert b{font-size:15px}
+.soloalert.red{border-color:#e5484d}.soloalert.red b{color:#ff7b7f}
+.soloalert.orange{border-color:#e8912d}.soloalert.orange b{color:#f0a64f}

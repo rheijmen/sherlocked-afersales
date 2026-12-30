@@ -1,6 +1,9 @@
 "use client";
 
 import { SoloArt } from "./SoloArt";
+import { SoloSteps } from "./SoloSteps";
+import { SoloStatusContext, useSoloMonitor, useSoloStatus } from "./useSoloStatus";
+import { isLowBattery, soloAlert, soloLabel } from "@/lib/solo-light";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LOCATIONS,
@@ -469,6 +472,9 @@ export default function HostApp() {
   // Never during a payment on the Solo or a test payment; the full time starts again afterwards.
   idleBusy.current = step === "pay" || testPaying || invoiceWaiting;
   const idleLimitMs = (config?.idleMinutes ?? IDLE_DEFAULT_MINUTES) * 60_000;
+  // The Solo lamp on Settings (Rik, 2026-12-30): one status for this iPad's Solo, read in the background
+  // while a host is logged in; paused during a payment. Shared with the menu row and the Solo modal.
+  const solo = useSoloMonitor(reader?.id ?? null, { background: !!host, paused: step === "pay" || testPaying });
   useEffect(() => {
     if (!host) {
       setIdleWarn(null);
@@ -972,6 +978,7 @@ export default function HostApp() {
     />
   );
   const readerModalEl = readerModal && (
+    <SoloStatusContext.Provider value={solo}>
     <ReaderModal
       current={reader}
       required={readerModal === "required"}
@@ -997,6 +1004,7 @@ export default function HostApp() {
         if (host) flash(L(`Pinapparaat: ${r.name}`, `Card reader: ${r.name}`));
       }}
     />
+    </SoloStatusContext.Provider>
   );
   // First use (Rik, 2026-12-16): a fresh iPad asks where it stands before anyone logs in; never a silent
   // server default. Live only (demo skips it); Instellingen › Locatie changes it later.
@@ -1212,8 +1220,20 @@ export default function HostApp() {
             <button className="setbtn" onClick={() => setMenuOpen(true)} aria-haspopup="dialog">
               <GearIcon />
               {L("Instellingen", "Settings")}
+              {/* Solo lamp (Rik, 2026-12-30): red or orange, blinking, after two bad readings in a row. */}
+              {solo.alarm && <span className={`setlamp ${solo.alarm}`} role="img" aria-label={solo.alarm === "orange" ? L("Solo bijna leeg", "Solo battery low") : L("Solo niet verbonden", "Solo not connected")} />}
             </button>
-            {!reader && <span className="whosub none">{L("Geen Solo", "No Solo")}</span>}
+            {(() => {
+              const a = solo.alarm || !reader ? soloAlert(reader ? solo.light : { color: "red", label: "not_connected" }, !!reader, L) : null;
+              if (!a) return null;
+              // Problem and fix in two lines; one tap to the steps (the Solo modal), or the picker without a Solo.
+              return (
+                <button className={`soloalert ${solo.alarm ?? "red"}`} onClick={() => setReaderModal(reader ? "show" : "required")}>
+                  <b>{a[0]}</b>
+                  <span>{a[1]}</span>
+                </button>
+              );
+            })()}
           </div>
           {cats.map((c) => (
             <button
@@ -1291,6 +1311,7 @@ export default function HostApp() {
       {(showChat || chatOpen) && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {helpOpen && <HelpModal lang={uiLang === "en" ? "en" : "nl"} onClose={() => setHelpOpen(false)} />}
       {menuOpen && (
+        <SoloStatusContext.Provider value={solo}>
         <AppMenu
           location={location}
           onLocation={(l) => {
@@ -1338,6 +1359,7 @@ export default function HostApp() {
             else reset();
           }}
         />
+        </SoloStatusContext.Provider>
       )}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
       {readerModalEl}
@@ -2242,9 +2264,10 @@ function SoloProblemModal(props: { kind: "reader_offline" | "reader_busy"; reade
       <div className="panel codepanel">
         <h2>
           {props.kind === "reader_offline"
-            ? L("Solo staat uit of is leeg. Zet hem aan en tik Opnieuw.", "The Solo is off or out of battery. Switch it on and tap Try again.")
+            ? L("De Solo is niet verbonden. Loop de stappen na en tik Opnieuw.", "The Solo is not connected. Go through the steps and tap Try again.")
             : L("Er staat nog een betaling open op de Solo.", "A payment is still open on the Solo.")}
         </h2>
+        {props.kind === "reader_offline" && <SoloSteps problem="not_connected" L={L} />}
         {note && <p className="note">{note}</p>}
         <div className="choice2">
           {props.kind === "reader_busy" && !note && (
@@ -2557,22 +2580,7 @@ function ReaderModal({
       <div className="panel codepanel readerpanel">
         <h2>{required ? "Choose your card reader | Kies je pinapparaat" : "Card reader | Pinapparaat"}</h2>
         {!picking && current ? (
-          <>
-            <div className="readercards one">
-              <div className="readerpick on">
-                <SoloArt online={null} />
-                <b>{current.name}</b>
-              </div>
-            </div>
-            <div className="row">
-              <button className="ghost" onClick={onClose}>
-                Close | Sluiten
-              </button>
-              <button className="ghost" onClick={() => setPicking(true)}>
-                Change | Wijzigen
-              </button>
-            </div>
-          </>
+          <CurrentSolo current={current} onClose={onClose} onPick={() => setPicking(true)} />
         ) : (
           <>
             {required && <p>Pick the SumUp Solo at this desk. | Kies de SumUp Solo bij deze balie.</p>}
@@ -2593,7 +2601,7 @@ function ReaderModal({
                       {online === null ? "" : online ? "Online" : "Offline"}
                       {battery != null ? ` · ${battery}%` : ""}
                     </small>
-                    {battery != null && battery <= 20 && <small className="warnline">Charge it | Opladen</small>}
+                    {isLowBattery(battery) && <small className="warnline">Charge it | Opladen</small>}
                     {r.usedBy && (
                       <small>
                         In use by | In gebruik door {r.usedBy}
@@ -2634,6 +2642,55 @@ function ReaderModal({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * This iPad's Solo in the card reader modal (Rik, 2026-12-30): the live light and words of the menu row
+ * (same hook), battery %, and when not green the help steps plus Check again. Re-checks by itself every
+ * few seconds while open and not green.
+ */
+function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onClose: () => void; onPick: () => void }) {
+  const L = useL();
+  const { light, live, loading, check, setModalOpen } = useSoloStatus();
+  useEffect(() => {
+    setModalOpen(true);
+    void check();
+    return () => setModalOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const battery = live?.batteryLevel ?? null;
+  const problem = light && light.color !== "green" ? light.label : null;
+  return (
+    <>
+      <div className="readercards one">
+        <div className={`readerpick on ${light ? `state-${light.color}` : ""}`}>
+          <span className="soloicon big" aria-hidden="true">
+            <SoloArt online={light?.color === "red" ? false : null} />
+            <span className={`dot ${light?.color ?? "grey"}`} />
+          </span>
+          <b>{current.name}</b>
+          <span className="solonow" role="status">
+            {soloLabel(light, L)}
+            {battery != null && (light?.color === "green" || light?.color === "orange") ? ` · ${battery}%` : ""}
+          </span>
+        </div>
+      </div>
+      {problem && <SoloSteps problem={problem} live={live} L={L} />}
+      <div className="row">
+        <button className="ghost" onClick={onClose}>
+          {L("Sluiten", "Close")}
+        </button>
+        {problem && problem !== "unpaired" && (
+          <button className="go" disabled={loading} onClick={() => void check()}>
+            {L("Opnieuw controleren", "Check again")}
+          </button>
+        )}
+        <button className={problem === "unpaired" ? "go" : "ghost"} onClick={onPick}>
+          {problem === "unpaired" ? L("Kies of koppel een Solo", "Choose or pair a Solo") : L("Wijzigen", "Change")}
+        </button>
+      </div>
+    </>
   );
 }
 
