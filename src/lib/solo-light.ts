@@ -1,40 +1,72 @@
-// The Solo's status light (Rik, 2026-12-15), from SumUp's reader status
-// (GET .../readers/{id}/status: data.status ONLINE/OFFLINE, data.battery_level 0-100, data.connection_type;
-// SumUp gives no "charging" field, so a low level is the only battery signal. OFFLINE keeps the last
-// state, so it cannot tell "battery empty" from "no network").
-// One source for the light, its words and the help steps (Rik, 2026-12-30): the menu row, the card
-// reader modal, the payment error and Help all use these functions.
+// The Solo's status light (Rik, 2026-12-15 / 2026-12-30), from SumUp's reader status
+// (GET .../readers/{id}/status: data.status ONLINE/OFFLINE, battery_level 0-100, connection_type,
+// last_activity). SumUp gives no "charging" field, and OFFLINE keeps the last state, so it cannot tell
+// "battery empty" from "no network". ONLINE is not proof of life either: an empty Solo was seen ONLINE
+// with last_activity hours old (Alchemist, 1.8%, 2026-12-30).
+// One source for the light, its words, the help steps and the rail alarm: the menu row, the card
+// reader modal, the payment error, Help and the rail all use these functions.
 
-/** At or below this battery level a Solo counts as low ("Batterij leeg" / charging step first). */
-export const LOW_BATTERY_PERCENT = 10;
+/** At or below this battery level a Solo counts as low (Rik, 2026-12-30: 20, time to act). */
+export const LOW_BATTERY_PERCENT = 20;
+/** Once low, it counts as low until the level reaches this (no flicker around 20). */
+export const LOW_BATTERY_CLEAR_PERCENT = 25;
+/**
+ * last_activity older than this counts as silent. SumUp documents no heartbeat, and read-only samples
+ * (2026-12-30, docs/streams/app.md "Solo last_activity samples") showed a healthy idle Solo (98%, Wi-Fi)
+ * with an unchanged last_activity for the whole sample. So silence alone is normal and never alarms;
+ * it only turns a low battery into red (the empty Alchemist: 1.8%, ONLINE, silent 2 h).
+ */
+export const STALE_ACTIVITY_MS = 30 * 60 * 1000;
 
+export type SoloLabel = "connected" | "battery_low" | "not_connected" | "unpaired" | "ipad_offline" | "unknown";
 export type SoloLight =
   | { color: "green"; label: "connected" }
   | { color: "orange"; label: "battery_low"; batteryLevel: number }
-  | { color: "red"; label: "not_connected" }
-  | { color: "red"; label: "unpaired" }
+  | { color: "red"; label: "not_connected" | "unpaired" | "ipad_offline" }
   | { color: "grey"; label: "unknown" };
 
-export type ReaderLive = { online: boolean; batteryLevel: number | null; connectionType?: string | null } | null;
+export type ReaderLive = { online: boolean; batteryLevel: number | null; connectionType?: string | null; lastActivity?: string | null } | null;
 
-/**
- * - no Solo chosen, or SumUp says OFFLINE: red "Niet verbonden" (action: Verbinden)
- * - the chosen Solo is no longer in the paired list: red "Niet meer gekoppeld"
- * - online with battery at or below LOW_BATTERY_PERCENT: orange "Batterij leeg" (Opladen in houder)
- * - online otherwise: green "Verbonden"
- * - status call failed or SumUp gives no status (firmware below 3.3.39.0, demo): grey "Onbekend"
- */
-export function soloLight(hasReader: boolean, live: ReaderLive | undefined, failed: boolean, unpaired = false): SoloLight {
-  if (!hasReader) return { color: "red", label: "not_connected" };
-  if (failed) return { color: "grey", label: "unknown" };
-  if (unpaired) return { color: "red", label: "unpaired" };
-  if (!live) return { color: "grey", label: "unknown" };
-  if (!live.online) return { color: "red", label: "not_connected" };
-  if (isLowBattery(live.batteryLevel)) return { color: "orange", label: "battery_low", batteryLevel: live.batteryLevel as number };
-  return { color: "green", label: "connected" };
+export type SoloContext = {
+  /** The chosen Solo is no longer in SumUp's paired list. */
+  unpaired?: boolean;
+  /** The iPad itself has no internet (browser offline, or the request did not reach the server). */
+  ipadOffline?: boolean;
+  /** The previous reading was low: stays low until LOW_BATTERY_CLEAR_PERCENT. */
+  wasLow?: boolean;
+  now?: number;
+};
+
+export const isLowBattery = (level: number | null | undefined, wasLow = false): boolean =>
+  level != null && (level <= LOW_BATTERY_PERCENT || (wasLow && level < LOW_BATTERY_CLEAR_PERCENT));
+
+export function isSilent(lastActivity: string | null | undefined, now = Date.now()): boolean {
+  if (!lastActivity) return false;
+  const t = Date.parse(lastActivity);
+  return Number.isFinite(t) && now - t > STALE_ACTIVITY_MS;
 }
 
-export const isLowBattery = (level: number | null | undefined): boolean => level != null && level <= LOW_BATTERY_PERCENT;
+/**
+ * - no Solo chosen, SumUp says OFFLINE, or ONLINE but silent with a low battery: red "Niet verbonden"
+ *   (ONLINE, silent, good battery = a normal idle Solo: green)
+ * - the chosen Solo is no longer paired: red "Niet meer gekoppeld"
+ * - the iPad has no internet: red "iPad heeft geen internet" (never blamed on the Solo)
+ * - online, battery low (hysteresis 20/25): orange "Batterij bijna leeg"
+ * - online otherwise: green "Verbonden"
+ * - status call failed or no status (firmware below 3.3.39.0, demo): grey "Onbekend" (no alarm)
+ */
+export function soloLight(hasReader: boolean, live: ReaderLive | undefined, failed: boolean, ctx: SoloContext = {}): SoloLight {
+  if (!hasReader) return { color: "red", label: "not_connected" };
+  if (ctx.ipadOffline) return { color: "red", label: "ipad_offline" };
+  if (failed) return { color: "grey", label: "unknown" };
+  if (ctx.unpaired) return { color: "red", label: "unpaired" };
+  if (!live) return { color: "grey", label: "unknown" };
+  if (!live.online) return { color: "red", label: "not_connected" };
+  const low = isLowBattery(live.batteryLevel, ctx.wasLow);
+  if (low && isSilent(live.lastActivity, ctx.now)) return { color: "red", label: "not_connected" };
+  if (low) return { color: "orange", label: "battery_low", batteryLevel: live.batteryLevel as number };
+  return { color: "green", label: "connected" };
+}
 
 type L = (nl: string, en: string) => string;
 
@@ -44,11 +76,13 @@ export function soloLabel(light: SoloLight | null, L: L): string {
     case "connected":
       return L("Verbonden", "Connected");
     case "battery_low":
-      return L("Batterij leeg", "Battery low");
+      return L("Batterij bijna leeg", "Battery low");
     case "not_connected":
       return L("Niet verbonden", "Not connected");
     case "unpaired":
       return L("Niet meer gekoppeld", "No longer paired");
+    case "ipad_offline":
+      return L("iPad heeft geen internet", "iPad has no internet");
     case "unknown":
       return L("Onbekend", "Unknown");
     default:
@@ -56,10 +90,25 @@ export function soloLabel(light: SoloLight | null, L: L): string {
   }
 }
 
+/** Two short lines next to the rail lamp (problem, fix), for orange and red only. Neutral: guests read along. */
+export function soloAlert(light: SoloLight | null, hasReader: boolean, L: L): [string, string] | null {
+  if (!light || (light.color !== "red" && light.color !== "orange")) return null;
+  switch (light.label) {
+    case "battery_low":
+      return [L("Solo bijna leeg", "Solo battery low"), L("Zet hem aan de lader", "Put it on the charger")];
+    case "ipad_offline":
+      return [L("iPad heeft geen internet", "iPad has no internet"), L("Controleer de wifi", "Check the wifi")];
+    case "unpaired":
+      return [L("Solo niet meer gekoppeld", "Solo no longer paired"), L("Tik om te kiezen", "Tap to choose")];
+    default:
+      return hasReader ? [L("Solo niet verbonden", "Solo not connected"), L("Tik voor hulp", "Tap for help")] : [L("Geen Solo gekozen", "No Solo chosen"), L("Tik om te kiezen", "Tap to choose")];
+  }
+}
+
 /** Mobile data per SumUp's connection_type values (lte, umts, edge, gprs). */
 const MOBILE = new Set(["lte", "umts", "edge", "gprs"]);
 
-export type SoloProblem = "not_connected" | "battery_low" | "unknown" | "unpaired";
+export type SoloProblem = Exclude<SoloLabel, "connected">;
 
 /**
  * Short steps for a Solo that is not green, most likely cause first, one line each.
@@ -67,9 +116,19 @@ export type SoloProblem = "not_connected" | "battery_low" | "unknown" | "unpaire
  * connection type only picks the wifi or mobile tip; neither is stated as fact.
  */
 export function soloSteps(problem: SoloProblem, live: ReaderLive | undefined, L: L): string[] {
-  if (problem === "battery_low") return [L("Zet de Solo in de houder of aan de lader. Betalen kan nog.", "Put the Solo in its holder or on the charger. Payments still work.")];
+  if (problem === "battery_low")
+    return [
+      L("Zet de Solo in de houder of aan de lader. Betalen kan nog.", "Put the Solo in its holder or on the charger. Payments still work."),
+      L("Staat hij al aan de lader? Laat hem daar; het lampje gaat uit boven 25%.", "Already charging? Leave it there; the light goes out above 25%."),
+    ];
   if (problem === "unpaired")
     return [L("Deze Solo is niet meer gekoppeld aan de app.", "This Solo is no longer paired with the app."), L("Kies een andere Solo of koppel hem opnieuw.", "Choose another Solo or pair it again.")];
+  if (problem === "ipad_offline")
+    return [
+      L("De iPad heeft geen internet. Dit ligt niet aan de Solo.", "The iPad has no internet. This is not the Solo."),
+      L("Open Instellingen op de iPad › Wi-Fi en kies de Beurs-wifi.", "Open the iPad's Settings › Wi-Fi and choose the Beurs wifi."),
+      L("Tik daarna Opnieuw controleren.", "Then tap Check again."),
+    ];
   if (problem === "unknown")
     return [
       L("Kijk of de iPad wifi heeft (wifi-teken bovenaan).", "Check the iPad has wifi (wifi sign at the top)."),
@@ -83,10 +142,17 @@ export function soloSteps(problem: SoloProblem, live: ReaderLive | undefined, L:
     ? L("Staat hij aan? Ga naar een plek met beter mobiel bereik.", "Is it on? Move to a spot with better mobile signal.")
     : L("Staat hij aan? Ga dichter bij de wifi-router staan.", "Is it on? Move closer to the wifi router.");
   const first = isLowBattery(live?.batteryLevel) ? [charge, power] : [power, charge];
-  return [
-    ...first,
-    network,
-    L("Nog niet? Zet de Solo uit en weer aan.", "Still not? Switch the Solo off and on again."),
-    L("Nog niet? Meld het de manager.", "Still not? Tell the manager."),
-  ];
+  return [...first, network, L("Nog niet? Zet de Solo uit en weer aan.", "Still not? Switch the Solo off and on again."), L("Nog niet? Meld het de manager.", "Still not? Tell the manager.")];
+}
+
+/**
+ * Rail alarm (Rik, 2026-12-30): blinks only after two bad readings in a row (red or orange) and goes
+ * out on the first good one. Grey never alarms. No Solo chosen is known without a reading: at once.
+ */
+export function nextAlarm(prevBadCount: number, light: SoloLight, hasReader: boolean): { badCount: number; alarm: "red" | "orange" | null } {
+  const bad = light.color === "red" || light.color === "orange";
+  if (!bad) return { badCount: 0, alarm: null };
+  const badCount = prevBadCount + 1;
+  if (!hasReader) return { badCount, alarm: "red" };
+  return { badCount, alarm: badCount >= 2 ? (light.color as "red" | "orange") : null };
 }

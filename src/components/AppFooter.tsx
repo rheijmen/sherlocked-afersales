@@ -5,6 +5,7 @@ import type { Lang } from "@/lib/i18n";
 import type { Theme } from "@/lib/host-prefs";
 import { BUILD_SHA, hardRefresh } from "./ServiceWorker";
 import { soloLabel } from "@/lib/solo-light";
+import { useEffect } from "react";
 import { useSoloStatus } from "./useSoloStatus";
 
 const BUILD_TIME = process.env.NEXT_PUBLIC_BUILD_TIME;
@@ -131,7 +132,12 @@ export function AppMenu(props: { location?: "beurs" | "alchemist"; onLocation?: 
  */
 function SoloRow(props: { readerId: string | null; readerName: string | null; deviceName: string | null; L: (nl: string, en: string) => string; onConnect: () => void }) {
   const { L } = props;
-  const { light, loading, check } = useSoloStatus(props.readerId);
+  // The shared status (HostApp's monitor); a fresh reading each time the menu opens.
+  const { light, loading, check } = useSoloStatus();
+  useEffect(() => {
+    void check();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const text = soloLabel(light, L);
   return (
     <div className="menuitem solorow">
@@ -146,12 +152,13 @@ function SoloRow(props: { readerId: string | null; readerName: string | null; de
       <div className="solostate">
         <span>{text}</span>
         {light?.label === "battery_low" && <span>· {L("Opladen in houder", "Charge in the holder")}</span>}
-        {light?.color === "red" && (
+        {/* Red or orange: one tap to the steps (Solo modal; without a Solo, the picker). */}
+        {(light?.color === "red" || light?.color === "orange") && (
           <button className="go small" onClick={props.onConnect}>
-            {L("Verbinden", "Connect")}
+            {props.readerId ? L("Hulp", "Help") : L("Verbinden", "Connect")}
           </button>
         )}
-        {(light?.label === "unknown" || light?.label === "battery_low") && (
+        {light?.label === "unknown" && (
           <button className="ghost small" disabled={loading} onClick={() => void check()}>
             Refresh
           </button>

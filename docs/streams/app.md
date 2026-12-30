@@ -704,3 +704,22 @@ Rik (via orchestrator, 2026-12-16): "ja, bouw Players bijboeken ook". Server sid
 - Paid screen with an invoice: "Klaar, uitloggen" inactive while the invoice is pending, with "Wacht even tot de factuur is verstuurd."; active again on sent or failed (server ~65 s), or after 90 s on the tablet regardless. No idle logout meanwhile. Without an invoice: active at once.
 - Where the 4-5 s go: SumUp's own delay before the Transactions API shows the tapped card (not ours to change), up to 2 s poll gap (first poll 1.5 s after start, then every 2 s), and then the same poll request books Quinbook (cart, checkout, payment, order read) and, until now, also ran the invoice step (PATCH/resend-invoice) before answering. Change: the invoice step moved to the next poll, so "booked" no longer waits for it. Not changed (risk): a faster poll (more SumUp calls, rate limits unknown) or answering "paid" before booking.
 - Screenshots: docs/screenshots/pay-wait/. Patch: docs/patches/paywait-invoicewait-release-8cf901a.patch.
+
+## Solo last_activity samples (2026-12-30, read-only)
+
+Question: how often does an idle, healthy Solo update `last_activity` in SumUp's reader status?
+SumUp's docs (developer.sumup.com, get-status) describe `last_activity` only as "Timestamp of the last
+activity from the device" and document no heartbeat and no rate limit number (429 + Retry-After only).
+
+Tried: GET /v0.1/merchants/{code}/readers and .../readers/{id}/status, once a minute, 10:41Z to 11:00Z
+(19 samples per Solo, GET only, no writes). No rate-limit headers were returned.
+
+| Solo | status | battery | connection | last_activity (all samples) |
+|---|---|---|---|---|
+| Vault-Architect | ONLINE | 98.47 | Wi-Fi | 10:28:58Z, unchanged (silent 31+ min while healthy) |
+| Alchemist | ONLINE | 1.8 | null | 08:26:29Z, unchanged (silent 2.5 h, empty) |
+
+Conclusion: last_activity is not a heartbeat; a healthy idle Solo stays silent for at least 30 min, so
+silence alone cannot mean "dead". Rule in lib/solo-light: ONLINE + silent (> 30 min) + low battery = red
+(the empty Alchemist); ONLINE + silent + good battery = green (normal idle). Both Solos run firmware
+3.3.44.1 (the Alchemist note of 3.3.38.0 is out of date), so both give a status.

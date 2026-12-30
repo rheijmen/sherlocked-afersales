@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOW_BATTERY_PERCENT, soloLabel, soloLight, soloSteps } from "@/lib/solo-light";
+import { LOW_BATTERY_PERCENT, nextAlarm, soloAlert, soloLabel, soloLight, soloSteps } from "@/lib/solo-light";
 
 const NL = (nl: string) => nl;
 const EN = (_nl: string, en: string) => en;
@@ -41,8 +41,8 @@ describe("Solo status in the card reader modal (Rik, 2026-12-30)", () => {
   it("battery low: orange, one charging step", () => {
     const l = soloLight(true, { online: true, batteryLevel: 7 }, false);
     expect(l.color).toBe("orange");
-    expect(soloLabel(l, NL)).toBe("Batterij leeg");
-    expect(soloSteps("battery_low", undefined, NL)).toEqual(["Zet de Solo in de houder of aan de lader. Betalen kan nog."]);
+    expect(soloLabel(l, NL)).toBe("Batterij bijna leeg");
+    expect(soloSteps("battery_low", undefined, NL)[0]).toBe("Zet de Solo in de houder of aan de lader. Betalen kan nog.");
   });
 
   it("unknown (call failed, or no status on firmware below 3.3.39.0): grey, iPad wifi first, never 'Solo is off'", () => {
@@ -54,15 +54,87 @@ describe("Solo status in the card reader modal (Rik, 2026-12-30)", () => {
   });
 
   it("unpaired: red, own words and steps; a failed call stays Unknown, not unpaired", () => {
-    const l = soloLight(true, null, false, true);
+    const l = soloLight(true, null, false, { unpaired: true });
     expect(l).toEqual({ color: "red", label: "unpaired" });
     expect(soloLabel(l, NL)).toBe("Niet meer gekoppeld");
     expect(soloSteps("unpaired", undefined, NL)[0]).toMatch(/niet meer gekoppeld/);
-    expect(soloLight(true, null, true, true).color).toBe("grey");
+    expect(soloLight(true, null, true, { unpaired: true }).color).toBe("grey");
   });
 
   it("one threshold: LOW_BATTERY_PERCENT decides both orange and the picker's Opladen", () => {
     expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT }, false).color).toBe("orange");
     expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT + 1 }, false).color).toBe("green");
+  });
+});
+
+describe("Solo lamp on Settings (Rik, 2026-12-30)", () => {
+  const now = Date.parse("2026-12-30T10:37:00Z");
+  const on = (batteryLevel: number, lastActivity: string | null = "2026-12-30T10:36:00Z") => ({ online: true, batteryLevel, lastActivity });
+
+  it("orange at 20, still on at 24 once low, out at 25; not low at 24 from green", () => {
+    expect(soloLight(true, on(20), false, { now }).color).toBe("orange");
+    expect(soloLight(true, on(24), false, { now, wasLow: true }).color).toBe("orange");
+    expect(soloLight(true, on(25), false, { now, wasLow: true }).color).toBe("green");
+    expect(soloLight(true, on(24), false, { now }).color).toBe("green");
+  });
+
+  it("empty but ONLINE and silent (Alchemist: 1.8%, last_activity 2 h old): red, charging step first", () => {
+    const live = { online: true, batteryLevel: 1.8, lastActivity: "2026-12-30T08:26:29Z" };
+    const l = soloLight(true, live, false, { now });
+    expect(l).toEqual({ color: "red", label: "not_connected" });
+    expect(soloSteps("not_connected", live, NL)[0]).toMatch(/^Batterij leeg\?/);
+  });
+
+  it("a healthy Solo idle for hours (98%, last_activity hours old): green, no alarm", () => {
+    const l = soloLight(true, on(98, "2026-12-30T02:00:00Z"), false, { now });
+    expect(l.color).toBe("green");
+    expect(nextAlarm(5, l, true)).toEqual({ badCount: 0, alarm: null });
+  });
+
+  it("red wins over orange: OFFLINE with a low battery is red", () => {
+    expect(soloLight(true, { online: false, batteryLevel: 5 }, false, { now }).color).toBe("red");
+  });
+
+  it("iPad offline: red with its own words, never blamed on the Solo", () => {
+    const l = soloLight(true, undefined, false, { ipadOffline: true });
+    expect(l).toEqual({ color: "red", label: "ipad_offline" });
+    expect(soloLabel(l, NL)).toBe("iPad heeft geen internet");
+    expect(soloAlert(l, true, NL)).toEqual(["iPad heeft geen internet", "Controleer de wifi"]);
+    expect(soloSteps("ipad_offline", undefined, NL)[0]).toMatch(/niet aan de Solo/);
+  });
+
+  it("blinks after two bad readings, not after one; goes out on the first good one", () => {
+    const red = soloLight(true, { online: false, batteryLevel: 50 }, false);
+    const green = soloLight(true, on(80), false, { now });
+    let st = nextAlarm(0, red, true);
+    expect(st.alarm).toBeNull();
+    st = nextAlarm(st.badCount, red, true);
+    expect(st.alarm).toBe("red");
+    st = nextAlarm(st.badCount, green, true);
+    expect(st).toEqual({ badCount: 0, alarm: null });
+  });
+
+  it("orange alarms too after two readings; grey (unknown) never", () => {
+    const orange = soloLight(true, on(10), false, { now });
+    expect(nextAlarm(nextAlarm(0, orange, true).badCount, orange, true).alarm).toBe("orange");
+    const grey = soloLight(true, null, false);
+    expect(nextAlarm(nextAlarm(0, grey, true).badCount, grey, true).alarm).toBeNull();
+  });
+
+  it("no Solo chosen: red at once (no reading needed)", () => {
+    expect(nextAlarm(0, soloLight(false, null, false), false).alarm).toBe("red");
+  });
+
+  it("problem and fix per state, NL and EN; none for green or grey", () => {
+    const orange = soloLight(true, on(10), false, { now });
+    const red = soloLight(true, { online: false, batteryLevel: 50 }, false);
+    expect(soloAlert(orange, true, NL)).toEqual(["Solo bijna leeg", "Zet hem aan de lader"]);
+    expect(soloAlert(orange, true, EN)).toEqual(["Solo battery low", "Put it on the charger"]);
+    expect(soloAlert(red, true, NL)).toEqual(["Solo niet verbonden", "Tik voor hulp"]);
+    expect(soloAlert(red, true, EN)).toEqual(["Solo not connected", "Tap for help"]);
+    expect(soloAlert(soloLight(true, null, false, { unpaired: true }), true, NL)?.[0]).toBe("Solo niet meer gekoppeld");
+    expect(soloAlert(soloLight(false, null, false), false, NL)).toEqual(["Geen Solo gekozen", "Tik om te kiezen"]);
+    expect(soloAlert(soloLight(true, on(80), false, { now }), true, NL)).toBeNull();
+    expect(soloAlert(soloLight(true, null, false), true, NL)).toBeNull();
   });
 });

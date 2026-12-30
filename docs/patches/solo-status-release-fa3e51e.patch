@@ -1,38 +1,80 @@
-From c740ae84bac4f32cce1789a9da17fae6611e415e Mon Sep 17 00:00:00 2001
+From f543c3344f5e48d137e06ae180677610cd642e13 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Wed, 30 Dec 2026 10:40:16 +0000
-Subject: [PATCH] Solo status in the card reader modal: live light, help steps,
- check again
+Date: Wed, 30 Dec 2026 11:02:53 +0000
+Subject: [PATCH] Solo status: live light in the modal, rail lamp on Settings,
+ help steps
 
-The modal showed a normal Solo even when the menu said Not connected. It now
-uses the same hook as the menu row (useSoloStatus), shows the light, words and
-battery %, and when not green the help steps (one source: soloSteps, also used
-by the payment error and Help) plus Check again. Re-checks every 5 s while open
-and not green. Adds the unpaired state, the mobile-data tip from SumUp's
-connection_type, and one low-battery threshold.
+- Card reader modal shows this iPad's Solo live (light, words, battery %), with
+  help steps and Check again; re-checks every 5 s while open and not green.
+- One background status (useSoloMonitor, shared by rail, menu row and modal):
+  GET /api/readers/{id}, one SumUp call per reading; at login, every 60 s,
+  every 8 s while bad, on foreground and online/offline; paused during a
+  payment, none when logged out or hidden; never touches the idle timer.
+- Rail: blinking red/orange dot on Settings after two bad readings in a row,
+  goes out on the first good one; two short lines (problem, fix) that open the
+  steps in one tap. Grey (unknown) never alarms. Steady with reduced motion.
+- Rules in lib/solo-light: low battery 20% (out at 25%), iPad offline as its
+  own state, unpaired, ONLINE + silent last_activity + low battery = red,
+  mobile-data tip from connection_type. One source for steps (modal, payment
+  error, Help) and one threshold (picker too).
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01TywKbT2Air3PhyuESPoPMM
 ---
- src/app/globals.css             |  8 ++++
- src/components/AppFooter.tsx    | 43 +++--------------
- src/components/HelpModal.tsx    |  5 +-
- src/components/HostApp.tsx      | 68 +++++++++++++++++++--------
- src/components/SoloSteps.tsx    | 12 +++++
- src/components/useSoloStatus.ts | 56 ++++++++++++++++++++++
- src/lib/readers.ts              | 12 +++--
- src/lib/solo-light.ts           | 82 +++++++++++++++++++++++++++++----
- tests/solo-steps.test.ts        | 68 +++++++++++++++++++++++++++
- 9 files changed, 285 insertions(+), 69 deletions(-)
+ src/app/api/readers/[id]/route.ts |  19 +++-
+ src/app/globals.css               |  18 ++++
+ src/components/AppFooter.tsx      |  48 +++------
+ src/components/HelpModal.tsx      |   5 +-
+ src/components/HostApp.tsx        |  95 ++++++++++++++----
+ src/components/SoloSteps.tsx      |  12 +++
+ src/components/useSoloStatus.ts   | 130 +++++++++++++++++++++++++
+ src/lib/readers.ts                |  14 ++-
+ src/lib/solo-light.ts             | 156 +++++++++++++++++++++++++++---
+ tests/solo-steps.test.ts          | 140 +++++++++++++++++++++++++++
+ 10 files changed, 563 insertions(+), 74 deletions(-)
  create mode 100644 src/components/SoloSteps.tsx
  create mode 100644 src/components/useSoloStatus.ts
  create mode 100644 tests/solo-steps.test.ts
 
+diff --git a/src/app/api/readers/[id]/route.ts b/src/app/api/readers/[id]/route.ts
+index 5f0c890..a839ab0 100644
+--- a/src/app/api/readers/[id]/route.ts
++++ b/src/app/api/readers/[id]/route.ts
+@@ -3,11 +3,28 @@ import { deviceFromHeaders } from "@/lib/device-gate";
+ import { serverEnv } from "@/lib/env";
+ import { findHost } from "@/lib/hosts";
+ import { sumupClient } from "@/lib/payment/sumup";
+-import { isPairedReader, readerStatus } from "@/lib/readers";
++import { isPairedReader, readerStatus, ReadersError } from "@/lib/readers";
+ import { unpair } from "@/lib/sumup/pairing";
+ 
+ export const dynamic = "force-dynamic";
+ 
++// GET /api/readers/{id}: live status of ONE Solo (this iPad's), for the rail lamp and the Solo modal.
++// One SumUp call (reader status). Only when SumUp gives no status is the paired list read (a second
++// call) to tell "no longer paired" from "no status" (older firmware). Read-only, no guest data.
++export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
++  const { id } = await ctx.params;
++  try {
++    const live = await readerStatus(id);
++    if (live) return NextResponse.json({ live, unpaired: false }, { headers: { "Cache-Control": "no-store" } });
++    const paired = await isPairedReader(id);
++    return NextResponse.json({ live: null, unpaired: !paired }, { headers: { "Cache-Control": "no-store" } });
++  } catch (e) {
++    const kind = e instanceof ReadersError ? e.kind : "unreachable";
++    console.error("reader status failed", { kind, message: e instanceof Error ? e.message : String(e) });
++    return NextResponse.json({ error: kind === "not_configured" ? "sumup_not_configured" : "sumup_unreachable" }, { status: 502 });
++  }
++}
++
+ // DELETE /api/readers/{id} { hostId }: unpair a Solo (Settings > Solo > Ontkoppelen). Refused while
+ // the Solo shows a payment (WAITING_FOR_CARD, ...). Same gate as every /api route. Logged: who, when,
+ // which reader. The Solo itself still needs Connections > API > Disconnect. Demo: simulated.
 diff --git a/src/app/globals.css b/src/app/globals.css
-index 156bfb8..9a46139 100644
+index 156bfb8..efe2d7b 100644
 --- a/src/app/globals.css
 +++ b/src/app/globals.css
-@@ -405,3 +405,11 @@ input.codedisplay::placeholder{color:var(--line)}
+@@ -405,3 +405,21 @@ input.codedisplay::placeholder{color:var(--line)}
  .gateip b{font-size:32px;letter-spacing:.02em;font-variant-numeric:tabular-nums;word-break:break-all;user-select:all}
  /* Login hint (Rik, 2026-12-21): one line, heading-sized, above the alphabet */
  .login h2.loginhint{font-family:Cinzel,serif;font-size:24px;font-weight:700;margin:14px 0 0;color:var(--ink);letter-spacing:.01em}
@@ -44,22 +86,33 @@ index 156bfb8..9a46139 100644
 +.readerpick.state-red{border-color:#e5484d}.readerpick.state-orange{border-color:#e8912d}
 +.solosteps{font-size:17px;gap:8px;margin:6px 0 4px;text-align:left}
 +.readerpanel .solosteps{max-width:520px;margin-left:auto;margin-right:auto}
++/* Solo lamp on Settings + problem/fix lines (Rik, 2026-12-30). Absolute: no layout shift. */
++.setbtn{position:relative}
++.setlamp{position:absolute;top:-7px;right:-7px;width:18px;height:18px;border-radius:50%;box-shadow:0 0 0 3px var(--rail);animation:setlamp 1s ease-in-out infinite}
++.setlamp.red{background:#e5484d}.setlamp.orange{background:#e8912d}
++@keyframes setlamp{0%,100%{opacity:1}50%{opacity:.2}}
++@media (prefers-reduced-motion: reduce){.setlamp{animation:none}}
++.soloalert{display:flex;flex-direction:column;align-items:flex-start;gap:0;width:100%;margin-top:6px;padding:5px 9px;border-radius:10px;background:transparent;border:1px solid var(--line);color:var(--ink);text-align:left;cursor:pointer;font-size:14px;line-height:1.25}
++.soloalert b{font-size:15px}
++.soloalert.red{border-color:#e5484d}.soloalert.red b{color:#ff7b7f}
++.soloalert.orange{border-color:#e8912d}.soloalert.orange b{color:#f0a64f}
 diff --git a/src/components/AppFooter.tsx b/src/components/AppFooter.tsx
-index 160a16a..604e7e0 100644
+index 160a16a..f832056 100644
 --- a/src/components/AppFooter.tsx
 +++ b/src/components/AppFooter.tsx
-@@ -4,8 +4,8 @@ import { SoloArt } from "./SoloArt";
+@@ -4,8 +4,9 @@ import { SoloArt } from "./SoloArt";
  import type { Lang } from "@/lib/i18n";
  import type { Theme } from "@/lib/host-prefs";
  import { BUILD_SHA, hardRefresh } from "./ServiceWorker";
 -import { useEffect, useState } from "react";
 -import { soloLight, type ReaderLive } from "@/lib/solo-light";
 +import { soloLabel } from "@/lib/solo-light";
++import { useEffect } from "react";
 +import { useSoloStatus } from "./useSoloStatus";
  
  const BUILD_TIME = process.env.NEXT_PUBLIC_BUILD_TIME;
  // Fixed time zone: server and iPad render the same text (no hydration error #418 on Amsterdam time).
-@@ -131,44 +131,13 @@ export function AppMenu(props: { location?: "beurs" | "alchemist"; onLocation?:
+@@ -131,44 +132,18 @@ export function AppMenu(props: { location?: "beurs" | "alchemist"; onLocation?:
   */
  function SoloRow(props: { readerId: string | null; readerName: string | null; deviceName: string | null; L: (nl: string, en: string) => string; onConnect: () => void }) {
    const { L } = props;
@@ -81,9 +134,11 @@ index 160a16a..604e7e0 100644
 -      setLoading(false);
 -    }
 -  };
--  useEffect(() => {
--    void check();
--    // eslint-disable-next-line react-hooks/exhaustive-deps
++  // The shared status (HostApp's monitor); a fresh reading each time the menu opens.
++  const { light, loading, check } = useSoloStatus();
+   useEffect(() => {
+     void check();
+     // eslint-disable-next-line react-hooks/exhaustive-deps
 -  }, [props.readerId]);
 -  const light = loading && live === undefined ? null : soloLight(!!props.readerId, live, failed);
 -  const text =
@@ -96,7 +151,7 @@ index 160a16a..604e7e0 100644
 -          : light?.label === "unknown"
 -            ? L("Onbekend", "Unknown")
 -            : L("Controleren…", "Checking…");
-+  const { light, loading, check } = useSoloStatus(props.readerId);
++  }, []);
 +  const text = soloLabel(light, L);
    return (
      <div className="menuitem solorow">
@@ -107,14 +162,22 @@ index 160a16a..604e7e0 100644
          <span className={`dot ${light?.color ?? "grey"}`} />
        </span>
        <div className="solohead">
-@@ -177,7 +146,7 @@ function SoloRow(props: { readerId: string | null; readerName: string | null; de
+@@ -177,12 +152,13 @@ function SoloRow(props: { readerId: string | null; readerName: string | null; de
        <div className="solostate">
          <span>{text}</span>
          {light?.label === "battery_low" && <span>· {L("Opladen in houder", "Charge in the holder")}</span>}
 -        {light?.label === "not_connected" && (
-+        {light?.color === "red" && (
++        {/* Red or orange: one tap to the steps (Solo modal; without a Solo, the picker). */}
++        {(light?.color === "red" || light?.color === "orange") && (
            <button className="go small" onClick={props.onConnect}>
-             {L("Verbinden", "Connect")}
+-            {L("Verbinden", "Connect")}
++            {props.readerId ? L("Hulp", "Help") : L("Verbinden", "Connect")}
+           </button>
+         )}
+-        {(light?.label === "unknown" || light?.label === "battery_low") && (
++        {light?.label === "unknown" && (
+           <button className="ghost small" disabled={loading} onClick={() => void check()}>
+             Refresh
            </button>
 diff --git a/src/components/HelpModal.tsx b/src/components/HelpModal.tsx
 index b0b0bf7..1fc2f32 100644
@@ -143,7 +206,7 @@ index b0b0bf7..1fc2f32 100644
      {
        q: L("Betaling blijft hangen", "Payment hangs"),
 diff --git a/src/components/HostApp.tsx b/src/components/HostApp.tsx
-index cdc9bc3..c232134 100644
+index cdc9bc3..972c398 100644
 --- a/src/components/HostApp.tsx
 +++ b/src/components/HostApp.tsx
 @@ -1,6 +1,9 @@
@@ -151,12 +214,76 @@ index cdc9bc3..c232134 100644
  
  import { SoloArt } from "./SoloArt";
 +import { SoloSteps } from "./SoloSteps";
-+import { useSoloStatus } from "./useSoloStatus";
-+import { isLowBattery, soloLabel } from "@/lib/solo-light";
++import { SoloStatusContext, useSoloMonitor, useSoloStatus } from "./useSoloStatus";
++import { isLowBattery, soloAlert, soloLabel } from "@/lib/solo-light";
  import { useCallback, useEffect, useMemo, useRef, useState } from "react";
  import {
    LOCATIONS,
-@@ -2242,9 +2245,10 @@ function SoloProblemModal(props: { kind: "reader_offline" | "reader_busy"; reade
+@@ -469,6 +472,9 @@ export default function HostApp() {
+   // Never during a payment on the Solo or a test payment; the full time starts again afterwards.
+   idleBusy.current = step === "pay" || testPaying || invoiceWaiting;
+   const idleLimitMs = (config?.idleMinutes ?? IDLE_DEFAULT_MINUTES) * 60_000;
++  // The Solo lamp on Settings (Rik, 2026-12-30): one status for this iPad's Solo, read in the background
++  // while a host is logged in; paused during a payment. Shared with the menu row and the Solo modal.
++  const solo = useSoloMonitor(reader?.id ?? null, { background: !!host, paused: step === "pay" || testPaying });
+   useEffect(() => {
+     if (!host) {
+       setIdleWarn(null);
+@@ -972,6 +978,7 @@ export default function HostApp() {
+     />
+   );
+   const readerModalEl = readerModal && (
++    <SoloStatusContext.Provider value={solo}>
+     <ReaderModal
+       current={reader}
+       required={readerModal === "required"}
+@@ -997,6 +1004,7 @@ export default function HostApp() {
+         if (host) flash(L(`Pinapparaat: ${r.name}`, `Card reader: ${r.name}`));
+       }}
+     />
++    </SoloStatusContext.Provider>
+   );
+   // First use (Rik, 2026-12-16): a fresh iPad asks where it stands before anyone logs in; never a silent
+   // server default. Live only (demo skips it); Instellingen › Locatie changes it later.
+@@ -1212,8 +1220,20 @@ export default function HostApp() {
+             <button className="setbtn" onClick={() => setMenuOpen(true)} aria-haspopup="dialog">
+               <GearIcon />
+               {L("Instellingen", "Settings")}
++              {/* Solo lamp (Rik, 2026-12-30): red or orange, blinking, after two bad readings in a row. */}
++              {solo.alarm && <span className={`setlamp ${solo.alarm}`} role="img" aria-label={solo.alarm === "orange" ? L("Solo bijna leeg", "Solo battery low") : L("Solo niet verbonden", "Solo not connected")} />}
+             </button>
+-            {!reader && <span className="whosub none">{L("Geen Solo", "No Solo")}</span>}
++            {(() => {
++              const a = solo.alarm || !reader ? soloAlert(reader ? solo.light : { color: "red", label: "not_connected" }, !!reader, L) : null;
++              if (!a) return null;
++              // Problem and fix in two lines; one tap to the steps (the Solo modal), or the picker without a Solo.
++              return (
++                <button className={`soloalert ${solo.alarm ?? "red"}`} onClick={() => setReaderModal(reader ? "show" : "required")}>
++                  <b>{a[0]}</b>
++                  <span>{a[1]}</span>
++                </button>
++              );
++            })()}
+           </div>
+           {cats.map((c) => (
+             <button
+@@ -1291,6 +1311,7 @@ export default function HostApp() {
+       {(showChat || chatOpen) && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
+       {helpOpen && <HelpModal lang={uiLang === "en" ? "en" : "nl"} onClose={() => setHelpOpen(false)} />}
+       {menuOpen && (
++        <SoloStatusContext.Provider value={solo}>
+         <AppMenu
+           location={location}
+           onLocation={(l) => {
+@@ -1338,6 +1359,7 @@ export default function HostApp() {
+             else reset();
+           }}
+         />
++        </SoloStatusContext.Provider>
+       )}
+       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
+       {readerModalEl}
+@@ -2242,9 +2264,10 @@ function SoloProblemModal(props: { kind: "reader_offline" | "reader_busy"; reade
        <div className="panel codepanel">
          <h2>
            {props.kind === "reader_offline"
@@ -168,7 +295,7 @@ index cdc9bc3..c232134 100644
          {note && <p className="note">{note}</p>}
          <div className="choice2">
            {props.kind === "reader_busy" && !note && (
-@@ -2557,22 +2561,7 @@ function ReaderModal({
+@@ -2557,22 +2580,7 @@ function ReaderModal({
        <div className="panel codepanel readerpanel">
          <h2>{required ? "Choose your card reader | Kies je pinapparaat" : "Card reader | Pinapparaat"}</h2>
          {!picking && current ? (
@@ -192,7 +319,7 @@ index cdc9bc3..c232134 100644
          ) : (
            <>
              {required && <p>Pick the SumUp Solo at this desk. | Kies de SumUp Solo bij deze balie.</p>}
-@@ -2593,7 +2582,7 @@ function ReaderModal({
+@@ -2593,7 +2601,7 @@ function ReaderModal({
                        {online === null ? "" : online ? "Online" : "Offline"}
                        {battery != null ? ` · ${battery}%` : ""}
                      </small>
@@ -201,7 +328,7 @@ index cdc9bc3..c232134 100644
                      {r.usedBy && (
                        <small>
                          In use by | In gebruik door {r.usedBy}
-@@ -2637,6 +2626,49 @@ function ReaderModal({
+@@ -2637,6 +2645,55 @@ function ReaderModal({
    );
  }
  
@@ -212,7 +339,13 @@ index cdc9bc3..c232134 100644
 + */
 +function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onClose: () => void; onPick: () => void }) {
 +  const L = useL();
-+  const { light, live, loading, check } = useSoloStatus(current.id, true);
++  const { light, live, loading, check, setModalOpen } = useSoloStatus();
++  useEffect(() => {
++    setModalOpen(true);
++    void check();
++    return () => setModalOpen(false);
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, []);
 +  const battery = live?.batteryLevel ?? null;
 +  const problem = light && light.color !== "green" ? light.label : null;
 +  return (
@@ -226,7 +359,7 @@ index cdc9bc3..c232134 100644
 +          <b>{current.name}</b>
 +          <span className="solonow" role="status">
 +            {soloLabel(light, L)}
-+            {battery != null && light?.color !== "red" ? ` · ${battery}%` : ""}
++            {battery != null && (light?.color === "green" || light?.color === "orange") ? ` · ${battery}%` : ""}
 +          </span>
 +        </div>
 +      </div>
@@ -271,68 +404,142 @@ index 0000000..63129d3
 +}
 diff --git a/src/components/useSoloStatus.ts b/src/components/useSoloStatus.ts
 new file mode 100644
-index 0000000..d33176a
+index 0000000..a2d9a3e
 --- /dev/null
 +++ b/src/components/useSoloStatus.ts
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,130 @@
 +"use client";
 +
-+import { useCallback, useEffect, useRef, useState } from "react";
-+import { soloLight, type ReaderLive, type SoloLight } from "@/lib/solo-light";
++import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
++import { isLowBattery, nextAlarm, soloLight, type ReaderLive, type SoloLight } from "@/lib/solo-light";
 +
-+/** While polling and not green, check again this often (Rik, 2026-12-30: turns green without a tap). */
-+export const SOLO_POLL_MS = 5000;
++/** Background check while a host is logged in (Rik, 2026-12-30). */
++export const SOLO_POLL_IDLE_MS = 60_000;
++/** While red or orange (or two readings are needed to confirm): sooner, so it goes out by itself. */
++export const SOLO_POLL_BAD_MS = 8_000;
++/** While the Solo modal is open and not green. */
++export const SOLO_POLL_MODAL_MS = 5_000;
++
++export type SoloStatus = {
++  readerId: string | null;
++  light: SoloLight | null;
++  live: ReaderLive | undefined;
++  loading: boolean;
++  /** Rail lamp: only after two bad readings in a row; null = off. */
++  alarm: "red" | "orange" | null;
++  check: () => Promise<void>;
++  /** The Solo modal is open: check every SOLO_POLL_MODAL_MS while not green. */
++  setModalOpen: (open: boolean) => void;
++};
++
++const noop = async () => {};
++export const SoloStatusContext = createContext<SoloStatus>({ readerId: null, light: null, live: undefined, loading: false, alarm: null, check: noop, setModalOpen: () => {} });
++/** The one shared Solo status (menu row, Solo modal, rail lamp). */
++export const useSoloStatus = () => useContext(SoloStatusContext);
 +
 +/**
-+ * Live status of this iPad's Solo (GET /api/readers), shared by the menu row and the card reader
-+ * modal so both show the same light and words. `poll`: re-check every SOLO_POLL_MS while not green and
-+ * the page is visible; stops when the caller unmounts. Never used on the sale path.
++ * The one Solo status for this iPad: GET /api/readers/{id} (one SumUp call per reading), kept in
++ * HostApp and shared through SoloStatusContext. Background readings only while `background` (a host is
++ * logged in), the page is visible and `paused` is false (a payment is running): at once, every 60 s,
++ * every 8 s while bad, every 5 s with the modal open and not green, and on return to the foreground or
++ * the browser's online/offline event. Readings never touch the idle-logout timer.
 + */
-+export function useSoloStatus(readerId: string | null, poll = false) {
++export function useSoloMonitor(readerId: string | null, opts: { background: boolean; paused: boolean }): SoloStatus {
 +  const [live, setLive] = useState<ReaderLive | undefined>(undefined);
-+  const [failed, setFailed] = useState(false);
-+  const [unpaired, setUnpaired] = useState(false);
++  const [light, setLight] = useState<SoloLight | null>(null);
++  const [alarm, setAlarm] = useState<"red" | "orange" | null>(null);
 +  const [loading, setLoading] = useState(false);
++  const [modalOpen, setModalOpen] = useState(false);
 +  const busy = useRef(false);
++  const badCount = useRef(0);
++  const wasLow = useRef(false);
++  const idRef = useRef(readerId);
++  idRef.current = readerId;
++
++  const apply = useCallback((l: SoloLight, liveNow: ReaderLive | undefined, hasReader: boolean) => {
++    if (liveNow) wasLow.current = isLowBattery(liveNow.batteryLevel, wasLow.current);
++    setLight(l);
++    const n = nextAlarm(badCount.current, l, hasReader);
++    badCount.current = n.badCount;
++    setAlarm(n.alarm);
++  }, []);
++
 +  const check = useCallback(async () => {
-+    if (!readerId || busy.current) return;
++    const id = idRef.current;
++    if (!id) return apply(soloLight(false, null, false), null, false);
++    if (busy.current) return;
++    if (typeof navigator !== "undefined" && navigator.onLine === false) return apply(soloLight(true, undefined, false, { ipadOffline: true }), undefined, true);
 +    busy.current = true;
 +    setLoading(true);
 +    try {
-+      const res = await fetch("/api/readers", { cache: "no-store" });
-+      if (!res.ok) throw new Error(String(res.status));
-+      const d = (await res.json()) as { readers?: { id: string; live?: ReaderLive }[] };
-+      const mine = d.readers?.find((r) => r.id === readerId);
-+      setUnpaired(!mine);
-+      setLive(mine?.live ?? null);
-+      setFailed(false);
-+    } catch {
-+      setFailed(true);
++      let res: Response;
++      try {
++        res = await fetch(`/api/readers/${encodeURIComponent(id)}`, { cache: "no-store" });
++      } catch {
++        // The request never reached the server: the iPad has no internet (not the Solo).
++        return apply(soloLight(true, undefined, false, { ipadOffline: true }), undefined, true);
++      }
++      if (id !== idRef.current) return;
++      if (!res.ok) return apply(soloLight(true, undefined, true), undefined, true);
++      const d = (await res.json().catch(() => null)) as { live?: ReaderLive; unpaired?: boolean } | null;
++      if (!d) return apply(soloLight(true, undefined, true), undefined, true);
++      const l = d.live ?? null;
++      setLive(l);
++      apply(soloLight(true, l, false, { unpaired: !!d.unpaired, wasLow: wasLow.current }), l, true);
 +    } finally {
 +      busy.current = false;
 +      setLoading(false);
 +    }
-+  }, [readerId]);
++  }, [apply]);
++
++  // A new Solo: start fresh and read at once.
 +  useEffect(() => {
 +    setLive(undefined);
-+    setFailed(false);
-+    setUnpaired(false);
-+    void check();
-+  }, [check]);
-+  const light: SoloLight | null = !readerId ? soloLight(false, null, false) : live === undefined && !failed ? null : soloLight(true, live, failed, unpaired);
-+  const green = light?.color === "green";
++    setLight(null);
++    setAlarm(null);
++    badCount.current = 0;
++    wasLow.current = false;
++    // Before login nothing is read in the background (the picker reads its own list).
++    if (opts.background) void check();
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [readerId]);
++
++  const running = (opts.background || modalOpen) && !opts.paused;
++  const bad = light?.color === "red" || light?.color === "orange";
++  const delay = modalOpen && light?.color !== "green" ? SOLO_POLL_MODAL_MS : bad ? SOLO_POLL_BAD_MS : SOLO_POLL_IDLE_MS;
++
 +  useEffect(() => {
-+    if (!poll || !readerId || green) return;
-+    const t = setInterval(() => {
-+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-+      void check();
-+    }, SOLO_POLL_MS);
-+    return () => clearInterval(t);
-+  }, [poll, readerId, green, check]);
-+  return { light, live, loading, check };
++    if (!running) return;
++    const visible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
++    const t = setTimeout(() => {
++      if (visible()) void check();
++    }, delay);
++    return () => clearTimeout(t);
++    // light in deps: every reading schedules the next one.
++  }, [running, delay, light, check]);
++
++  // At login (background turns on), on return to the foreground, and when the network changes.
++  useEffect(() => {
++    if (!running) return;
++    void check();
++    const onVisible = () => {
++      if (document.visibilityState === "visible") void check();
++    };
++    const onNet = () => void check();
++    document.addEventListener("visibilitychange", onVisible);
++    window.addEventListener("online", onNet);
++    window.addEventListener("offline", onNet);
++    return () => {
++      document.removeEventListener("visibilitychange", onVisible);
++      window.removeEventListener("online", onNet);
++      window.removeEventListener("offline", onNet);
++    };
++  }, [running, check]);
++
++  return useMemo(() => ({ readerId, light, live, loading, alarm: opts.background ? alarm : null, check, setModalOpen }), [readerId, light, live, loading, alarm, opts.background, check]);
 +}
 diff --git a/src/lib/readers.ts b/src/lib/readers.ts
-index d845bf7..97f174a 100644
+index d845bf7..48479c2 100644
 --- a/src/lib/readers.ts
 +++ b/src/lib/readers.ts
 @@ -74,7 +74,7 @@ export async function isPairedReader(id: unknown): Promise<boolean> {
@@ -340,16 +547,16 @@ index d845bf7..97f174a 100644
  
  /** state: what the Solo shows (IDLE, WAITING_FOR_CARD, WAITING_FOR_PIN, ...), null when not reported. */
 -export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null; state: string | null };
-+export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null; state: string | null; connectionType?: string | null };
++export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null; state: string | null; connectionType?: string | null; lastActivity?: string | null };
  
  /**
   * Last known status of a reader: GET /v0.1/merchants/{code}/readers/{id}/status (SumUp "Get a Reader
-@@ -90,9 +90,15 @@ export async function readerStatus(readerId: string): Promise<ReaderLiveStatus |
+@@ -90,9 +90,17 @@ export async function readerStatus(readerId: string): Promise<ReaderLiveStatus |
        signal: AbortSignal.timeout(4000),
      });
      if (!res.ok) return null;
 -    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string } }).data;
-+    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string; connection_type?: string } }).data;
++    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string; connection_type?: string; last_activity?: string } }).data;
      if (!d?.status) return null;
 -    return { online: d.status === "ONLINE", batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null, state: typeof d.state === "string" ? d.state : null };
 +    return {
@@ -358,61 +565,99 @@ index d845bf7..97f174a 100644
 +      state: typeof d.state === "string" ? d.state : null,
 +      // Last connection SumUp saw: "Wi-Fi", or mobile data ("lte", "umts", "edge", "gprs"), "usb", "btle".
 +      connectionType: typeof d.connection_type === "string" ? d.connection_type : null,
++      // When the Solo last reported anything. ONLINE with an old last_activity is not proof of life.
++      lastActivity: typeof d.last_activity === "string" ? d.last_activity : null,
 +    };
    } catch {
      return null;
    }
 diff --git a/src/lib/solo-light.ts b/src/lib/solo-light.ts
-index 022b031..b084221 100644
+index 022b031..978f3f0 100644
 --- a/src/lib/solo-light.ts
 +++ b/src/lib/solo-light.ts
-@@ -1,28 +1,92 @@
+@@ -1,28 +1,158 @@
 -// The Solo's status light in the menu (Rik, 2026-12-15), from SumUp's reader status
 -// (GET .../readers/{id}/status: data.status ONLINE/OFFLINE, data.battery_level 0-100; SumUp gives no
 -// "charging" field, so a low level is the only battery signal).
-+// The Solo's status light (Rik, 2026-12-15), from SumUp's reader status
-+// (GET .../readers/{id}/status: data.status ONLINE/OFFLINE, data.battery_level 0-100, data.connection_type;
-+// SumUp gives no "charging" field, so a low level is the only battery signal. OFFLINE keeps the last
-+// state, so it cannot tell "battery empty" from "no network").
-+// One source for the light, its words and the help steps (Rik, 2026-12-30): the menu row, the card
-+// reader modal, the payment error and Help all use these functions.
++// The Solo's status light (Rik, 2026-12-15 / 2026-12-30), from SumUp's reader status
++// (GET .../readers/{id}/status: data.status ONLINE/OFFLINE, battery_level 0-100, connection_type,
++// last_activity). SumUp gives no "charging" field, and OFFLINE keeps the last state, so it cannot tell
++// "battery empty" from "no network". ONLINE is not proof of life either: an empty Solo was seen ONLINE
++// with last_activity hours old (Alchemist, 1.8%, 2026-12-30).
++// One source for the light, its words, the help steps and the rail alarm: the menu row, the card
++// reader modal, the payment error, Help and the rail all use these functions.
  
 -/** At or below this battery level an online Solo counts as "Batterij leeg". */
-+/** At or below this battery level a Solo counts as low ("Batterij leeg" / charging step first). */
- export const LOW_BATTERY_PERCENT = 10;
+-export const LOW_BATTERY_PERCENT = 10;
++/** At or below this battery level a Solo counts as low (Rik, 2026-12-30: 20, time to act). */
++export const LOW_BATTERY_PERCENT = 20;
++/** Once low, it counts as low until the level reaches this (no flicker around 20). */
++export const LOW_BATTERY_CLEAR_PERCENT = 25;
++/**
++ * last_activity older than this counts as silent. SumUp documents no heartbeat, and read-only samples
++ * (2026-12-30, docs/streams/app.md "Solo last_activity samples") showed a healthy idle Solo (98%, Wi-Fi)
++ * with an unchanged last_activity for the whole sample. So silence alone is normal and never alarms;
++ * it only turns a low battery into red (the empty Alchemist: 1.8%, ONLINE, silent 2 h).
++ */
++export const STALE_ACTIVITY_MS = 30 * 60 * 1000;
  
++export type SoloLabel = "connected" | "battery_low" | "not_connected" | "unpaired" | "ipad_offline" | "unknown";
  export type SoloLight =
    | { color: "green"; label: "connected" }
    | { color: "orange"; label: "battery_low"; batteryLevel: number }
-   | { color: "red"; label: "not_connected" }
-+  | { color: "red"; label: "unpaired" }
+-  | { color: "red"; label: "not_connected" }
++  | { color: "red"; label: "not_connected" | "unpaired" | "ipad_offline" }
    | { color: "grey"; label: "unknown" };
  
 -export type ReaderLive = { online: boolean; batteryLevel: number | null } | null;
-+export type ReaderLive = { online: boolean; batteryLevel: number | null; connectionType?: string | null } | null;
++export type ReaderLive = { online: boolean; batteryLevel: number | null; connectionType?: string | null; lastActivity?: string | null } | null;
++
++export type SoloContext = {
++  /** The chosen Solo is no longer in SumUp's paired list. */
++  unpaired?: boolean;
++  /** The iPad itself has no internet (browser offline, or the request did not reach the server). */
++  ipadOffline?: boolean;
++  /** The previous reading was low: stays low until LOW_BATTERY_CLEAR_PERCENT. */
++  wasLow?: boolean;
++  now?: number;
++};
++
++export const isLowBattery = (level: number | null | undefined, wasLow = false): boolean =>
++  level != null && (level <= LOW_BATTERY_PERCENT || (wasLow && level < LOW_BATTERY_CLEAR_PERCENT));
++
++export function isSilent(lastActivity: string | null | undefined, now = Date.now()): boolean {
++  if (!lastActivity) return false;
++  const t = Date.parse(lastActivity);
++  return Number.isFinite(t) && now - t > STALE_ACTIVITY_MS;
++}
  
  /**
-  * - no Solo chosen, or SumUp says OFFLINE: red "Niet verbonden" (action: Verbinden)
-+ * - the chosen Solo is no longer in the paired list: red "Niet meer gekoppeld"
-  * - online with battery at or below LOW_BATTERY_PERCENT: orange "Batterij leeg" (Opladen in houder)
+- * - no Solo chosen, or SumUp says OFFLINE: red "Niet verbonden" (action: Verbinden)
+- * - online with battery at or below LOW_BATTERY_PERCENT: orange "Batterij leeg" (Opladen in houder)
++ * - no Solo chosen, SumUp says OFFLINE, or ONLINE but silent with a low battery: red "Niet verbonden"
++ *   (ONLINE, silent, good battery = a normal idle Solo: green)
++ * - the chosen Solo is no longer paired: red "Niet meer gekoppeld"
++ * - the iPad has no internet: red "iPad heeft geen internet" (never blamed on the Solo)
++ * - online, battery low (hysteresis 20/25): orange "Batterij bijna leeg"
   * - online otherwise: green "Verbonden"
 - * - status call failed or SumUp gives no status (older firmware, demo): grey "Onbekend" (Refresh)
-+ * - status call failed or SumUp gives no status (firmware below 3.3.39.0, demo): grey "Onbekend"
++ * - status call failed or no status (firmware below 3.3.39.0, demo): grey "Onbekend" (no alarm)
   */
 -export function soloLight(hasReader: boolean, live: ReaderLive | undefined, failed: boolean): SoloLight {
-+export function soloLight(hasReader: boolean, live: ReaderLive | undefined, failed: boolean, unpaired = false): SoloLight {
++export function soloLight(hasReader: boolean, live: ReaderLive | undefined, failed: boolean, ctx: SoloContext = {}): SoloLight {
    if (!hasReader) return { color: "red", label: "not_connected" };
 -  if (failed || !live) return { color: "grey", label: "unknown" };
++  if (ctx.ipadOffline) return { color: "red", label: "ipad_offline" };
 +  if (failed) return { color: "grey", label: "unknown" };
-+  if (unpaired) return { color: "red", label: "unpaired" };
++  if (ctx.unpaired) return { color: "red", label: "unpaired" };
 +  if (!live) return { color: "grey", label: "unknown" };
    if (!live.online) return { color: "red", label: "not_connected" };
 -  if (live.batteryLevel != null && live.batteryLevel <= LOW_BATTERY_PERCENT) return { color: "orange", label: "battery_low", batteryLevel: live.batteryLevel };
-+  if (isLowBattery(live.batteryLevel)) return { color: "orange", label: "battery_low", batteryLevel: live.batteryLevel as number };
++  const low = isLowBattery(live.batteryLevel, ctx.wasLow);
++  if (low && isSilent(live.lastActivity, ctx.now)) return { color: "red", label: "not_connected" };
++  if (low) return { color: "orange", label: "battery_low", batteryLevel: live.batteryLevel as number };
    return { color: "green", label: "connected" };
  }
-+
-+export const isLowBattery = (level: number | null | undefined): boolean => level != null && level <= LOW_BATTERY_PERCENT;
 +
 +type L = (nl: string, en: string) => string;
 +
@@ -422,11 +667,13 @@ index 022b031..b084221 100644
 +    case "connected":
 +      return L("Verbonden", "Connected");
 +    case "battery_low":
-+      return L("Batterij leeg", "Battery low");
++      return L("Batterij bijna leeg", "Battery low");
 +    case "not_connected":
 +      return L("Niet verbonden", "Not connected");
 +    case "unpaired":
 +      return L("Niet meer gekoppeld", "No longer paired");
++    case "ipad_offline":
++      return L("iPad heeft geen internet", "iPad has no internet");
 +    case "unknown":
 +      return L("Onbekend", "Unknown");
 +    default:
@@ -434,10 +681,25 @@ index 022b031..b084221 100644
 +  }
 +}
 +
++/** Two short lines next to the rail lamp (problem, fix), for orange and red only. Neutral: guests read along. */
++export function soloAlert(light: SoloLight | null, hasReader: boolean, L: L): [string, string] | null {
++  if (!light || (light.color !== "red" && light.color !== "orange")) return null;
++  switch (light.label) {
++    case "battery_low":
++      return [L("Solo bijna leeg", "Solo battery low"), L("Zet hem aan de lader", "Put it on the charger")];
++    case "ipad_offline":
++      return [L("iPad heeft geen internet", "iPad has no internet"), L("Controleer de wifi", "Check the wifi")];
++    case "unpaired":
++      return [L("Solo niet meer gekoppeld", "Solo no longer paired"), L("Tik om te kiezen", "Tap to choose")];
++    default:
++      return hasReader ? [L("Solo niet verbonden", "Solo not connected"), L("Tik voor hulp", "Tap for help")] : [L("Geen Solo gekozen", "No Solo chosen"), L("Tik om te kiezen", "Tap to choose")];
++  }
++}
++
 +/** Mobile data per SumUp's connection_type values (lte, umts, edge, gprs). */
 +const MOBILE = new Set(["lte", "umts", "edge", "gprs"]);
 +
-+export type SoloProblem = "not_connected" | "battery_low" | "unknown" | "unpaired";
++export type SoloProblem = Exclude<SoloLabel, "connected">;
 +
 +/**
 + * Short steps for a Solo that is not green, most likely cause first, one line each.
@@ -445,9 +707,19 @@ index 022b031..b084221 100644
 + * connection type only picks the wifi or mobile tip; neither is stated as fact.
 + */
 +export function soloSteps(problem: SoloProblem, live: ReaderLive | undefined, L: L): string[] {
-+  if (problem === "battery_low") return [L("Zet de Solo in de houder of aan de lader. Betalen kan nog.", "Put the Solo in its holder or on the charger. Payments still work.")];
++  if (problem === "battery_low")
++    return [
++      L("Zet de Solo in de houder of aan de lader. Betalen kan nog.", "Put the Solo in its holder or on the charger. Payments still work."),
++      L("Staat hij al aan de lader? Laat hem daar; het lampje gaat uit boven 25%.", "Already charging? Leave it there; the light goes out above 25%."),
++    ];
 +  if (problem === "unpaired")
 +    return [L("Deze Solo is niet meer gekoppeld aan de app.", "This Solo is no longer paired with the app."), L("Kies een andere Solo of koppel hem opnieuw.", "Choose another Solo or pair it again.")];
++  if (problem === "ipad_offline")
++    return [
++      L("De iPad heeft geen internet. Dit ligt niet aan de Solo.", "The iPad has no internet. This is not the Solo."),
++      L("Open Instellingen op de iPad › Wi-Fi en kies de Beurs-wifi.", "Open the iPad's Settings › Wi-Fi and choose the Beurs wifi."),
++      L("Tik daarna Opnieuw controleren.", "Then tap Check again."),
++    ];
 +  if (problem === "unknown")
 +    return [
 +      L("Kijk of de iPad wifi heeft (wifi-teken bovenaan).", "Check the iPad has wifi (wifi sign at the top)."),
@@ -461,21 +733,28 @@ index 022b031..b084221 100644
 +    ? L("Staat hij aan? Ga naar een plek met beter mobiel bereik.", "Is it on? Move to a spot with better mobile signal.")
 +    : L("Staat hij aan? Ga dichter bij de wifi-router staan.", "Is it on? Move closer to the wifi router.");
 +  const first = isLowBattery(live?.batteryLevel) ? [charge, power] : [power, charge];
-+  return [
-+    ...first,
-+    network,
-+    L("Nog niet? Zet de Solo uit en weer aan.", "Still not? Switch the Solo off and on again."),
-+    L("Nog niet? Meld het de manager.", "Still not? Tell the manager."),
-+  ];
++  return [...first, network, L("Nog niet? Zet de Solo uit en weer aan.", "Still not? Switch the Solo off and on again."), L("Nog niet? Meld het de manager.", "Still not? Tell the manager.")];
++}
++
++/**
++ * Rail alarm (Rik, 2026-12-30): blinks only after two bad readings in a row (red or orange) and goes
++ * out on the first good one. Grey never alarms. No Solo chosen is known without a reading: at once.
++ */
++export function nextAlarm(prevBadCount: number, light: SoloLight, hasReader: boolean): { badCount: number; alarm: "red" | "orange" | null } {
++  const bad = light.color === "red" || light.color === "orange";
++  if (!bad) return { badCount: 0, alarm: null };
++  const badCount = prevBadCount + 1;
++  if (!hasReader) return { badCount, alarm: "red" };
++  return { badCount, alarm: badCount >= 2 ? (light.color as "red" | "orange") : null };
 +}
 diff --git a/tests/solo-steps.test.ts b/tests/solo-steps.test.ts
 new file mode 100644
-index 0000000..2831f96
+index 0000000..72d0f3d
 --- /dev/null
 +++ b/tests/solo-steps.test.ts
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,140 @@
 +import { describe, expect, it } from "vitest";
-+import { LOW_BATTERY_PERCENT, soloLabel, soloLight, soloSteps } from "@/lib/solo-light";
++import { LOW_BATTERY_PERCENT, nextAlarm, soloAlert, soloLabel, soloLight, soloSteps } from "@/lib/solo-light";
 +
 +const NL = (nl: string) => nl;
 +const EN = (_nl: string, en: string) => en;
@@ -517,8 +796,8 @@ index 0000000..2831f96
 +  it("battery low: orange, one charging step", () => {
 +    const l = soloLight(true, { online: true, batteryLevel: 7 }, false);
 +    expect(l.color).toBe("orange");
-+    expect(soloLabel(l, NL)).toBe("Batterij leeg");
-+    expect(soloSteps("battery_low", undefined, NL)).toEqual(["Zet de Solo in de houder of aan de lader. Betalen kan nog."]);
++    expect(soloLabel(l, NL)).toBe("Batterij bijna leeg");
++    expect(soloSteps("battery_low", undefined, NL)[0]).toBe("Zet de Solo in de houder of aan de lader. Betalen kan nog.");
 +  });
 +
 +  it("unknown (call failed, or no status on firmware below 3.3.39.0): grey, iPad wifi first, never 'Solo is off'", () => {
@@ -530,16 +809,88 @@ index 0000000..2831f96
 +  });
 +
 +  it("unpaired: red, own words and steps; a failed call stays Unknown, not unpaired", () => {
-+    const l = soloLight(true, null, false, true);
++    const l = soloLight(true, null, false, { unpaired: true });
 +    expect(l).toEqual({ color: "red", label: "unpaired" });
 +    expect(soloLabel(l, NL)).toBe("Niet meer gekoppeld");
 +    expect(soloSteps("unpaired", undefined, NL)[0]).toMatch(/niet meer gekoppeld/);
-+    expect(soloLight(true, null, true, true).color).toBe("grey");
++    expect(soloLight(true, null, true, { unpaired: true }).color).toBe("grey");
 +  });
 +
 +  it("one threshold: LOW_BATTERY_PERCENT decides both orange and the picker's Opladen", () => {
 +    expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT }, false).color).toBe("orange");
 +    expect(soloLight(true, { online: true, batteryLevel: LOW_BATTERY_PERCENT + 1 }, false).color).toBe("green");
++  });
++});
++
++describe("Solo lamp on Settings (Rik, 2026-12-30)", () => {
++  const now = Date.parse("2026-12-30T10:37:00Z");
++  const on = (batteryLevel: number, lastActivity: string | null = "2026-12-30T10:36:00Z") => ({ online: true, batteryLevel, lastActivity });
++
++  it("orange at 20, still on at 24 once low, out at 25; not low at 24 from green", () => {
++    expect(soloLight(true, on(20), false, { now }).color).toBe("orange");
++    expect(soloLight(true, on(24), false, { now, wasLow: true }).color).toBe("orange");
++    expect(soloLight(true, on(25), false, { now, wasLow: true }).color).toBe("green");
++    expect(soloLight(true, on(24), false, { now }).color).toBe("green");
++  });
++
++  it("empty but ONLINE and silent (Alchemist: 1.8%, last_activity 2 h old): red, charging step first", () => {
++    const live = { online: true, batteryLevel: 1.8, lastActivity: "2026-12-30T08:26:29Z" };
++    const l = soloLight(true, live, false, { now });
++    expect(l).toEqual({ color: "red", label: "not_connected" });
++    expect(soloSteps("not_connected", live, NL)[0]).toMatch(/^Batterij leeg\?/);
++  });
++
++  it("a healthy Solo idle for hours (98%, last_activity hours old): green, no alarm", () => {
++    const l = soloLight(true, on(98, "2026-12-30T02:00:00Z"), false, { now });
++    expect(l.color).toBe("green");
++    expect(nextAlarm(5, l, true)).toEqual({ badCount: 0, alarm: null });
++  });
++
++  it("red wins over orange: OFFLINE with a low battery is red", () => {
++    expect(soloLight(true, { online: false, batteryLevel: 5 }, false, { now }).color).toBe("red");
++  });
++
++  it("iPad offline: red with its own words, never blamed on the Solo", () => {
++    const l = soloLight(true, undefined, false, { ipadOffline: true });
++    expect(l).toEqual({ color: "red", label: "ipad_offline" });
++    expect(soloLabel(l, NL)).toBe("iPad heeft geen internet");
++    expect(soloAlert(l, true, NL)).toEqual(["iPad heeft geen internet", "Controleer de wifi"]);
++    expect(soloSteps("ipad_offline", undefined, NL)[0]).toMatch(/niet aan de Solo/);
++  });
++
++  it("blinks after two bad readings, not after one; goes out on the first good one", () => {
++    const red = soloLight(true, { online: false, batteryLevel: 50 }, false);
++    const green = soloLight(true, on(80), false, { now });
++    let st = nextAlarm(0, red, true);
++    expect(st.alarm).toBeNull();
++    st = nextAlarm(st.badCount, red, true);
++    expect(st.alarm).toBe("red");
++    st = nextAlarm(st.badCount, green, true);
++    expect(st).toEqual({ badCount: 0, alarm: null });
++  });
++
++  it("orange alarms too after two readings; grey (unknown) never", () => {
++    const orange = soloLight(true, on(10), false, { now });
++    expect(nextAlarm(nextAlarm(0, orange, true).badCount, orange, true).alarm).toBe("orange");
++    const grey = soloLight(true, null, false);
++    expect(nextAlarm(nextAlarm(0, grey, true).badCount, grey, true).alarm).toBeNull();
++  });
++
++  it("no Solo chosen: red at once (no reading needed)", () => {
++    expect(nextAlarm(0, soloLight(false, null, false), false).alarm).toBe("red");
++  });
++
++  it("problem and fix per state, NL and EN; none for green or grey", () => {
++    const orange = soloLight(true, on(10), false, { now });
++    const red = soloLight(true, { online: false, batteryLevel: 50 }, false);
++    expect(soloAlert(orange, true, NL)).toEqual(["Solo bijna leeg", "Zet hem aan de lader"]);
++    expect(soloAlert(orange, true, EN)).toEqual(["Solo battery low", "Put it on the charger"]);
++    expect(soloAlert(red, true, NL)).toEqual(["Solo niet verbonden", "Tik voor hulp"]);
++    expect(soloAlert(red, true, EN)).toEqual(["Solo not connected", "Tap for help"]);
++    expect(soloAlert(soloLight(true, null, false, { unpaired: true }), true, NL)?.[0]).toBe("Solo niet meer gekoppeld");
++    expect(soloAlert(soloLight(false, null, false), false, NL)).toEqual(["Geen Solo gekozen", "Tik om te kiezen"]);
++    expect(soloAlert(soloLight(true, on(80), false, { now }), true, NL)).toBeNull();
++    expect(soloAlert(soloLight(true, null, false), true, NL)).toBeNull();
 +  });
 +});
 -- 

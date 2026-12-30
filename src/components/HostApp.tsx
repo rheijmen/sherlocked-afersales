@@ -2,8 +2,8 @@
 
 import { SoloArt } from "./SoloArt";
 import { SoloSteps } from "./SoloSteps";
-import { useSoloStatus } from "./useSoloStatus";
-import { isLowBattery, soloLabel } from "@/lib/solo-light";
+import { SoloStatusContext, useSoloMonitor, useSoloStatus } from "./useSoloStatus";
+import { isLowBattery, soloAlert, soloLabel } from "@/lib/solo-light";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LOCATIONS,
@@ -478,6 +478,9 @@ export default function HostApp() {
   // Never during a payment on the Solo or a test payment; the full time starts again afterwards.
   idleBusy.current = step === "pay" || testPaying || invoiceWaiting;
   const idleLimitMs = (config?.idleMinutes ?? IDLE_DEFAULT_MINUTES) * 60_000;
+  // The Solo lamp on Settings (Rik, 2026-12-30): one status for this iPad's Solo, read in the background
+  // while a host is logged in; paused during a payment. Shared with the menu row and the Solo modal.
+  const solo = useSoloMonitor(reader?.id ?? null, { background: !!host, paused: step === "pay" || testPaying });
   useEffect(() => {
     if (!host) {
       setIdleWarn(null);
@@ -985,6 +988,7 @@ export default function HostApp() {
     />
   );
   const readerModalEl = readerModal && (
+    <SoloStatusContext.Provider value={solo}>
     <ReaderModal
       current={reader}
       required={readerModal === "required"}
@@ -1010,6 +1014,7 @@ export default function HostApp() {
         if (host) flash(L(`Pinapparaat: ${r.name}`, `Card reader: ${r.name}`));
       }}
     />
+    </SoloStatusContext.Provider>
   );
   // First use (Rik, 2026-12-16): a fresh iPad asks where it stands before anyone logs in; never a silent
   // server default. Live only (demo skips it); Instellingen › Locatie changes it later.
@@ -1265,8 +1270,20 @@ export default function HostApp() {
             <button className="setbtn" onClick={() => setMenuOpen(true)} aria-haspopup="dialog">
               <GearIcon />
               {L("Instellingen", "Settings")}
+              {/* Solo lamp (Rik, 2026-12-30): red or orange, blinking, after two bad readings in a row. */}
+              {solo.alarm && <span className={`setlamp ${solo.alarm}`} role="img" aria-label={solo.alarm === "orange" ? L("Solo bijna leeg", "Solo battery low") : L("Solo niet verbonden", "Solo not connected")} />}
             </button>
-            {!reader && <span className="whosub none">{L("Geen Solo", "No Solo")}</span>}
+            {(() => {
+              const a = solo.alarm || !reader ? soloAlert(reader ? solo.light : { color: "red", label: "not_connected" }, !!reader, L) : null;
+              if (!a) return null;
+              // Problem and fix in two lines; one tap to the steps (the Solo modal), or the picker without a Solo.
+              return (
+                <button className={`soloalert ${solo.alarm ?? "red"}`} onClick={() => setReaderModal(reader ? "show" : "required")}>
+                  <b>{a[0]}</b>
+                  <span>{a[1]}</span>
+                </button>
+              );
+            })()}
           </div>
           {cats.map((c) => (
             <button
@@ -1344,6 +1361,7 @@ export default function HostApp() {
       {(showChat || chatOpen) && <Chat T={T} open={chatOpen} setOpen={setChatOpen} log={chatLog} setLog={setChatLog} />}
       {helpOpen && <HelpModal lang={uiLang === "en" ? "en" : "nl"} onClose={() => setHelpOpen(false)} />}
       {menuOpen && (
+        <SoloStatusContext.Provider value={solo}>
         <AppMenu
           location={location}
           onLocation={(l) => {
@@ -1391,6 +1409,7 @@ export default function HostApp() {
             else reset();
           }}
         />
+        </SoloStatusContext.Provider>
       )}
       {showPrices && catalogue && <PricesModal catalogue={catalogue} T={T} onClose={() => setShowPrices(false)} />}
       {readerModalEl}
@@ -2691,7 +2710,13 @@ function ReaderModal({
  */
 function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onClose: () => void; onPick: () => void }) {
   const L = useL();
-  const { light, live, loading, check } = useSoloStatus(current.id, true);
+  const { light, live, loading, check, setModalOpen } = useSoloStatus();
+  useEffect(() => {
+    setModalOpen(true);
+    void check();
+    return () => setModalOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const battery = live?.batteryLevel ?? null;
   const problem = light && light.color !== "green" ? light.label : null;
   return (
@@ -2705,7 +2730,7 @@ function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onCl
           <b>{current.name}</b>
           <span className="solonow" role="status">
             {soloLabel(light, L)}
-            {battery != null && light?.color !== "red" ? ` · ${battery}%` : ""}
+            {battery != null && (light?.color === "green" || light?.color === "orange") ? ` · ${battery}%` : ""}
           </span>
         </div>
       </div>
