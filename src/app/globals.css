@@ -410,3 +410,11 @@ input.codedisplay::placeholder{color:var(--line)}
 .gateip b{font-size:32px;letter-spacing:.02em;font-variant-numeric:tabular-nums;word-break:break-all;user-select:all}
 /* Login hint (Rik, 2026-12-21): one line, heading-sized, above the alphabet */
 .login h2.loginhint{font-family:Cinzel,serif;font-size:24px;font-weight:700;margin:14px 0 0;color:var(--ink);letter-spacing:.01em}
+/* Card reader modal: live state of this iPad's Solo + help steps (Rik, 2026-12-30). */
+.readerpick .soloicon.big{position:relative;display:block;width:96px;height:104px}
+.readerpick .soloicon.big .soloart{width:96px;height:104px;margin:0;display:block}
+.readerpick .soloicon.big .dot{position:absolute;right:-6px;top:-6px;width:22px;height:22px;box-shadow:0 0 0 4px var(--tile)}
+.readerpick .solonow{font-size:18px;font-weight:700;color:var(--ink)}
+.readerpick.state-red{border-color:#e5484d}.readerpick.state-orange{border-color:#e8912d}
+.solosteps{font-size:17px;gap:8px;margin:6px 0 4px;text-align:left}
+.readerpanel .solosteps{max-width:520px;margin-left:auto;margin-right:auto}

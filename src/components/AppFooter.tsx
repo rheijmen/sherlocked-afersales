@@ -4,8 +4,8 @@ import { SoloArt } from "./SoloArt";
 import type { Lang } from "@/lib/i18n";
 import type { Theme } from "@/lib/host-prefs";
 import { BUILD_SHA, hardRefresh } from "./ServiceWorker";
-import { useEffect, useState } from "react";
-import { soloLight, type ReaderLive } from "@/lib/solo-light";
+import { soloLabel } from "@/lib/solo-light";
+import { useSoloStatus } from "./useSoloStatus";
 
 const BUILD_TIME = process.env.NEXT_PUBLIC_BUILD_TIME;
 // Fixed time zone: server and iPad render the same text (no hydration error #418 on Amsterdam time).
@@ -131,44 +131,13 @@ export function AppMenu(props: { location?: "beurs" | "alchemist"; onLocation?: 
  */
 function SoloRow(props: { readerId: string | null; readerName: string | null; deviceName: string | null; L: (nl: string, en: string) => string; onConnect: () => void }) {
   const { L } = props;
-  const [live, setLive] = useState<ReaderLive | undefined>(undefined);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const check = async () => {
-    if (!props.readerId) return;
-    setLoading(true);
-    try {
-      const res = await fetch("/api/readers", { cache: "no-store" });
-      if (!res.ok) throw new Error(String(res.status));
-      const d = (await res.json()) as { readers?: { id: string; live?: ReaderLive }[] };
-      setLive(d.readers?.find((r) => r.id === props.readerId)?.live ?? null);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  };
-  useEffect(() => {
-    void check();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.readerId]);
-  const light = loading && live === undefined ? null : soloLight(!!props.readerId, live, failed);
-  const text =
-    light?.label === "connected"
-      ? L("Verbonden", "Connected")
-      : light?.label === "battery_low"
-        ? L("Batterij leeg", "Battery low")
-        : light?.label === "not_connected"
-          ? L("Niet verbonden", "Not connected")
-          : light?.label === "unknown"
-            ? L("Onbekend", "Unknown")
-            : L("Controleren…", "Checking…");
+  const { light, loading, check } = useSoloStatus(props.readerId);
+  const text = soloLabel(light, L);
   return (
     <div className="menuitem solorow">
       {/* The same drawn Solo as on the pay step (Rik, 2026-12-16), with the status light on its corner. */}
       <span className="soloicon" aria-hidden="true">
-        <SoloArt online={light?.label === "not_connected" ? false : null} />
+        <SoloArt online={light?.color === "red" ? false : null} />
         <span className={`dot ${light?.color ?? "grey"}`} />
       </span>
       <div className="solohead">
@@ -177,7 +146,7 @@ function SoloRow(props: { readerId: string | null; readerName: string | null; de
       <div className="solostate">
         <span>{text}</span>
         {light?.label === "battery_low" && <span>· {L("Opladen in houder", "Charge in the holder")}</span>}
-        {light?.label === "not_connected" && (
+        {light?.color === "red" && (
           <button className="go small" onClick={props.onConnect}>
             {L("Verbinden", "Connect")}
           </button>

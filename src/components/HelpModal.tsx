@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SoloSteps } from "./SoloSteps";
 import { commissionText, paidCommission, type CommissionLine } from "@/lib/help";
 
 // Host help for problems (Rik, 2026-12-15), behind Help in the menu. Short tap-to-open questions with
@@ -45,11 +46,11 @@ export function HelpModal({ lang, onClose }: { lang: "nl" | "en"; onClose: () =>
   const items: { q: string; body: React.ReactNode }[] = [
     {
       q: L("Solo verbindt niet", "Solo does not connect"),
-      body: <Steps items={[L("Zet de Solo aan en wacht op “Ready”.", "Switch the Solo on and wait for “Ready”."), L("Instellingen › Verbinden.", "Settings › Connect."), L("Lukt het niet: Solo herstarten.", "Still not: restart the Solo.")]} />,
+      body: <SoloSteps problem="not_connected" L={L} />,
     },
     {
       q: L("Batterij Solo leeg", "Solo battery empty"),
-      body: <Steps items={[L("Zet de Solo in de houder.", "Put the Solo in its holder."), L("Probeer het na een paar minuten opnieuw.", "Try again after a few minutes.")]} />,
+      body: <SoloSteps problem="battery_low" L={L} />,
     },
     {
       q: L("Betaling blijft hangen", "Payment hangs"),
