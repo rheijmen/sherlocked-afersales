@@ -1,4 +1,4 @@
-import { CATEGORIES, MIN_CARD_AMOUNT_CENTS, reportCategoryFor, type Host, type ReportCategory } from "@/config/app";
+import { CATEGORIES, MIN_CARD_AMOUNT_CENTS, reportCategoryFor, TEST_SKUS, type Host, type ReportCategory } from "@/config/app";
 import { availableStock, findVariant, type Catalogue } from "@/lib/catalogue/types";
 import { quotePlayers, type BookingInfo, type PlayersQuote } from "@/lib/players";
 
@@ -7,7 +7,8 @@ import { quotePlayers, type BookingInfo, type PlayersQuote } from "@/lib/players
 // and the host sees what changed before the guest pays.
 
 /** `giveaway`: the same item given away for free (promo, GIVEAWAY_ITEMS); price must be 0. */
-export type ItemLineInput = { type?: "item"; itemId: number; qty: number; priceCents: number; giveaway?: boolean };
+/** `category`: the app tab the item was sold from; it decides the OS report category for items in several tabs. */
+export type ItemLineInput = { type?: "item"; itemId: number; qty: number; priceCents: number; giveaway?: boolean; category?: string };
 /** Extra players on an existing booking: one line per booking, `add` players. */
 export type PlayersLineInput = { type: "players"; bookingRef: string; add: number; priceCents: number };
 /**
@@ -16,7 +17,9 @@ export type PlayersLineInput = { type: "players"; bookingRef: string; add: numbe
  * with the line price set through manualAdjustment.
  */
 export type FreeLineInput = { type: "free"; id: string; amountCents: number; vat: 9 | 21; note: string };
-export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput;
+/** A tip for the logged-in host (src/lib/order/tip.ts): never quoted from the catalogue, never sent to Quinbook. */
+export type TipLineInput = { type: "tip"; amountCents: number };
+export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput | TipLineInput;
 
 export const FREE_MIN_CENTS = 100;
 export const FREE_MAX_CENTS = 100_000; // EUR 1000: a typo guard, not a business rule
@@ -24,7 +27,7 @@ export const FREE_NOTE_MIN = 3;
 
 /** Stable key of a cart line, shared by the tablet and the server. */
 export const lineKey = (l: CartLineInput) =>
-  l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
+  l.type === "tip" ? "tip" : l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
 
 /** Key for a precomputed players quote (server-side Quinbook calculate). */
 export const playersQuoteKey = (bookingRef: string, add: number) => `${bookingRef}:${add}`;
@@ -33,6 +36,8 @@ export type QuoteProblem = { key: string } & (
   | { reason: "not_found" }
   | { reason: "invalid_qty" }
   | { reason: "not_allowed" }
+  /** The item's Quinbook tax group is not in TAX_GROUP_RATES: refused before payment. */
+  | { reason: "tax_unknown" }
   | { reason: "price_changed"; priceCents: number }
   | { reason: "out_of_stock" }
   | { reason: "insufficient_stock"; available: number }
@@ -45,6 +50,7 @@ export type QuoteProblem = { key: string } & (
   /** Delta EUR 0.01-0.99: below SumUp's card minimum; rounding up is not allowed (Rik, 2026-12-08). */
   | { reason: "players_below_card_minimum"; priceCents: number }
   | { reason: "free_invalid"; field: "amount" | "vat" | "note" | "count" }
+  | { reason: "tip_invalid" }
 );
 
 export type QuotedLine = {
@@ -60,7 +66,7 @@ export type QuotedLine = {
   category: ReportCategory;
   name: string;
   size: string | null;
-  taxRate: number;
+  taxRate: number | null;
   /** Players lines only. */
   booking?: { ref: string; room: string; from: number; to: number };
   /** Free-amount lines only: the host's mandatory note. */
@@ -81,18 +87,20 @@ export type Quote = {
 
 export function quoteCart(
   catalogue: Catalogue,
-  input: CartLineInput[],
+  rawInput: CartLineInput[],
   host: Host | null,
   bookings: Record<string, BookingInfo | null> = {},
   /** Live players prices from Quinbook (cart calculate), keyed by playersQuoteKey. Missing = price table. */
   playersQuotes: Record<string, PlayersQuote> = {},
 ): Quote {
+  // Tip lines are never quoted from the catalogue (quoteWithTip in ./tip adds them to the total).
+  const input = rawInput.filter((l): l is Exclude<CartLineInput, TipLineInput> => l.type !== "tip");
   const problems: QuoteProblem[] = [];
   const lines: QuotedLine[] = [];
   const errors: Quote["errors"] = [];
 
   // Merge duplicate lines so stock (or player count) is checked on the total.
-  const merged = new Map<string, CartLineInput>();
+  const merged = new Map<string, Exclude<CartLineInput, TipLineInput>>();
   for (const l of input) {
     const key = lineKey(l);
     const prev = merged.get(key);
@@ -114,6 +122,11 @@ export function quoteCart(
       continue;
     }
     if (l.type === "free") {
+      // The test host sells test items and giveaways only (security review 2026-12-15).
+      if (host?.test) {
+        problems.push({ key, reason: "not_allowed" });
+        continue;
+      }
       const amountOk = Number.isInteger(l.amountCents) && l.amountCents >= FREE_MIN_CENTS && l.amountCents <= FREE_MAX_CENTS;
       const note = (l.note ?? "").trim();
       if (!amountOk) problems.push({ key, reason: "free_invalid", field: "amount" });
@@ -137,6 +150,10 @@ export function quoteCart(
       continue;
     }
     if (l.type === "players") {
+      if (host?.test) {
+        problems.push({ key, reason: "not_allowed" });
+        continue;
+      }
       const b = bookings[l.bookingRef];
       if (!b) {
         problems.push({ key, reason: "booking_not_found" });
@@ -146,7 +163,7 @@ export function quoteCart(
       if (!q.ok) {
         if (q.reason === "over_max") problems.push({ key, reason: "players_over_max", max: q.max });
         else if (q.reason === "invalid_add") problems.push({ key, reason: "invalid_qty" });
-        else if (q.reason === "unavailable" || q.reason === "multi_item") problems.push({ key, reason: "players_unavailable", message: q.message });
+        else if (q.reason === "unavailable" || q.reason === "multi_item" || q.reason === "blocked") problems.push({ key, reason: "players_unavailable", message: q.message });
         else problems.push({ key, reason: "players_no_price" });
         continue;
       }
@@ -180,7 +197,8 @@ export function quoteCart(
       problems.push({ key, reason: "invalid_qty" });
       continue;
     }
-    const found = findVariant(catalogue, l.itemId);
+    // Item in several tabs (Tote bag in Clothing and Shop): take the tab it was sold from.
+    const found = (l.category ? findVariant(catalogue, l.itemId, (p) => p.category === l.category) : null) ?? findVariant(catalogue, l.itemId);
     if (!found) {
       problems.push({ key, reason: "not_found" });
       continue;
@@ -198,11 +216,20 @@ export function quoteCart(
       problems.push({ key, reason: "not_allowed" });
       continue;
     }
+    // The test host: test items (TEST_SKUS or the Test tab) and giveaways only.
+    if (host?.test && !giveaway && !TEST_SKUS.includes(variant.sku) && !findVariant(catalogue, l.itemId, isTest)) {
+      problems.push({ key, reason: "not_allowed" });
+      continue;
+    }
     const price = giveaway ? 0 : variant.priceCents;
     if (price !== l.priceCents) problems.push({ key, reason: "price_changed", priceCents: price });
     // Sold and given-away units of one item share one stock.
     const wanted = itemQty.get(l.itemId) ?? l.qty;
     const available = availableStock(variant);
+    if (variant.taxRate == null) {
+      console.error(`sale refused: unknown Quinbook tax group for item ${variant.itemId} (sku ${variant.sku}); add it to TAX_GROUP_RATES`);
+      problems.push({ key, reason: "tax_unknown" });
+    }
     if (available <= 0) problems.push({ key, reason: "out_of_stock" });
     else if (available < wanted) problems.push({ key, reason: "insufficient_stock", available });
     lines.push({

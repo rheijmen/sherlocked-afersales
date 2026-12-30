@@ -222,6 +222,8 @@ export class SumUpClient {
       currency: String(t.currency ?? ""),
       foreignTransactionId: t.foreign_transaction_id ?? undefined,
       clientTransactionId: t.client_transaction_id ?? undefined,
+      entryMode: typeof t.entry_mode === "string" ? t.entry_mode : undefined,
+      cardSeen: !!(t.card && (t.card.type || t.card.last_4_digits)),
     };
   }
 

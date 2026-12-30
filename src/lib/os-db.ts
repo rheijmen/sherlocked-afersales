@@ -12,6 +12,12 @@ export const osDbEnabled = () => serverEnv().osSalesLog && !!(process.env.DATABA
 
 export function osDb(): Promise<SqlClient> {
   if (!osDbEnabled()) return Promise.reject(new Error("OS database is off (OS_SALES_LOG_ENABLED / DATABASE_URL)"));
+  return osDbConnection();
+}
+
+/** The same shared connection without the sales-log switch, for readers with their own switch (IP whitelist). */
+export function osDbConnection(): Promise<SqlClient> {
+  if (!(process.env.DATABASE_URL ?? "").trim()) return Promise.reject(new Error("OS database is off (DATABASE_URL)"));
   client ??= (async () => {
     const { default: postgres } = await import("postgres");
     const pg = postgres((process.env.DATABASE_URL ?? "").trim(), { prepare: false, max: 3, idle_timeout: 20 });

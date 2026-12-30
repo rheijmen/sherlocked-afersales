@@ -73,7 +73,8 @@ export async function isPairedReader(id: unknown): Promise<boolean> {
   return (await pairedReaders()).some((r) => r.id === id);
 }
 
-export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null };
+/** state: what the Solo shows (IDLE, WAITING_FOR_CARD, WAITING_FOR_PIN, ...), null when not reported. */
+export type ReaderLiveStatus = { online: boolean; batteryLevel: number | null; state: string | null; connectionType?: string | null; lastActivity?: string | null };
 
 /**
  * Last known status of a reader: GET /v0.1/merchants/{code}/readers/{id}/status (SumUp "Get a Reader
@@ -89,9 +90,17 @@ export async function readerStatus(readerId: string): Promise<ReaderLiveStatus |
       signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) return null;
-    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number } }).data;
+    const d = ((await res.json()) as { data?: { status?: string; battery_level?: number; state?: string; connection_type?: string; last_activity?: string } }).data;
     if (!d?.status) return null;
-    return { online: d.status === "ONLINE", batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null };
+    return {
+      online: d.status === "ONLINE",
+      batteryLevel: typeof d.battery_level === "number" ? Math.round(d.battery_level) : null,
+      state: typeof d.state === "string" ? d.state : null,
+      // Last connection SumUp saw: "Wi-Fi", or mobile data ("lte", "umts", "edge", "gprs"), "usb", "btle".
+      connectionType: typeof d.connection_type === "string" ? d.connection_type : null,
+      // When the Solo last reported anything. ONLINE with an old last_activity is not proof of life.
+      lastActivity: typeof d.last_activity === "string" ? d.last_activity : null,
+    };
   } catch {
     return null;
   }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { eur, eurShort, maskEmail, shortName } from "@/lib/format";
-import { surname, visibleCategories, HOSTS } from "@/config/app";
+import { hostsForLetter, loginLetters, surname, visibleCategories, HOSTS } from "@/config/app";
 
 describe("format", () => {
   it("formats euros from cents", () => {
@@ -38,5 +38,28 @@ describe("titleLines", () => {
     expect(titleLines("A - B - C")).toEqual(["A", "B - C"]);
     expect(titleLines("Hat")).toEqual(["Hat", null]);
     expect(titleLines("T-shirt Creme - Embroidery Gold")).toEqual(["T-shirt Creme", "Embroidery Gold"]);
+  });
+});
+
+describe("login letters: first name and surname (Rik, 2026-12-21)", () => {
+  it("first name, surname without particle, and the particle letter", () => {
+    expect([...loginLetters("Anouk Bakker")].sort()).toEqual(["A", "B"]);
+    expect([...loginLetters("Daan de Groot")].sort()).toEqual(["D", "G"]);
+    expect([...loginLetters("Fleur van der Wit")].sort()).toEqual(["F", "V", "W"]);
+    expect([...loginLetters("Bas Bakker")]).toEqual(["B"]); // both match: one letter
+    expect([...loginLetters("Cher")]).toEqual(["C"]);
+    expect([...loginLetters("  ")]).toEqual([]);
+  });
+  it("a letter lists every host once, rostered today first, then by first name", () => {
+    const hosts = [
+      { id: "1", name: "Tom Smit" },
+      { id: "2", name: "Sanne Vermeulen", today: true },
+      { id: "3", name: "Bas Smit" },
+      { id: "4", name: "Sara de Vries" },
+      { id: "5", name: "Saar Steen" },
+    ];
+    expect(hostsForLetter(hosts, "S").map((h) => h.name)).toEqual(["Sanne Vermeulen", "Bas Smit", "Saar Steen", "Sara de Vries", "Tom Smit"]);
+    expect(hostsForLetter(hosts, "V").map((h) => h.name)).toEqual(["Sanne Vermeulen", "Sara de Vries"]);
+    expect(hostsForLetter(hosts, "Q")).toEqual([]);
   });
 });
