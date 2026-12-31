@@ -40,7 +40,9 @@ No schema change.
 ## Not proven yet, each needs Rik's OK
 - P17: the payment of a slot sold at its own discount. Booking, price and cancel are proven (2026-12-31, upsell.md 8.6).
 - P18: a coupon booking whose slot later got its own discount. Adding players to a slot-discount booking is proven (same run).
-- P8: the guest's mail and invoice after a silent checkout. Tried on an unpaid order: Quinbook said `success: true`, no mail came.
+- P8: the confirmation mail. As built (checkout `silent:true`, then resend) the guest gets NO mail: Quinbook skips silent orders
+  but answers `success: true`. Must be fixed before go-live (upsell.md 8.6). The invoice is proven.
+- Same cause, not tested: Players checks out with `silent:true`, so "Verstuur mail opnieuw" on such a booking probably sends nothing.
 - P12: one card payment over two orders. Until then a round and products are two payments.
 - P16, the cancel-and-reopen timing on a real slot, and any real iPad.
 
