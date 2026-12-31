@@ -434,3 +434,46 @@ input.codedisplay::placeholder{color:var(--line)}
 /* Players: "Manage my booking" tip with the resend button (Rik, 2026-12-30). */
 .managetip{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;max-width:900px;margin-top:20px}
 .managetip>div{flex:1 1 300px}.managetip p{margin:4px 0 0;color:var(--mut)}.managetip .ghost{min-height:52px}
+/* "Nog een ronde?" (route 2, docs/streams/upsell.md section 8). Prefix rd-. */
+.rd-list{margin-top:26px}.rd-list h2{margin-bottom:12px}
+.rd-list .guest .tag.now{border:1px solid var(--gold);color:var(--gold2);background:transparent}
+.rd-sum{display:flex;gap:14px 18px;align-items:center;flex-wrap:wrap;justify-content:space-between;margin-bottom:18px}
+.rd-pill{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:999px;min-height:56px;padding:0 6px 0 18px;font-weight:700}
+.rd-pill small{color:var(--mut);font-weight:600}
+.rd-pill button{background:var(--tile);border:1px solid var(--line);border-radius:999px;min-height:44px;padding:0 16px;font-weight:700;white-space:nowrap}
+.rd-step{display:flex;align-items:center;gap:8px}
+.rd-step .qb{width:52px;height:52px}.rd-step .qb[disabled]{opacity:.35;cursor:default}
+.rd-step b{font-size:24px;min-width:2.2ch;text-align:center}
+.mut{color:var(--mut)}
+.rd-days{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.rd-day{min-height:56px;min-width:88px;padding:0 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-weight:800;text-align:center}
+.rd-day small{display:block;font-size:12px;font-weight:600;color:var(--mut)}
+.rd-day.on,.rd-cd.on{background:var(--gold);color:var(--ongold);border-color:var(--gold)}.rd-day.on small,.rd-cd.on small{color:var(--ongold)}
+.rd-day[disabled],.rd-cd[disabled]{opacity:.35;cursor:default}
+.rd-rooms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.rd-room{background:var(--tile);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.rd-room.off h2{color:var(--mut)}
+.rd-why{color:var(--mut);font-size:15px}
+.rd-slot{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:60px;padding:6px 14px;font-weight:700;font-size:18px;text-align:left}
+.rd-slot:hover{border-color:var(--gold)}
+.rd-slot small{display:block;color:var(--mut);font-size:13px;font-weight:600}
+.rd-p{font-family:Cinzel,Georgia,serif;color:var(--gold2);font-size:21px;white-space:nowrap;text-align:right;line-height:1.15}
+.rd-p s{display:block;font:600 14px Manrope,system-ui,sans-serif;color:var(--mut)}
+.rd-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;max-width:640px}
+.rd-cal b{color:var(--mut);font-size:13px;text-align:center}
+.rd-cd{min-height:56px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-weight:800;font-size:18px}
+.rd-cd small{display:block;font-size:12px;font-weight:600;color:var(--mut);line-height:1}
+/* The guest reads this one: large, calm, English, no host details. Covers the rail too. */
+.rd-guest{position:fixed;inset:0;z-index:4;overflow:auto;background:radial-gradient(circle at 50% 30%,var(--panel),var(--bg) 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px}
+.rd-k{color:var(--gold2);letter-spacing:.18em;text-transform:uppercase;font-weight:800;font-size:15px}
+.rd-guest h1{font-size:clamp(40px,6vw,72px)}
+.rd-when{font-size:clamp(22px,2.6vw,30px)}
+.rd-guest .rd-big{font-size:clamp(56px,8vw,96px);color:var(--gold2)}
+.rd-big s{color:var(--mut);font-size:.45em;margin-right:14px}
+.rd-new{margin:0;font-size:18px}
+.rd-row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+.rd-row .go{min-width:200px}
+@media (orientation:portrait){.rd-rooms{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.rd-rooms{grid-template-columns:1fr}.rd-pill{border-radius:16px;padding:8px 8px 8px 14px}}
+.rd-booked{font-size:clamp(20px,2.2vw,26px);font-weight:700;margin:14px 0 4px}
+.rd-paying{font-size:16px;margin:0 0 6px}

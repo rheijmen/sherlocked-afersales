@@ -38,6 +38,8 @@ import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { type BookingInfo, type PlayersQuote } from "@/lib/players";
 import { useCatalogue } from "./useCatalogue";
 import { LiveLoader } from "./LiveLoader";
+import { recipientLabel, RoundFlow, roundLabel, type RoundSale, type RoundUi } from "./RoundFlow";
+import type { RoundRefusal } from "@/lib/rounds/types";
 import { AppFooter, AppMenu } from "./AppFooter";
 import { applyTheme, loadHostPrefs, saveHostPrefs, type Theme } from "@/lib/host-prefs";
 import { hardRefresh, outdatedBuild, setAppBusy, setResumeWriter, updateNow } from "./ServiceWorker";
@@ -72,8 +74,8 @@ type CartLine = {
 type GuestButton = { ref: string; shortName: string; maskedEmail: string; room: string; start: string; when: "done" | "now" | "next"; players?: number };
 type Recipient = { type: "guest"; guest: GuestButton } | { type: "email"; email: string; name: string };
 type PaidVoucher = { code: string; creditCents: number; validUntil: string | null };
-type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null; provider?: "pending" | "successful" | "failed" | null; invoice?: PublicInvoice | null };
-type Paid = { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; tipCents?: number; saleId?: string; invoice?: PublicInvoice | null };
+type PublicSale = { id: string; status: string; attempt: number; recipient: string | null; vouchers: PaidVoucher[]; lastError: string | null; provider?: "pending" | "successful" | "failed" | null; invoice?: PublicInvoice | null; roundMail?: "sent" | "failed" | null };
+type Paid = { vouchers: PaidVoucher[]; recipient: string | null; merch: boolean; players: boolean; free: boolean; nothingPaid?: boolean; tipCents?: number; saleId?: string; invoice?: PublicInvoice | null; round?: RoundSale; roundMail?: "sent" | "failed" | null };
 
 /** After this long without a final state, the pay screen offers "Controleer betaling". */
 const PAY_CHECK_AFTER_PAID_MS = 10_000;
@@ -124,6 +126,8 @@ type Config = {
   invoiceEmail?: boolean;
   /** Every product sale tied to a guest (CART_GUEST_REQUIRED): the guest picker before checkout. */
   cartGuest?: boolean;
+  /** "Nog een ronde?" in Players (ROUTE2_ENABLED). */
+  route2?: boolean;
   /** The location the host list is for. */
   location?: LocationId;
   scanEnabled?: boolean;
@@ -291,7 +295,13 @@ export default function HostApp() {
   const [gmode, setGmode] = useState<"done" | "now" | "next" | "other" | null>(null);
   const [groom, setGroom] = useState<string | null>(null);
   const [guests, setGuests] = useState<GuestButton[] | null>(null);
-  useEffect(() => setAppBusy(cart.length > 0 || step === "pay"), [cart.length, step]);
+  // "Nog een ronde?": the open booking screen, and the round that is being paid. A sale of its own, next to
+  // the cart: one payment over two Quinbook orders is not proven yet (docs/streams/upsell.md, P12).
+  const [roundUi, setRoundUi] = useState<RoundUi | null>(null);
+  const [roundSale, setRoundSale] = useState<RoundSale | null>(null);
+  /** The slot is being booked; the amount is not on the Solo yet. */
+  const [reserving, setReserving] = useState(false);
+  useEffect(() => setAppBusy(cart.length > 0 || step === "pay" || !!roundUi), [cart.length, step, roundUi]);
   // Today's guests kept in memory only (never on the device or in the service worker), prefetched
   // when a host logs in so the picker usually opens without waiting.
   const guestMem = useRef<{ at: number; list: GuestButton[] } | null>(null);
@@ -561,6 +571,8 @@ export default function HostApp() {
     setCustom("");
     setInvoice(null);
     setPaid(null);
+    setRoundUi(null);
+    setRoundSale(null);
     setAttempt(1);
     setMenuOpen(false);
     saleRef.current = null;
@@ -753,33 +765,62 @@ export default function HostApp() {
   }
 
   // ---- payment ----
-  function startPayment() {
+  /** Where the host goes after a payment that did not happen: the round's booking screen, or the cart. */
+  function leavePay() {
+    setStep(null);
+    setReserving(false);
+    if (!roundSale) setView("cart");
+  }
+
+  function roundRefused(why: RoundRefusal | "failed" | "coupon_failed") {
+    const text = {
+      slot_gone: L("Net weg. Kies een andere tijd.", "Just taken. Choose another time."),
+      no_host: L("Er is geen host meer op deze tijd. Kies een andere tijd.", "There is no host for this time any more. Choose another time."),
+      players: L("Deze kamer kan niet met dit aantal spelers.", "This room does not take this number of players."),
+      roster_unavailable: L("Rooster niet bereikbaar. Probeer het zo opnieuw.", "Roster not available. Please try again shortly."),
+      unavailable: L("Quinbook niet bereikbaar. Probeer het zo opnieuw.", "Quinbook not available. Please try again shortly."),
+      coupon_failed: L("Korting lukt niet. Meld het de manager.", "The discount does not work. Tell the manager."),
+      failed: L("Boeken lukt niet. Er is niets afgeschreven. Probeer het opnieuw.", "Booking failed. Nothing was charged. Please try again."),
+    }[why];
+    setRoundUi((u) => u && { ...u, offer: null });
+    flash(text, "error");
+  }
+
+  /** Quinbook calculated another price: back to the guest's screen with the new price, Book again. */
+  const roundRepriced = (newPriceCents: number) => setRoundUi((u) => (u?.offer ? { ...u, offer: { ...u.offer, newPriceCents } } : u));
+
+  function startPayment(round: RoundSale | null = null) {
+    setToast(null); // an earlier "Niet geboekt" must not stay over this payment
+    setRoundSale(round);
+    setReserving(!!round && !!config?.ordersEnabled);
     setPayCheck(null);
     setStuckAt(null);
     setAttempt(1);
     setStep("pay");
     saleRef.current = null;
-    if (config?.ordersEnabled) void startLiveSale();
+    if (config?.ordersEnabled) void startLiveSale(round);
   }
 
-  async function startLiveSale() {
+  async function startLiveSale(round: RoundSale | null = null) {
+    const to = round ? round.recipient : recipient;
     const clientSaleId = saleRef.current?.clientSaleId ?? crypto.randomUUID();
     const body = {
       clientSaleId,
       hostId: host!.id,
       location,
-      lines: cart.map(toInput),
+      lines: round ? [round.line] : cart.map(toInput),
       readerId: reader?.id,
-      recipient: recipient ? (recipient.type === "guest" ? { type: "guest", guestRef: recipient.guest.ref } : { type: "email", email: recipient.email, name: recipient.name }) : undefined,
+      recipient: to ? (to.type === "guest" ? { type: "guest", guestRef: to.guest.ref } : { type: "email", email: to.email, name: to.name }) : undefined,
       // Guest mode: only the company fields (the email is the guest's); otherwise the typed address.
-      invoice: !config?.invoiceEmail || !invoice || !cart.some((l) => l.kind !== "tip") ? undefined : config.cartGuest ? invoiceCompanyBody(invoice) : invoiceBody(invoice),
+      invoice: round || !config?.invoiceEmail || !invoice || !cart.some((l) => l.kind !== "tip") ? undefined : config.cartGuest ? invoiceCompanyBody(invoice) : invoiceBody(invoice),
     };
     try {
       const res = await fetch("/api/sales", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         setStep(null);
-        setView("cart");
+        setReserving(false);
+        if (!round) setView("cart");
         // Refused because this tablet runs an old version (e.g. no guest step yet): refresh, keep the cart.
         if (res.status !== 401 && (await refreshIfOutdated())) return;
         if (data?.error === "reader_required" || data?.error === "unknown_reader") {
@@ -787,7 +828,15 @@ export default function HostApp() {
           return flash(L("Pinapparaat niet gekoppeld of niet bereikbaar. Kies het pinapparaat opnieuw.", "Card reader not connected or not reachable. Choose the card reader again."), "error");
         }
         if (res.status === 401) return window.location.reload(); // iPad no longer enrolled: back to the code screen
-        if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => startPayment() });
+        if (data?.error === "reader_offline" || data?.error === "reader_busy") return setSoloProblem({ kind: data.error, retry: () => startPayment(round) });
+        if (round) {
+          const problem = data?.error === "quote_failed" ? (data.problems as QuoteProblem[] | undefined)?.[0] : null;
+          if (problem?.reason === "price_changed") return roundRepriced(problem.priceCents);
+          if (problem?.reason === "round_unavailable") return roundRefused(problem.why);
+          if (data?.error === "round_failed") return data.reason === "price_changed" ? roundRepriced(data.priceCents) : roundRefused(data.reason);
+          if (data?.error === "not_bookable" && data.reason === "round_not_bookable") return flash(L("Nog een ronde boeken staat uit. Meld het de manager.", "Booking another round is switched off. Tell the manager."), "error");
+          if (data?.error === "unknown_guest") return flash(L("Deze gast heeft geen e-mailadres. Kies “Andere gast”.", "This guest has no email address. Choose “Another guest”."), "error");
+        }
         if (data?.error === "payment_misconfigured") return flash(L("Afrekenen is niet goed ingesteld. Meld het de manager.", "Checkout is not set up correctly. Tell the manager."), "error");
         if (data?.error === "recipient_required") return flash(L("Kies eerst de gast.", "Choose the guest first."), "error");
         if (data?.error === "invalid_name") return flash(L("Vul de naam van de gast in.", "Enter the guest's name."), "error");
@@ -823,15 +872,17 @@ export default function HostApp() {
         return;
       }
       saleRef.current = { id: data.sale.id, clientSaleId };
-      pollSale(data.sale.id);
+      setReserving(false);
+      pollSale(data.sale.id, round);
     } catch {
       flash(L("Geen verbinding met de server.", "No connection to the server."), "error");
       setStep(null);
-      setView("cart");
+      setReserving(false);
+      if (!round) setView("cart");
     }
   }
 
-  function pollSale(id: string) {
+  function pollSale(id: string, round: RoundSale | null = null) {
     let missing = 0;
     const startedAt = Date.now();
     let paidSince: number | null = null;
@@ -850,7 +901,7 @@ export default function HostApp() {
         // Cancelled (or a new round started) while this poll was under way: its answer no longer applies.
         if (saleRef.current?.id !== id) return;
         setAttempt(sale.attempt);
-        if (sale.status === "booked" && (!hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient, sale.id, sale.invoice ?? null);
+        if (sale.status === "booked" && (round || !hasVoucher || sale.vouchers.length)) return finishPaid(sale.vouchers, sale.recipient, sale.id, sale.invoice ?? null, round, sale.roundMail);
         // SumUp says paid while the sale is not booked yet: show that, and offer a check if it lasts.
         if (sale.provider === "successful" || sale.status === "paid") paidSince ??= Date.now();
         const now = Date.now();
@@ -860,7 +911,7 @@ export default function HostApp() {
         if (sale.status === "failed") {
           // A cancel (the host's Annuleer, or SumUp reporting the checkout cancelled) is never a decline.
           const out = failedOutcome(sale.lastError, sale.attempt, cancellingRef.current);
-          if (out.kind === "cancelled") return backToCartCancelled();
+          if (out.kind === "cancelled") return backToCartCancelled(round);
           setFailInfo({ declines: out.declines });
           return setStep("fail");
         }
@@ -874,12 +925,17 @@ export default function HostApp() {
     timer = window.setTimeout(tick, 1500);
   }
 
-  function finishPaid(vouchers: PaidVoucher[], to: string | null, saleId?: string, inv?: PublicInvoice | null) {
+  function finishPaid(vouchers: PaidVoucher[], to: string | null, saleId?: string, inv?: PublicInvoice | null, round: RoundSale | null = null, roundMail?: "sent" | "failed" | null) {
+    if (round) {
+      setPaid({ vouchers: [], recipient: to, merch: false, players: false, free: false, saleId, invoice: inv ?? null, round, roundMail });
+      return setStep("done");
+    }
     setPaid({ vouchers, recipient: to, merch: cart.some((l) => l.kind === "merch" || l.kind === "giveaway"), players: cart.some((l) => l.kind === "players"), free: cart.some((l) => l.kind === "free"), nothingPaid: cartTotal === 0, tipCents: cart.find((l) => l.kind === "tip")?.priceCents ?? 0, saleId, invoice: inv ?? null });
     setStep("done");
   }
 
   function simulatePaid() {
+    if (roundSale) return finishPaid([], recipientLabel(roundSale.recipient).mail, undefined, null, roundSale, "sent");
     const vouchers = cart
       .filter((l) => l.kind === "voucher")
       .flatMap((l) => Array.from({ length: l.qty }, () => ({ code: demoCode(), creditCents: l.creditCents ?? 0, validUntil: null })));
@@ -912,15 +968,19 @@ export default function HostApp() {
     }
     // A card tapped just before the cancel: the payment went through. Stay and let the poll finish it.
     if (after && saleRef.current?.id === after.id && (after.status === "paid" || after.status === "booked" || after.status === "needs_repair")) return pollNow.current?.();
-    backToCartCancelled();
+    backToCartCancelled(roundSale);
   }
 
-  /** After a cancel: straight back to the cart with a neutral line (Rik, 2026-12-16). */
-  function backToCartCancelled() {
+  /** After a cancel: straight back to the cart (a round: its booking screen) with a neutral line (Rik, 2026-12-16). */
+  function backToCartCancelled(round: RoundSale | null = null) {
     saleRef.current = null;
     setStep(null);
-    setView("cart");
     setAttempt(1);
+    if (round) {
+      setRoundUi((u) => u && { ...u, offer: null });
+      return flash(L("Niet geboekt. Er is niets afgeschreven en de boeking is vervallen.", "Not booked. Nothing was charged and the booking was dropped."));
+    }
+    setView("cart");
     flash(L("Betaling afgebroken. Er is niets afgeschreven.", "Payment cancelled. Nothing was charged."));
   }
 
@@ -1084,7 +1144,9 @@ export default function HostApp() {
   else if (step === "pay")
     body = (
       <PayStep
-        total={cartTotal}
+        reserving={reserving}
+        round={roundSale ? roundLabel(roundSale, uiLang) : null}
+        total={roundSale ? roundSale.line.priceCents : cartTotal}
         attempt={attempt}
         simulate={!config?.ordersEnabled}
         onPaid={simulatePaid}
@@ -1108,17 +1170,18 @@ export default function HostApp() {
     body = (
       <FailStep
         info={failInfo}
-        onRetry={startPayment}
+        round={!!roundSale}
+        onRetry={() => startPayment(roundSale)}
         onBack={() => {
-          // The sale already ended (failed): nothing to cancel, just back to the cart.
+          // The sale already ended (failed): nothing to cancel, just back to the cart (a round: another time).
           saleRef.current = null;
-          setStep(null);
-          setView("cart");
+          setRoundUi((u) => u && { ...u, offer: null });
+          leavePay();
           setAttempt(1);
         }}
       />
     );
-  else if (step === "repair") body = <RepairStep onDone={reset} stuck={stuckAt} />;
+  else if (step === "repair") body = <RepairStep onDone={reset} stuck={stuckAt} round={!!roundSale} />;
   else if (step === "unknown") body = <UnknownStep onDone={reset} />;
   else if (step === "nopay")
     body = (
@@ -1130,7 +1193,47 @@ export default function HostApp() {
         }}
       />
     );
-  else if (step === "done") body = <DoneStep paid={paid} host={host} onDone={reset} onInvoiceWaiting={setInvoiceWaiting} />;
+  else if (step === "done") 
+    body = (
+      <DoneStep
+        paid={paid}
+        host={host}
+        onDone={reset}
+        onInvoiceWaiting={setInvoiceWaiting}
+        // Products still in the cart: paid separately after the round.
+        cart={
+          paid?.round && cart.length
+            ? {
+                text: `${cartCount} × · ${eur(cartTotal, uiLang)}`,
+                onOpen: () => {
+                  setPaid(null);
+                  setRoundUi(null);
+                  setRoundSale(null);
+                  setStep(null);
+                  setView("cart");
+                },
+              }
+            : undefined
+        }
+      />
+    );
+  else if (roundUi)
+    body = (
+      <RoundFlow
+        ui={roundUi}
+        setUi={setRoundUi}
+        guests={guests}
+        loadGuests={() => void loadGuests()}
+        onBack={() => {
+          setRoundUi(null);
+          setView("players");
+        }}
+        onBook={(s) => {
+          if (config?.ordersEnabled && !reader) return setReaderModal("required");
+          startPayment(s);
+        }}
+      />
+    );
   else if (terms)
     body = (
       <TermsStep
@@ -1193,6 +1296,14 @@ export default function HostApp() {
         location={location}
         onAdd={(line) => add(line)}
         flash={flash}
+        onRound={
+          config?.route2
+            ? (b) => {
+                setRoundSale(null);
+                setRoundUi({ recipient: b.maskedEmail ? { type: "guest", guest: b } : null, players: b.players, date: null, offer: null });
+              }
+            : undefined
+        }
         // A completed change ends the host's turn, as every sale does (Rik, 2026-12-11).
         onDone={(m) => {
           flash(m);
@@ -1222,7 +1333,7 @@ export default function HostApp() {
     );
 
   const freeLine = cart.find((l) => l.kind === "free") ?? null;
-  const showChat = !step && (terms || view === "vouchers");
+  const showChat = !step && !roundUi && (terms || view === "vouchers");
 
   return (
     <UiLangContext.Provider value={uiLang}>
@@ -1262,6 +1373,7 @@ export default function HostApp() {
                 setView(c.id);
                 setProd(null);
                 setStep(null);
+                setRoundUi(null);
                 setTerms(null);
                 setChatOpen(false);
               }}
@@ -1277,6 +1389,7 @@ export default function HostApp() {
                 setView("tip");
                 setProd(null);
                 setStep(null);
+                setRoundUi(null);
                 setTerms(null);
                 setChatOpen(false);
               }}
@@ -1292,6 +1405,7 @@ export default function HostApp() {
                 setView("pickup");
                 setProd(null);
                 setStep(null);
+                setRoundUi(null);
                 setTerms(null);
                 setChatOpen(false);
               }}
@@ -1307,6 +1421,7 @@ export default function HostApp() {
               setView("cart");
               setProd(null);
               setStep(null);
+              setRoundUi(null);
               setTerms(null);
             }}
           >
@@ -1920,6 +2035,8 @@ function problemText(p: QuoteProblem, L: Pick2 = pick("nl")): string {
           : p.field === "vat"
             ? L("ongeldig btw-tarief", "invalid VAT rate")
             : L("ongeldig bedrag", "invalid amount");
+    case "round_unavailable":
+      return L("niet meer te boeken", "can no longer be booked");
     case "players_no_price":
       return L("geen prijs voor dit aantal spelers in Quinbook", "no price for this number of players in Quinbook");
   }
@@ -2310,6 +2427,10 @@ function SoloProblemModal(props: { kind: "reader_offline" | "reader_busy"; reade
 }
 
 function PayStep(props: {
+  /** "Nog een ronde": what is being paid. */
+  round?: string | null;
+  /** The slot is still being booked in Quinbook: nothing on the Solo yet. */
+  reserving?: boolean;
   total: number;
   attempt: number;
   simulate: boolean;
@@ -2339,13 +2460,16 @@ function PayStep(props: {
         </div>
         <div className="paytext">
           <div className="payamount">{eur(props.total, ul)}</div>
+          {props.round && <p className="note rd-paying">{props.round}</p>}
           {retry && (
             <div className="retry">
               {L(`Geweigerd. Poging ${props.attempt} van ${MAX_PAYMENT_ATTEMPTS}`, `Declined. Attempt ${props.attempt} of ${MAX_PAYMENT_ATTEMPTS}`)}
             </div>
           )}
           <h1>
-            {sumupPaid
+            {props.reserving
+              ? L("Tijd vastleggen…", "Reserving the time…")
+              : sumupPaid
               ? L("Betaald. Even verwerken…", "Paid. Processing…")
               : retry
                 ? L("Probeer het nog een keer", "Try once more")
@@ -2356,7 +2480,7 @@ function PayStep(props: {
           {props.check?.kind !== "check" && (
             <p className="paywait" role="status">
               <span className="spin" aria-hidden="true" />
-              {sumupPaid ? L("Betaling ontvangen, de app rondt hem af.", "Payment received, the app is finishing it.") : L("We wachten op de SumUp-lezer. Dat kan even duren.", "Waiting for the SumUp reader. This can take a moment.")}
+              {props.reserving ? L("Daarna komt het bedrag op de Solo.", "Then the amount appears on the Solo.") : sumupPaid ? L("Betaling ontvangen, de app rondt hem af.", "Payment received, the app is finishing it.") : L("We wachten op de SumUp-lezer. Dat kan even duren.", "Waiting for the SumUp reader. This can take a moment.")}
             </p>
           )}
           {props.check?.kind === "check" && (
@@ -2384,12 +2508,12 @@ function PayStep(props: {
               </>
             )}
             {/* Once SumUp says paid there is nothing to cancel or test any more. */}
-            {props.onTestPayment && !sumupPaid && (
+            {props.onTestPayment && !sumupPaid && !props.round && (
               <button className="ghost" onClick={props.onTestPayment}>
                 {L("Testbetaling € 1", "Test payment €1")}
               </button>
             )}
-            {!sumupPaid && (
+            {!sumupPaid && !props.reserving && (
               <button className="ghost" onClick={props.onCancel}>
                 {L("Annuleer", "Cancel")}
               </button>
@@ -2408,14 +2532,14 @@ function PayStep(props: {
 }
 
 /** Payment not completed (Rik, 2026-12-16): true in every case; another card only after real declines. */
-function FailStep({ info, onRetry, onBack }: { info: FailInfo; onRetry: () => void; onBack: () => void }) {
+function FailStep({ info, round, onRetry, onBack }: { info: FailInfo; round?: boolean; onRetry: () => void; onBack: () => void }) {
   const L = useL();
   const declines = info.declines;
   return (
     <div className="center">
       <div>
         <h1 className="bad">{L("Betaling niet gelukt", "Payment not completed")}</h1>
-        <p className="note">{L("Er is niets afgeschreven en niets geboekt. De winkelwagen staat er nog.", "Nothing was charged and nothing booked. The cart is still there.")}</p>
+        <p className="note">{round ? L("Niet geboekt. Er is niets afgeschreven en de boeking is vervallen.", "Not booked. Nothing was charged and the booking was dropped.") : L("Er is niets afgeschreven en niets geboekt. De winkelwagen staat er nog.", "Nothing was charged and nothing booked. The cart is still there.")}</p>
         {declines > 0 && (
           <p className="note">
             {declines === 1
@@ -2425,10 +2549,10 @@ function FailStep({ info, onRetry, onBack }: { info: FailInfo; onRetry: () => vo
         )}
         <p className="actions">
           <button className="go" onClick={onRetry}>
-            {L("Nieuwe ronde starten", "Start a new round")}
+            {round ? L("Opnieuw proberen", "Try again") : L("Nieuwe ronde starten", "Start a new round")}
           </button>
           <button className="ghost" onClick={onBack}>
-            {L("Terug naar winkelwagen", "Back to cart")}
+            {round ? L("Andere tijd kiezen", "Choose another time") : L("Terug naar winkelwagen", "Back to cart")}
           </button>
         </p>
       </div>
@@ -2453,12 +2577,12 @@ function UnknownStep({ onDone }: { onDone: () => void }) {
   );
 }
 
-function RepairStep({ onDone, stuck }: { onDone: () => void; stuck?: string | null }) {
+function RepairStep({ onDone, stuck, round }: { onDone: () => void; stuck?: string | null; round?: boolean }) {
   const L = useL();
   return (
     <div className="center">
       <div>
-        <h1 className="bad">{L("Betaald, maar niet geboekt", "Paid, but not booked")}</h1>
+        <h1 className="bad">{round ? L("Betaald, boeking nakijken", "Paid, check the booking") : L("Betaald, maar niet geboekt", "Paid, but not booked")}</h1>
         {stuck ? (
           <>
             {/* Host closed the pay screen after SumUp said paid: the app could not finish the sale. */}
@@ -2467,7 +2591,7 @@ function RepairStep({ onDone, stuck }: { onDone: () => void; stuck?: string | nu
           </>
         ) : (
           <>
-            <p className="note">{L("De gast heeft betaald, maar Quinbook nam de bestelling niet aan. Niet opnieuw laten betalen.", "The guest paid, but Quinbook did not accept the order. Do not let the guest pay again.")}</p>
+            <p className="note">{round ? L("De gast heeft betaald en de tijd is geboekt, maar de betaling staat nog niet in Quinbook. Niet opnieuw laten betalen.", "The guest paid and the time is booked, but the payment is not in Quinbook yet. Do not let the guest pay again.") : L("De gast heeft betaald, maar Quinbook nam de bestelling niet aan. Niet opnieuw laten betalen.", "The guest paid, but Quinbook did not accept the order. Do not let the guest pay again.")}</p>
             <p className="note">{L("De verkoop staat gemarkeerd voor de manager, die hem handmatig afmaakt.", "The sale is flagged for the manager, who will finish it by hand.")}</p>
           </>
         )}
@@ -2849,7 +2973,7 @@ function NoPaymentStep({ onConfirm, onBack }: { onConfirm: () => void; onBack: (
 /** Never wait longer than this for the invoice, whatever the polls say (the server gives up after ~65 s). */
 const INVOICE_WAIT_MAX_MS = 90_000;
 
-function DoneStep({ paid, host, onDone, onInvoiceWaiting }: { paid: Paid | null; host: Host; onDone: () => void; onInvoiceWaiting?: (w: boolean) => void }) {
+function DoneStep({ paid, host, onDone, onInvoiceWaiting, cart }: { paid: Paid | null; host: Host; onDone: () => void; onInvoiceWaiting?: (w: boolean) => void; cart?: { text: string; onOpen: () => void } }) {
   const vouchers = paid?.vouchers ?? [];
   const L = useL();
   // Rik, 2026-12-16: with an invoice, "Klaar, uitloggen" waits until it is sent, failed or timed out.
@@ -2870,7 +2994,17 @@ function DoneStep({ paid, host, onDone, onInvoiceWaiting }: { paid: Paid | null;
         <div className="okmark">
           <CheckIcon size={52} />
         </div>
-        <h1>{paid?.nothingPaid ? L("Klaar", "Done") : L("Betaald", "Paid")}</h1>
+        <h1>{paid?.round ? L("Geboekt", "Booked") : paid?.nothingPaid ? L("Klaar", "Done") : L("Betaald", "Paid")}</h1>
+        {paid?.round && (
+          <>
+            <p className="rd-booked">{roundLabel(paid.round, ul)}</p>
+            {paid.roundMail === "failed" ? (
+              <p className="note bad">{L("De bevestigingsmail is niet verstuurd. De boeking staat wel vast. Meld het de manager.", "The confirmation email was not sent. The booking is confirmed. Tell the manager.")}</p>
+            ) : (
+              paid.recipient && <p className="note">{L(`Bevestiging naar ${paid.recipient}`, `Confirmation to ${paid.recipient}`)}</p>
+            )}
+          </>
+        )}
         {vouchers.length ? (
           <>
             <p className="note">{L(`Vouchercode${vouchers.length > 1 ? "s" : ""}, voor als de gast hem op een kaartje wil:`, `Voucher code${vouchers.length > 1 ? "s" : ""}, in case the guest wants it on a card:`)}</p>
@@ -2900,7 +3034,12 @@ function DoneStep({ paid, host, onDone, onInvoiceWaiting }: { paid: Paid | null;
         )}
         {paid?.saleId && paid.invoice && <InvoiceStatus saleId={paid.saleId} hostId={host.id} initial={paid.invoice} onStatus={(st) => setWaiting(st === "pending")} />}
         <p className="actions">
-          <button className="go" onClick={onDone} disabled={waiting}>
+          {cart && (
+            <button className="go" onClick={cart.onOpen} disabled={waiting}>
+              {L("Winkelwagen afrekenen", "Pay for the cart")} ({cart.text})
+            </button>
+          )}
+          <button className={cart ? "ghost" : "go"} onClick={onDone} disabled={waiting}>
             {L("Klaar, uitloggen", "Done, log out")}
           </button>
         </p>
@@ -3018,6 +3157,8 @@ function SoldOutModal({ name, variant, onCancel, onReport }: { name: string; var
   );
 }
 
+/** Groups shown under "Nog een ronde?" before "Toon alle". */
+const ROUND_LIST = 6;
 type PlayersStage = "mode" | "room" | "pick" | "other" | "add" | "mail";
 
 // Players: add players to an existing booking. The price difference comes from the room price
@@ -3029,15 +3170,19 @@ function PlayersView({
   onAdd,
   onDone,
   flash,
+  onRound,
 }: {
   hostId: string;
   location: LocationId;
   onAdd: (line: Omit<CartLine, "qty">) => void;
   onDone: (message: string) => void;
   flash: (t: string, kind?: "ok" | "error") => void;
+  /** "Nog een ronde?" (route 2); missing: switched off. */
+  onRound?: (b: BookingInfo) => void;
 }) {
   const L = useL();
   const ul = useUiLang();
+  const [allRounds, setAllRounds] = useState(false);
   const [mailing, setMailing] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
@@ -3121,6 +3266,8 @@ function PlayersView({
     }
   }
 
+  // "Nog een ronde?": groups that played or are playing, the latest first.
+  const played = [...(list ?? [])].filter((b) => b.when !== "next").sort((a, b) => b.start.localeCompare(a.start));
   let title = L("Spelers toevoegen", "Add players");
   let body: React.ReactNode = null;
   if (stage === "mode")
@@ -3151,6 +3298,29 @@ function PlayersView({
             {L("Verstuur mail opnieuw", "Send email again")}
           </button>
         </div>
+        {onRound && !!played.length && (
+          <section className="rd-list">
+            <h2>{L("Nog een ronde?", "One more round?")}</h2>
+            {(allRounds ? played : played.slice(0, ROUND_LIST)).map((b) => (
+              <button key={b.ref} className="guest" onClick={() => onRound(b)}>
+                <span className="t">{hm(b.start)}</span>
+                <span>
+                  <b>{b.room}</b> · {b.when === "now" ? L("speelt nu", "playing now") : L("net klaar", "finished")}
+                  <br />
+                  <span className="e">
+                    {b.shortName} · {b.players} {L("spelers", "players")}
+                  </span>
+                </span>
+                <span className="tag now">{L("Nog een ronde?", "One more round?")}</span>
+              </button>
+            ))}
+            {!allRounds && played.length > ROUND_LIST && (
+              <button className="linkbtn" onClick={() => setAllRounds(true)}>
+                {L(`Toon alle ${played.length} groepen`, `Show all ${played.length} groups`)}
+              </button>
+            )}
+          </section>
+        )}
       </>
     );
   if (stage === "mail") {

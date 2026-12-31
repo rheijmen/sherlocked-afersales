@@ -65,7 +65,8 @@ export function customerRoute(
   env: Record<string, string | undefined> = process.env,
 ): CustomerRoute {
   if (input.hostIsTest) return { iCustomer: TEST_CUSTOMER_ID, silent: false, route: "test" };
-  const hasVoucher = input.lines.some((l) => l.kind === "voucher");
+  // A round ("Nog een ronde") is always booked on the guest's own account, like a voucher.
+  const hasVoucher = input.lines.some((l) => l.kind === "voucher" || l.kind === "round");
   // CART_GUEST_REQUIRED (Rik 2026-12-16): every product sale goes to the chosen guest's account, as a
   // voucher does (R1 / R3, Quinbook mails them). R2 walk-in is then never reached.
   if (hasVoucher || on(env.CART_GUEST_REQUIRED)) {
@@ -86,7 +87,7 @@ export function customerRoute(
 }
 
 // Lines that create a NEW Quinbook order (cart + checkout), which needs a Quinbook customer.
-const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
+const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway", "round"]);
 
 /**
  * Players (adding players to a booking, paid on the Solo) is behind PLAYERS_ENABLED, default off
@@ -144,6 +145,8 @@ export const quinbookOrderBooker: OrderBooker = {
         transactionCode: input.transactionCode,
       });
     }
+    // A round has its own path (src/lib/quinbook/rounds.ts): its order exists before the payment.
+    if (input.lines.some((l) => l.kind === "round")) throw new Error("round: cannot be booked as a product order");
     if (input.lines.some((l) => l.kind === "free" && !l.sku)) throw new Error('Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%" is missing');
     const route = customerRoute({
       hostIsTest: HOSTS.some((h) => h.test && h.id === input.hostId),
@@ -233,7 +236,7 @@ export function splitName(name: string): { firstName: string; lastName: string }
   return { firstName: parts[0] ?? "", lastName: parts.slice(1).join(" ") || "-" };
 }
 
-async function customerForEmail(email: string, name: string, saleId: string): Promise<{ iCustomer: number } | { firstName: string; lastName: string; emailAddress: string; language: string }> {
+export async function customerForEmail(email: string, name: string, saleId: string): Promise<{ iCustomer: number } | { firstName: string; lastName: string; emailAddress: string; language: string }> {
   const to = new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().slice(0, 10);
   let rows: CustomerSearchRow[];
   try {

@@ -16,6 +16,8 @@ export function publicSale(s: Sale) {
     lastError: publicError(s.lastError),
     provider: s.providerStatus ?? null,
     invoice: publicInvoice(s.invoice),
+    /** "Nog een ronde": is the guest's confirmation mail out? */
+    roundMail: s.round?.mail ?? null,
   };
 }
 

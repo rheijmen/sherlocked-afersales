@@ -1,6 +1,7 @@
 import { CATEGORIES, MIN_CARD_AMOUNT_CENTS, reportCategoryFor, TEST_SKUS, type Host, type ReportCategory } from "@/config/app";
 import { availableStock, findVariant, type Catalogue } from "@/lib/catalogue/types";
 import { quotePlayers, type BookingInfo, type PlayersQuote } from "@/lib/players";
+import { roundKey, type RoundLineInput, type RoundPlan, type RoundQuote, type RoundRefusal } from "@/lib/rounds/types";
 
 // Pure: re-check a cart against a fresh catalogue right before payment.
 // Prices on the tablet may be up to a day old; the server price always wins,
@@ -19,7 +20,7 @@ export type PlayersLineInput = { type: "players"; bookingRef: string; add: numbe
 export type FreeLineInput = { type: "free"; id: string; amountCents: number; vat: 9 | 21; note: string };
 /** A tip for the logged-in host (src/lib/order/tip.ts): never quoted from the catalogue, never sent to Quinbook. */
 export type TipLineInput = { type: "tip"; amountCents: number };
-export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput | TipLineInput;
+export type CartLineInput = ItemLineInput | PlayersLineInput | FreeLineInput | TipLineInput | RoundLineInput;
 
 export const FREE_MIN_CENTS = 100;
 export const FREE_MAX_CENTS = 100_000; // EUR 1000: a typo guard, not a business rule
@@ -27,7 +28,7 @@ export const FREE_NOTE_MIN = 3;
 
 /** Stable key of a cart line, shared by the tablet and the server. */
 export const lineKey = (l: CartLineInput) =>
-  l.type === "tip" ? "tip" : l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
+  l.type === "tip" ? "tip" : l.type === "round" ? roundKey(l) : l.type === "players" ? `players:${l.bookingRef}` : l.type === "free" ? `free:${l.id}` : l.giveaway ? `giveaway:${l.itemId}` : `item:${l.itemId}`;
 
 /** Key for a precomputed players quote (server-side Quinbook calculate). */
 export const playersQuoteKey = (bookingRef: string, add: number) => `${bookingRef}:${add}`;
@@ -51,6 +52,8 @@ export type QuoteProblem = { key: string } & (
   | { reason: "players_below_card_minimum"; priceCents: number }
   | { reason: "free_invalid"; field: "amount" | "vat" | "note" | "count" }
   | { reason: "tip_invalid" }
+  /** "Nog een ronde": the slot cannot be sold (any more). */
+  | { reason: "round_unavailable"; why: RoundRefusal }
 );
 
 export type QuotedLine = {
@@ -61,7 +64,7 @@ export type QuotedLine = {
   qty: number;
   priceCents: number;
   creditCents: number | null;
-  kind: "voucher" | "merch" | "players" | "free" | "giveaway";
+  kind: "voucher" | "merch" | "players" | "free" | "giveaway" | "round";
   /** Report category in Sherlocked OS (test-host override happens when the log is written). */
   category: ReportCategory;
   name: string;
@@ -71,6 +74,8 @@ export type QuotedLine = {
   booking?: { ref: string; room: string; from: number; to: number };
   /** Free-amount lines only: the host's mandatory note. */
   note?: string;
+  /** "Nog een ronde" lines only: what is booked in Quinbook before the payment. */
+  round?: RoundPlan;
 };
 
 export type Quote = {
@@ -92,6 +97,8 @@ export function quoteCart(
   bookings: Record<string, BookingInfo | null> = {},
   /** Live players prices from Quinbook (cart calculate), keyed by playersQuoteKey. Missing = price table. */
   playersQuotes: Record<string, PlayersQuote> = {},
+  /** Rounds looked up in Quinbook, keyed by lineKey. Missing = not for sale. */
+  roundQuotes: Record<string, RoundQuote> = {},
 ): Quote {
   // Tip lines are never quoted from the catalogue (quoteWithTip in ./tip adds them to the total).
   const input = rawInput.filter((l): l is Exclude<CartLineInput, TipLineInput> => l.type !== "tip");
@@ -106,12 +113,12 @@ export function quoteCart(
     const prev = merged.get(key);
     if (!prev) merged.set(key, { ...l });
     else if (prev.type === "players" && l.type === "players") merged.set(key, { ...prev, add: prev.add + l.add, priceCents: prev.priceCents + l.priceCents });
-    else if (prev.type !== "players" && prev.type !== "free" && l.type !== "players" && l.type !== "free") merged.set(key, { ...prev, qty: prev.qty + l.qty });
+    else if (isItem(prev) && isItem(l)) merged.set(key, { ...prev, qty: prev.qty + l.qty });
   }
 
   // Units per item across sold and given-away lines (one shared stock).
   const itemQty = new Map<number, number>();
-  for (const l of merged.values()) if (l.type !== "players" && l.type !== "free") itemQty.set(l.itemId, (itemQty.get(l.itemId) ?? 0) + l.qty);
+  for (const l of merged.values()) if (isItem(l)) itemQty.set(l.itemId, (itemQty.get(l.itemId) ?? 0) + l.qty);
 
   // One free line per cart until Quinbook is proven to keep two manualAdjustment lines on the same
   // iSku apart (orchestrator, 2026-12-09). Extra free lines are refused.
@@ -147,6 +154,32 @@ export function quoteCart(
           taxRate: l.vat,
           note,
         });
+      continue;
+    }
+    if (l.type === "round") {
+      // The test host may sell a round: it is booked on the TEST contact (src/lib/quinbook/orders.ts).
+      const q = roundQuotes[key];
+      if (!q?.ok) {
+        problems.push({ key, reason: "round_unavailable", why: q?.reason ?? "unavailable" });
+        continue;
+      }
+      const p = q.plan;
+      if (p.priceCents !== l.priceCents) problems.push({ key, reason: "price_changed", priceCents: p.priceCents });
+      lines.push({
+        key,
+        itemId: 0,
+        sku: p.iSku,
+        qty: 1,
+        priceCents: p.priceCents,
+        creditCents: null,
+        kind: "round",
+        // Commission differs (Rik, 2026-12-29): nothing for a round today, EUR 10 for a next visit.
+        category: q.today ? "round_today" : "next_visit",
+        name: `${p.room} ${p.start.slice(8, 10)}-${p.start.slice(5, 7)} ${p.start.slice(11, 16)}, ${p.players} players`,
+        size: null,
+        taxRate: 9,
+        round: p,
+      });
       continue;
     }
     if (l.type === "players") {
@@ -263,6 +296,8 @@ export function quoteCart(
     noPayment: noPayment && problems.length === 0,
   };
 }
+
+const isItem = (l: CartLineInput): l is ItemLineInput => l.type === undefined || l.type === "item";
 
 /** Booking refs used by players lines, so a route can resolve them before quoting. */
 export const bookingRefs = (input: CartLineInput[]) => [...new Set(input.flatMap((l) => (l.type === "players" ? [l.bookingRef] : [])))];

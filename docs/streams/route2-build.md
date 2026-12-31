@@ -1,0 +1,48 @@
+# Route 2 build: "Nog een ronde?" and "Volgende keer" (2026-12-31)
+
+Built after `upsell.md` section 8 (start at 8.9). Off by default: nothing changes for hosts until `ROUTE2_ENABLED=1`.
+Built against recorded shapes and a fake Quinbook. **No live booking, coupon or payment was made for this build.**
+
+## What the host does
+Players, a group under "Nog een ronde?", then guest, players, day and time. The guest reads the price on the offer
+screen, the host taps Book, the guest pays on the Solo. "Later" goes up to 42 days ahead.
+
+## How a sale runs
+1. The server reads the slot, price and roster again. Gone, no host or another price: back to the screen, nothing made.
+2. The booking is made in Quinbook first (one-time 15% coupon, or no coupon when the slot has its own discount).
+   Quinbook's calculated total must equal the price on the screen.
+3. The amount goes to the Solo. Declined or cancelled: the booking is cancelled and the slot opens again.
+4. Paid: the payment is recorded on the order and the confirmation is mailed.
+5. `GET /api/cron/rounds` (vercel.json, every 5 minutes, `CRON_SECRET`) finishes or cancels what a closed tablet left behind.
+
+Quinbook is the only source for limits (Alchemist minimum 2 comes from there), prices and slots; L1nda for hosts.
+Roster unreadable: no slots. The coupon is never disabled after a completed sale.
+
+## Commission
+Lines are logged as `round_today` (EUR 0) or `next_visit` (EUR 10, a rule an admin sets in OS, After Sales, Settings).
+No schema change.
+
+## Checked
+| What | How |
+|---|---|
+| Offers, prices, booking, cancel, decline, lost answers, sweep, access | `tests/rounds.test.ts`, fake Quinbook under the real code |
+| Query for unfinished rounds | `tests/os-log.pg.test.ts` on a local Postgres with the OS schema |
+| Screens, portrait and landscape | demo mode in a browser |
+| Refusals and end states on the screen | browser with mocked `/api/sales` answers |
+
+## Not proven yet, each needs Rik's OK
+- P17: a sale of a slot with its own discount, end to end.
+- P18: adding players to such a booking afterwards.
+- P8: the guest's mail and invoice after a silent checkout.
+- P12: one card payment over two orders. Until then a round and products are two payments.
+- P16, the cancel-and-reopen timing on a real slot, and any real iPad.
+
+## Known gaps
+- A coupon whose create answer got lost stays in Quinbook: one-time and with an end date.
+- A crash between starting the Solo and storing the checkout id cannot be checked at SumUp (same as other sales).
+- A slot that was just released can stay hidden for up to 20 seconds (calendar cache).
+
+## Go-live
+1. Proofs above. 2. OS categories live, and the EUR 10 rule set. 3. Vercel, project of this app, production:
+`CRON_SECRET` (16+ random characters) and `ROUTE2_ENABLED=1`. 4. Deploy. Switching off: `ROUTE2_ENABLED=0` and redeploy;
+the clean-up keeps running.
