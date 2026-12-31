@@ -8,6 +8,7 @@ import { ROUND_DISCOUNT_PERCENT, ROUND_MAX_DAYS, type RoundDay, type RoundLineIn
 import { RoundStopped } from "@/lib/order/types";
 import { amsterdamToIso } from "./bookings";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
+import { sendConfirmation } from "./confirmation";
 
 // Route 2 against Quinbook (docs/streams/upsell.md 8.3 and 8.5). Reading: calendar + pool prices + L1nda roster.
 // Booking, in this order: coupon -> cart -> add coupon -> calculate (must equal the price shown) -> checkout
@@ -17,8 +18,9 @@ import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
 //
 // Proven live by the quinbook stream: coupon + cart + calculate + checkout + payment record (T3), a slot with
 // its own discount refuses the coupon (T8), cancel of an unpaid order (P7, shop item).
-// NOT proven yet (plan 8.6): a slot sold at its own discount end to end (P17), adding players to such a
-// booking (P18), the confirmation mail and invoice after a silent checkout (P8).
+// Proven live 2026-12-31 (plan 8.6, no card): a slot sold at its own discount (P17), adding players to it (P18).
+// The checkout must be silent: otherwise "Thanks for your booking!" goes out while the card is not charged yet
+// (order 12052324, 37 s after checkout). After the payment sendConfirmation() lifts the silence (P8).
 
 const day = (date: string) => `${date.slice(8, 10)}-${date.slice(5, 7)}-${date.slice(0, 4)}`;
 
@@ -266,7 +268,7 @@ export async function confirmRound(
       await wait(attempt * 1500);
     }
   }
-  const mail = await quinbookWrite<{ success?: boolean } | null>("POST", `/v2/order/${input.orderId}/resend-confirmation`).then(
+  const mail = await sendConfirmation(input.orderId).then(
     (r) => (r?.success === false ? ("failed" as const) : ("sent" as const)),
     () => "failed" as const,
   );

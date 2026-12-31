@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { serverEnv } from "@/lib/env";
 import { guestDataRefusal } from "@/lib/guest-access";
 import { guardPlayers } from "@/lib/order/players-guard";
-import { quinbookWrite } from "@/lib/quinbook/client";
+import { sendConfirmation } from "@/lib/quinbook/confirmation";
 import { resendConfirmation } from "@/lib/resend-confirmation";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     guard: guardPlayers,
     demo: env.dataMode === "demo",
     ordersEnabled: env.ordersEnabled,
-    send: (iOrder) => quinbookWrite("POST", `/v2/order/${iOrder}/resend-confirmation`),
+    send: sendConfirmation,
     sentAt,
     now: Date.now,
     log: (event, data) => console.info(event, data),
