@@ -38,13 +38,21 @@ No schema change.
 | Refusals and end states on the screen | browser with mocked `/api/sales` answers |
 
 ## Not proven yet, each needs Rik's OK
-- P17: a sale of a slot with its own discount, end to end.
-- P18: adding players to such a booking afterwards.
-- P8: the guest's mail and invoice after a silent checkout.
+- P17: the payment of a slot sold at its own discount. Booking, price and cancel are proven (2026-12-31, upsell.md 8.6).
+- P18: a coupon booking whose slot later got its own discount. Adding players to a slot-discount booking is proven (same run).
+- P8: fixed in code, tested step by step on a live order but not as one run: checkout stays silent, after the payment the app
+  lifts `silent` and resends (`src/lib/quinbook/confirmation.ts`). The guest gets two mails; no way to one mail found, see upsell.md 8.6.
+- "Verstuur mail opnieuw" uses the same function, because Players checks out silently too. Not tested on a players booking.
 - P12: one card payment over two orders. Until then a round and products are two payments.
 - P16, the cancel-and-reopen timing on a real slot, and any real iPad.
 
 ## Known gaps
+- **Shared cart (fixed on this branch, 2026-12-31)**: `POST /v2/order/cart/items` without `iCart` adds to the most recent open cart of
+  our API user; only when there is none it makes a new one, and no call forces a new one (`iCart` 0, null, -1 and `POST /v2/order/cart`
+  tried live). Two sales in the same second could end up in one order. Now (`src/lib/quinbook/own-cart.ts`): one cart at a time over
+  all tablets (lock in the OS database, no schema change), and a cart must hold only the sale's own lines, else the line is taken out
+  and tried again. Seen live with two simultaneous carts without the lock: each got its own. The lock was tested on a local Postgres,
+  not on the OS database. Looked back at 8 to 31 December: 16 shop orders of the app, each with one line and paid = total, so no mix.
 - A coupon whose create answer got lost stays in Quinbook: one-time and with an end date.
 - A crash between starting the Solo and storing the checkout id cannot be checked at SumUp (same as other sales).
 - A slot that was just released can stay hidden for up to 20 seconds (calendar cache).

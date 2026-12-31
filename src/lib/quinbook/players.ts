@@ -3,6 +3,7 @@ import { playersDelta } from "@/lib/players";
 import { ROOM_EVENTS } from "@/config/app";
 import { amsterdamToIso } from "./bookings";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
+import { withCartLock } from "./own-cart";
 import { planListPricePin, type CalcItem } from "./list-price-add";
 import { DISCOUNT_LOST_MESSAGE, discountLost, matchCartLine, pickRoomItem, PlayersError, roomItems, type QbCartItem, type QbOrder } from "./players-pure";
 import { readRoomLimits } from "./room-limits";
@@ -79,7 +80,7 @@ async function tryDeleteCart(iCart: number) {
   }
 }
 
-export async function calculateAddPlayers(input: {
+type CalculateInput = {
   iOrder: number;
   iOrderItem?: number | null;
   add: number;
@@ -90,7 +91,15 @@ export async function calculateAddPlayers(input: {
   startMinutes?: number | null;
   /** After the payment: the quote already checked the maximum, so a failed read of the limits must not strand a paid sale. */
   limitsCheckedBefore?: boolean;
-}): Promise<LivePlayersDelta> {
+};
+
+/** The price of extra players. One cart at a time: a sale on another tablet could land in this one (own-cart.ts). */
+export function calculateAddPlayers(input: CalculateInput): Promise<LivePlayersDelta> {
+  return withCartLock(() => calculateInCart(input));
+}
+
+/** The same without the lock, for callers that hold it. */
+async function calculateInCart(input: CalculateInput): Promise<LivePlayersDelta> {
   if (!Number.isInteger(input.add) || input.add < 1) throw new PlayersError("add must be a positive integer.", "INVALID_INPUT");
   const raw = await quinbookGet<OrderResponse>(`/v2/order/${input.iOrder}`);
   const order: QbOrder = {
@@ -213,13 +222,17 @@ export type CommitPlayersInput = {
  * ERR_9999 (never a blind retry of the same call). The sku is never changed. Every error message
  * carries the ids a person needs to repair it (order, cart, successor, SumUp code); no guest data.
  */
-export async function commitAddPlayers(input: CommitPlayersInput): Promise<{ orderId: number; orderNumber: string | null }> {
+export function commitAddPlayers(input: CommitPlayersInput): Promise<{ orderId: number; orderNumber: string | null }> {
+  return withCartLock(() => commitInCart(input));
+}
+
+async function commitInCart(input: CommitPlayersInput): Promise<{ orderId: number; orderNumber: string | null }> {
   const sumup = input.transactionCode ?? "none";
   let iOrder = input.iOrder;
   let iOrderItem = input.iOrderItem;
   const startMinutes = input.startMinutes ?? null;
   for (let round = 0; round < 2; round++) {
-    const d = await calculateAddPlayers({ iOrder, iOrderItem, startMinutes, add: input.add, keepCart: true, expectFrom: input.from, limitsCheckedBefore: true }).catch((e) => {
+    const d = await calculateInCart({ iOrder, iOrderItem, startMinutes, add: input.add, keepCart: true, expectFrom: input.from, limitsCheckedBefore: true }).catch((e) => {
       throw new Error(`players: no cart for order ${iOrder} (sumup ${sumup}): ${e instanceof Error ? e.message : String(e)}`);
     });
     const iCart = d.iCart!;

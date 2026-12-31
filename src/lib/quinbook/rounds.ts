@@ -8,6 +8,8 @@ import { ROUND_DISCOUNT_PERCENT, ROUND_MAX_DAYS, type RoundDay, type RoundLineIn
 import { RoundStopped } from "@/lib/order/types";
 import { amsterdamToIso } from "./bookings";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
+import { assertOwnCart, openOwnCart, withCartLock } from "./own-cart";
+import { sendConfirmation } from "./confirmation";
 
 // Route 2 against Quinbook (docs/streams/upsell.md 8.3 and 8.5). Reading: calendar + pool prices + L1nda roster.
 // Booking, in this order: coupon -> cart -> add coupon -> calculate (must equal the price shown) -> checkout
@@ -17,8 +19,9 @@ import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
 //
 // Proven live by the quinbook stream: coupon + cart + calculate + checkout + payment record (T3), a slot with
 // its own discount refuses the coupon (T8), cancel of an unpaid order (P7, shop item).
-// NOT proven yet (plan 8.6): a slot sold at its own discount end to end (P17), adding players to such a
-// booking (P18), the confirmation mail and invoice after a silent checkout (P8).
+// Proven live 2026-12-31 (plan 8.6, no card): a slot sold at its own discount (P17), adding players to it (P18).
+// The checkout must be silent: otherwise "Thanks for your booking!" goes out while the card is not charged yet
+// (order 12052324, 37 s after checkout). After the payment sendConfirmation() lifts the silence (P8).
 
 const day = (date: string) => `${date.slice(8, 10)}-${date.slice(5, 7)}-${date.slice(0, 4)}`;
 
@@ -155,32 +158,33 @@ export async function reserveRound(input: RoundBookInput, progress: RoundProgres
       if (!iCoupon) throw new RoundStopped({ reason: "coupon_failed" });
       await progress({ iCoupon });
     }
-    const cart = data<{ iCart?: number }>(
-      await quinbookWrite("POST", "/v2/order/cart/items", { iSku: plan.iSku, quantity: plan.players, iEvent: plan.iEvent, iEventSlot: plan.iEventSlot, slotStart: plan.start, slotEnd: plan.end }),
-    );
-    const iCart = cart?.iCart;
-    if (!iCart) throw new Error("Quinbook returned no cart");
-    await progress({ iCart });
-    if (iCoupon) await quinbookWrite("POST", `/v2/order/cart/${iCart}/coupons`, { iCoupon });
-    const check = checkCalculation(data(await quinbookGet(`/v2/order/cart/${iCart}/calculate`)), plan);
-    if (!check.ok) throw new RoundStopped(check);
+    // One cart at a time, and only our own line in it (own-cart.ts).
+    return await withCartLock(async () => {
+      const line = { iSku: plan.iSku, quantity: plan.players };
+      const iCart = await openOwnCart({ ...line, iEvent: plan.iEvent, iEventSlot: plan.iEventSlot, slotStart: plan.start, slotEnd: plan.end });
+      await progress({ iCart });
+      if (iCoupon) await quinbookWrite("POST", `/v2/order/cart/${iCart}/coupons`, { iCoupon });
+      const check = checkCalculation(data(await quinbookGet(`/v2/order/cart/${iCart}/calculate`)), plan);
+      if (!check.ok) throw new RoundStopped(check);
+      await assertOwnCart(iCart, [line]);
 
-    await progress({ checkoutAt: input.now.toISOString() });
-    const order = data<{ iOrder?: number; orderNumber?: string }>(
-      await quinbookWrite(
-        "POST",
-        `/v2/order/cart/${iCart}/checkout`,
-        { customer: input.customer, paymentHandler: "onsite", silent: true, internalInfo: `${input.test ? "TEST " : ""}Beurs route 2, sale ${saleId}, host ${input.hostName}` },
-        `checkout-${saleId}`,
-      ).catch(async (e) => {
-        // Refused: no order was made, so there is nothing to look for later.
-        if (refused(e)) await progress({ checkoutAt: undefined });
-        throw e;
-      }),
-    );
-    if (!order?.iOrder) throw new Error("Quinbook returned no order");
-    await progress({ orderId: order.iOrder, orderNumber: order.orderNumber ?? null });
-    return { orderId: order.iOrder };
+      await progress({ checkoutAt: input.now.toISOString() });
+      const order = data<{ iOrder?: number; orderNumber?: string }>(
+        await quinbookWrite(
+          "POST",
+          `/v2/order/cart/${iCart}/checkout`,
+          { customer: input.customer, paymentHandler: "onsite", silent: true, internalInfo: `${input.test ? "TEST " : ""}Beurs route 2, sale ${saleId}, host ${input.hostName}` },
+          `checkout-${saleId}`,
+        ).catch(async (e) => {
+          // Refused: no order was made, so there is nothing to look for later.
+          if (refused(e)) await progress({ checkoutAt: undefined });
+          throw e;
+        }),
+      );
+      if (!order?.iOrder) throw new Error("Quinbook returned no order");
+      await progress({ orderId: order.iOrder, orderNumber: order.orderNumber ?? null });
+      return { orderId: order.iOrder };
+    });
   } catch (e) {
     if (e instanceof RoundStopped) throw e;
     // Only status and path: a request body could hold guest data.
@@ -266,7 +270,7 @@ export async function confirmRound(
       await wait(attempt * 1500);
     }
   }
-  const mail = await quinbookWrite<{ success?: boolean } | null>("POST", `/v2/order/${input.orderId}/resend-confirmation`).then(
+  const mail = await sendConfirmation(input.orderId).then(
     (r) => (r?.success === false ? ("failed" as const) : ("sent" as const)),
     () => "failed" as const,
   );

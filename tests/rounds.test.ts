@@ -42,6 +42,7 @@ vi.mock("@/lib/quinbook/client", async () => {
       const perc = own || (qb.cartCoupon && !err.length ? 15 : 0);
       return { totalPrice: (list * (100 - perc)) / 100, totalDiscount: (list * perc) / 100, items: [{ couponErrors: err }] };
     }
+    if (path === "/v2/order/cart/55") return { iCart: 55, items: [{ iCartItem: 1, ...qb.cart }] };
     if (path.startsWith("/v2/order?")) return [...qb.orders].map(([iOrder, o]) => ({ iOrder, cancelled: o.cancelled, orderItems: [{ iEvent: o.iEvent }], customer: { iCustomer: 1, emailAddress: "x@example.com" } }));
     const m = /^\/v2\/order\/(\d+)$/.exec(path);
     if (m) return { iOrder: Number(m[1]), orderNumber: `Q-${m[1]}`, ...structuredClone(qb.orders.get(Number(m[1]))!) };
@@ -57,17 +58,18 @@ vi.mock("@/lib/quinbook/client", async () => {
         qb.coupons.set(id, { disabled: false, body: body as Record<string, unknown> });
         return { iCoupon: id };
       }
-      if (path === "/v2/order/cart/items") return (qb.cart = body as Record<string, unknown>), { iCart: 55 };
+      if (path === "/v2/order/cart/items") return (qb.cart = body as Record<string, unknown>), { iCart: 55, items: [{ iCartItem: 1, ...qb.cart }] };
       if (/cart\/55\/coupons$/.test(path)) return (qb.cartCoupon = (body as { iCoupon: number }).iCoupon), {};
       if (/cart\/55\/checkout$/.test(path)) {
         const id = 9000 + qb.orders.size;
         qb.orders.set(id, { cancelled: false, totalPayed: 0, payments: [], iEvent: qb.cart!.iEvent, ...(body as object) });
         return { iOrder: id };
       }
-      const m = /^\/v2\/order\/(\d+)\/(payments|cancel|resend-confirmation)$/.exec(path);
+      const m = /^\/v2\/order\/(\d+)\/(payments|cancel|resend-confirmation|flags)$/.exec(path);
       if (m) {
         const o = qb.orders.get(Number(m[1]))!;
         if (m[2] === "cancel") o.cancelled = true;
+        if (m[2] === "flags") Object.assign(o, body);
         if (m[2] === "payments") o.payments.push(body as never), (o.totalPayed += (body as { amount: number }).amount);
         return { success: true };
       }
@@ -261,12 +263,12 @@ describe("booking and paying a round", () => {
     expect(writes()).toEqual(["POST /v1/Coupons/discount", "POST /v2/order/cart/items", "POST /v2/order/cart/55/coupons", "POST /v2/order/cart/55/checkout"]);
     expect(qb.coupons.get(700)!.body).toMatchObject({ discountPercentage: 15, availableCount: 1, oncePerOrder: true, validUntil: "2027-01-02T22:59:59.000Z", alias: `BEURS-${r.sale.id}` });
     expect(qb.cart).toEqual({ iSku: 214767, quantity: 4, iEvent: 12943, iEventSlot: 11, slotStart: "2027-01-02T19:30:00", slotEnd: "2027-01-02T20:30:00" });
-    expect(order()).toMatchObject({ customer: { iCustomer: 4242 }, paymentHandler: "onsite", silent: true });
+    expect(order()).toMatchObject({ customer: { iCustomer: 4242 }, paymentHandler: "onsite", silent: true }); // no mail before the payment
     expect(solo.started).toBe(1);
     const s = (await svc.poll(r.sale.id))!;
     expect(s).toMatchObject({ status: "booked", order: { orderId: 9000, orderNumber: "Q-9000" }, round: { mail: "sent" } });
     expect(order().payments).toEqual([{ amount: 136, paymentHandler: "sumup", reference: "TX1" }]);
-    expect(writes().slice(4)).toEqual(["POST /v2/order/9000/payments", "POST /v2/order/9000/resend-confirmation"]);
+    expect(writes().slice(4)).toEqual(["POST /v2/order/9000/payments", "PATCH /v2/order/9000/flags", "POST /v2/order/9000/resend-confirmation"]);
     expect(qb.coupons.get(700)!.disabled).toBe(false); // the discount must survive adding players later
     expect(toOsRows(s).lines[0]).toMatchObject({ product_id: "room:12943", product_name: "The Architect", category_id: "round_today", unit_price_paid_cents: 13600, vat_rate_bps: 900 });
   });
