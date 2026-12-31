@@ -20,7 +20,7 @@ Saved 2026-12-09. L1NDA is Sherlocked's time-registration and planning system an
 
 ## How the app uses it
 
-- Host list = **all active employees** (not only those rostered this week), so a host who steps in can always sell and earn commission. Those rostered today are shown first.
+- Host list as built (release fa3e51e, src/lib/l1nda.ts) = everyone with a shift on a host layer in the last 30 days, today's roster first. It does not read the employee status. Checked 2026-12-30 (GET, counts only): 22 people in the list, 0 of them inactive in L1NDA. L1NDA is the source of truth for who is a host; the shop keeps no status of its own.
 - Host id stored on sales: `l1nda-<employee id>` (stable; names can change).
 - The "Test Account" host stays, for TEST sales.
 - Without a key (demo, local dev) the app falls back to the placeholder list in `src/config/app.ts`.
