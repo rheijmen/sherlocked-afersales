@@ -1,14 +1,15 @@
 import { HOSTS, MAX_PAYMENT_ATTEMPTS, type Host, type LocationId } from "@/config/app";
-import { DuplicateSaleError } from "./types";
+import { DuplicateSaleError, RoundStopped } from "./types";
 import { readerErrorCode } from "@/lib/payment/reader-errors";
 import type { Catalogue } from "@/lib/catalogue/types";
 import type { PaymentProvider } from "@/lib/payment/types";
 import type { BookingInfo, PlayersQuote } from "@/lib/players";
-import { bookingRefs, quoteCart } from "./quote";
+import type { RoundLineInput, RoundState } from "@/lib/rounds/types";
+import { bookingRefs, lineKey, quoteCart } from "./quote";
 import { orderCentsOf, quoteWithTip } from "./tip";
 import { afterAttempt, INVOICE_CLAIM_STALE_MS, invoiceDue, newInvoiceState, parseInvoiceRequest, retryRound, type InvoiceState } from "./invoice";
 import type { InvoiceSender } from "@/lib/quinbook/invoice";
-import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, type SaleCondition, type SaleLog, type SaleRequest, type StartSaleResult } from "./types";
+import { matchesCondition, type GuestDirectory, type OrderBooker, type RoundBooker, type Sale, type SaleCondition, type SaleLog, type SaleRequest, type StartSaleResult } from "./types";
 
 // The sale, in the order the plan prescribes (docs/PLAN.md, "Order of writes"):
 //   1. re-check price and stock against a fresh catalogue
@@ -22,7 +23,12 @@ import { matchesCondition, type GuestDirectory, type OrderBooker, type Sale, typ
 export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /** Lines that create a NEW Quinbook order (mirrors src/lib/quinbook/orders.ts). */
-const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
+const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway", "round"]);
+
+/** The sweep looks at rounds older than this; a normal sale is long finished by then (upsell.md 8.3). */
+export const ROUND_SWEEP_MINUTES = 15;
+/** SumUp still has no result this long after the start: treated as not paid. */
+export const ROUND_GIVE_UP_MINUTES = 30;
 
 export type SaleServiceDeps = {
   freshCatalogue: () => Promise<Catalogue>;
@@ -34,6 +40,8 @@ export type SaleServiceDeps = {
   bookings: (ref: string) => Promise<BookingInfo | null>;
   /** Live players prices (Quinbook cart calculate); empty in demo, where the price table is used. */
   playersQuotes?: (lines: SaleRequest["lines"]) => Promise<Record<string, PlayersQuote>>;
+  /** "Nog een ronde": books the slot before the payment. Missing or disabled: such a line is refused. */
+  rounds?: RoundBooker;
   newId: () => string;
   now?: () => Date;
   /** Is this a paired reader? Defaults to "any non-empty id" (tests, demo). */
@@ -122,6 +130,27 @@ export function createSaleService(deps: SaleServiceDeps) {
     return sale;
   }
 
+  // ---- "Nog een ronde": booked first, paid second (docs/streams/upsell.md 8.3) ----
+
+  const roundPlan = (sale: Sale) => sale.lines.find((l) => l.kind === "round")?.round ?? null;
+  /** Stores what exists in Quinbook so far, on the sale and in the log. */
+  const roundProgress = (sale: Sale) => async (patch: Partial<RoundState>) => {
+    sale.round = { ...sale.round, ...patch };
+    await deps.log.update(sale);
+  };
+
+  /** Undo a round that was not paid. Never throws: what stays open is picked up by the next poll or the sweep. */
+  async function releaseRound(sale: Sale): Promise<Sale> {
+    const plan = roundPlan(sale);
+    if (sale.status !== "failed" || !sale.round || sale.round.releasedAt || !plan || !deps.rounds) return sale;
+    try {
+      await deps.rounds.release(sale, plan, sale.lastError?.split(":")[0] ?? "not paid", roundProgress(sale));
+    } catch (e) {
+      console.error("round not cleaned up yet, the sweep tries again", { saleId: sale.id, orderId: sale.round?.orderId ?? null, message: e instanceof Error ? e.message.slice(0, 160) : "error" });
+    }
+    return sale;
+  }
+
   /** Claim the booking of a paid sale, then book it in Quinbook. Only the claim holder books. */
   async function claimAndBook(sale: Sale): Promise<Sale> {
     const claimed: Sale = { ...sale, bookingClaimAt: now().toISOString() };
@@ -138,7 +167,14 @@ export function createSaleService(deps: SaleServiceDeps) {
       return sale;
     }
     try {
-      const order = await deps.orders.book({
+      if (sale.round) {
+        // The order exists already: only the payment and the mail are left.
+        const { orderId } = sale.round;
+        if (!orderId || !sale.payment || !deps.rounds) throw new Error("round: paid, but there is no order to put the payment on");
+        const r = await deps.rounds.confirm({ saleId: sale.id, orderId, amountCents: orderCentsOf(sale), transactionCode: sale.payment.transactionCode });
+        sale.round = { ...sale.round, mail: r.mail };
+        sale.order = { orderId, orderNumber: r.orderNumber ?? sale.round.orderNumber ?? null };
+      } else sale.order = await deps.orders.book({
         saleId: sale.id,
         hostId: sale.hostId,
         location: sale.location,
@@ -151,7 +187,6 @@ export function createSaleService(deps: SaleServiceDeps) {
         amountCents: orderCentsOf(sale),
         transactionCode: sale.payment?.transactionCode ?? null,
       });
-      sale.order = order;
       sale.status = "booked";
       sale.lastError = null;
     } catch (e) {
@@ -210,12 +245,19 @@ export function createSaleService(deps: SaleServiceDeps) {
       // Players lines that can never be booked are refused before pricing: no Quinbook calls for them.
       if (deps.orders.playersBookable === false && req.lines.some((l) => l.type === "players")) return { ok: false, error: "not_bookable", reason: "players_not_bookable" };
 
+      const rounds = req.lines.filter((l): l is RoundLineInput => l.type === "round");
+      if (rounds.length) {
+        if (!deps.rounds?.enabled) return { ok: false, error: "not_bookable", reason: "round_not_bookable" };
+        if (rounds.length > 1 || req.lines.some((l) => l.type !== "round" && l.type !== "tip")) return { ok: false, error: "not_bookable", reason: "round_mixed" };
+      }
+      const roundQuotes = rounds.length ? { [lineKey(rounds[0])]: await deps.rounds!.quote(rounds[0]) } : {};
+
       const refs = bookingRefs(req.lines);
       const bookings = Object.fromEntries(await Promise.all(refs.map(async (r) => [r, await deps.bookings(r)] as const)));
       const playersQuotes = deps.playersQuotes ? await deps.playersQuotes(req.lines) : {};
       const catalogue = await deps.freshCatalogue();
       // The tip is added to what SumUp charges, never to the Quinbook order (src/lib/order/tip.ts).
-      const quote = quoteWithTip(req.lines, (rest) => quoteCart(catalogue, rest, host, bookings, playersQuotes), { enabled: !!deps.tipsEnabled, host });
+      const quote = quoteWithTip(req.lines, (rest) => quoteCart(catalogue, rest, host, bookings, playersQuotes, roundQuotes), { enabled: !!deps.tipsEnabled, host });
       if (!quote.ok) return { ok: false, error: "quote_failed", problems: quote.problems };
       // Above the cap the reader would refuse it: say so now, before any OS row or Quinbook write.
       if (!quote.noPayment && deps.maxAmountCents === null) {
@@ -242,7 +284,7 @@ export function createSaleService(deps: SaleServiceDeps) {
       // (a booking of today, or "Ander e-mailadres"), not only voucher sales. Players and tip-only are not.
       const guestMode = !!deps.cartGuestRequired?.();
       const newOrder = quote.lines.some((l) => NEW_ORDER_KINDS.has(l.kind));
-      if (quote.hasVoucher || (guestMode && newOrder)) {
+      if (quote.hasVoucher || rounds.length || (guestMode && newOrder)) {
         if (!req.recipient) return { ok: false, error: "recipient_required" };
         if (req.recipient.type === "email") {
           if (!EMAIL_RE.test(req.recipient.email)) return { ok: false, error: "invalid_email" };
@@ -256,6 +298,8 @@ export function createSaleService(deps: SaleServiceDeps) {
           if (!recipientEmail) return { ok: false, error: "unknown_guest" };
           recipientCustomerId = (await deps.guests.customerFor?.(req.recipient.guestRef)) ?? null;
         }
+        // A test round is booked on the TEST contact: never mail (or invoice) the guest that was picked.
+        if (rounds.length && host.test) [recipientEmail, recipientCustomerId, recipientName] = [null, null, null];
       }
 
       // The invoice step, checked before anything is logged or charged.
@@ -316,6 +360,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         checkoutId: null,
         payment: null,
         order: null,
+        ...(rounds.length ? { round: {} } : {}),
         vouchers: [],
         lastError: null,
       };
@@ -337,6 +382,20 @@ export function createSaleService(deps: SaleServiceDeps) {
         if (!(await writeIf(sale, { status: "paying", checkoutId: null }))) return { ok: true, sale: await stored(sale) };
         return { ok: true, sale: await book(sale) };
       }
+      // A round is booked before the amount goes on the Solo: then it cannot be paid and already taken.
+      const plan = roundPlan(sale);
+      if (plan) {
+        try {
+          await deps.rounds!.reserve(sale, plan, roundProgress(sale));
+        } catch (e) {
+          const stop = e instanceof RoundStopped ? e.stop : { reason: "failed" as const };
+          sale.status = "failed";
+          sale.lastError = stop.reason;
+          await deps.log.update(sale);
+          await releaseRound(sale);
+          return { ok: false, error: "round_failed", ...stop };
+        }
+      }
       try {
         return { ok: true, sale: await startAttempt(sale) };
       } catch (e) {
@@ -345,6 +404,7 @@ export function createSaleService(deps: SaleServiceDeps) {
         sale.status = "failed";
         sale.lastError = code ?? "start_failed";
         await deps.log.update(sale);
+        await releaseRound(sale);
         if (code) return { ok: false, error: code };
         throw e;
       }
@@ -352,6 +412,7 @@ export function createSaleService(deps: SaleServiceDeps) {
 
     poll,
     cancel,
+    sweepRounds,
     retryInvoice,
     openInvoices: async (hostId: string) => (deps.log.openInvoices ? deps.log.openInvoices(hostId) : []),
   };
@@ -395,6 +456,7 @@ export function createSaleService(deps: SaleServiceDeps) {
   async function poll(saleId: string): Promise<Sale | null> {
     let seen: Sale["providerStatus"];
     const out = await advance(saleId, (s) => (seen = s));
+    if (out?.status === "failed") await releaseRound(out);
     if (out && seen) out.providerStatus = seen;
     return out;
   }
@@ -448,6 +510,40 @@ export function createSaleService(deps: SaleServiceDeps) {
     }
     if (sale.status === "booked" && invoiceDue(sale.invoice, now())) return advanceInvoice(sale);
     return sale;
+  }
+
+  /**
+   * Every few minutes: finish or undo rounds whose tablet went away (crash, closed app), so no slot stays
+   * closed without a payment. SumUp is always asked first; a paid sale is booked, never cancelled.
+   */
+  async function sweepRounds(): Promise<{ seen: number; booked: number; released: number; open: number }> {
+    const t = now().getTime();
+    const list = (await deps.log.openRounds?.(new Date(t - ROUND_SWEEP_MINUTES * 60_000).toISOString())) ?? [];
+    const count = { seen: list.length, booked: 0, released: 0, open: 0 };
+    for (const { id } of list) {
+      try {
+        let sale = await deps.log.get(id);
+        // With a checkout: stop it on the Solo and read the result. A paid sale is booked by this poll.
+        if (sale?.status === "paying" && sale.checkoutId) sale = await cancel(id);
+        const giveUp = !!sale && t - Date.parse(sale.createdAt) >= ROUND_GIVE_UP_MINUTES * 60_000;
+        if (sale?.status === "paying" && sale.checkoutId && !giveUp) {
+          count.open++; // SumUp has no result yet: asked again on the next run
+          continue;
+        }
+        if (sale?.status === "paying") {
+          const next: Sale = { ...sale, status: "failed", lastError: "abandoned" };
+          if (await writeIf(next, { status: "paying", checkoutId: sale.checkoutId })) console.warn("round abandoned", { saleId: id, checkout: !!sale.checkoutId });
+        }
+        sale = await poll(id);
+        if (sale?.status === "booked") count.booked++;
+        else if (sale?.round?.releasedAt) count.released++;
+        else count.open++;
+      } catch (e) {
+        count.open++;
+        console.error("round sweep: sale skipped", { saleId: id, message: e instanceof Error ? e.message.slice(0, 160) : "error" });
+      }
+    }
+    return count;
   }
 
   /** Host taps "Annuleer" while the amount is on the reader. */

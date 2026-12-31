@@ -434,3 +434,40 @@ input.codedisplay::placeholder{color:var(--line)}
 /* Players: "Manage my booking" tip with the resend button (Rik, 2026-12-30). */
 .managetip{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;max-width:900px;margin-top:20px}
 .managetip>div{flex:1 1 300px}.managetip p{margin:4px 0 0;color:var(--mut)}.managetip .ghost{min-height:52px}
+/* "Next Game?" (route 2, docs/streams/upsell.md section 8). Prefix rd-: layout only. Colours, tiles, panels and
+   buttons are the app's own classes (tile, panel, size, qb, lang, back, go, ghost, grp, note; Rik, 2026-12-31). */
+.rd{display:flex;flex-direction:column;gap:10px;max-width:980px}
+.rd p,.rd-col p{margin:0}.rd .grp{margin-top:8px}.rd .grp b{color:var(--ink)}
+.rd-two{display:flex;justify-content:space-between;align-items:center;gap:12px 18px;flex-wrap:wrap}
+.rd-who{flex-wrap:nowrap}.rd-who .note{margin-top:4px;overflow-wrap:anywhere}
+.rd-step{flex:none;display:flex;align-items:center;gap:10px}
+.rd-step .qb[disabled]{opacity:.4;cursor:not-allowed}
+.rd-step b{font-size:24px;min-width:28px;text-align:center}
+.rd-calbtn{display:inline-flex;align-items:center;gap:8px}
+.rd-strip{display:flex;align-items:center;gap:8px}.rd-strip>.qb{flex:none}
+.rd-days{position:relative;display:flex;flex:1;gap:8px;overflow-x:auto;scrollbar-width:none}
+.rd-days::-webkit-scrollbar{display:none}
+.rd-day{flex:none;width:80px;min-height:80px;font-size:22px;line-height:1.2}
+.rd-time{min-height:56px;font-size:18px;line-height:1.2}
+.rd-cd{min-height:52px;font-size:17px;line-height:1.1}
+.size.on{opacity:1;border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold);color:var(--gold2)}
+.rd-room{display:grid;grid-template-columns:250px minmax(0,1fr);gap:8px 16px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.rd-room h2{font-size:21px}.rd-room:first-child{border-top:0}.rd-room.off{color:var(--mut)}
+.rd-rn span{font-weight:700;color:var(--gold2)}.rd-room.off .rd-rn span{color:var(--mut);font-weight:500}
+.rd s,.rd-col s{color:var(--mut);font-weight:500;margin-right:8px}
+.rd-room.off .rd-rn{grid-column:1/-1;display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;align-items:center}
+.rd-times{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.rd-other{align-self:flex-start}
+.modal .rd-calbox{max-width:560px;display:flex;flex-direction:column;gap:16px}
+.rd-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.rd-cal>b{color:var(--mut);font-size:13px}
+/* the guest's screen: under modals and toasts, over the rest */
+.rd-guest{position:fixed;inset:0;z-index:4;overflow:auto;background:var(--bg);display:flex;padding:24px}
+.rd-col{width:min(620px,100%);margin:auto;display:flex;flex-direction:column;gap:14px}
+.rd-col>h1,.rd-col>.note,.rd-new{text-align:center}.rd-col>.note{font-size:16px}
+.rd-when{font-size:20px}
+.rd-total{font-size:18px}.rd-total .amt{font-size:40px;color:var(--gold2)}.rd-total s{font-size:.5em}
+@media (orientation:portrait){.rd-room,.rd-room.off .rd-rn{grid-template-columns:minmax(0,1fr)}.rd-rn,.rd-room.off .rd-rn{display:flex;justify-content:space-between;align-items:baseline;gap:12px}}
+@media (max-width:700px){.rd-strip>.qb{display:none}}
+.rd-booked{font-size:clamp(20px,2.2vw,26px);font-weight:700;margin:14px 0 4px}
+.rd-paying{font-size:16px;margin:0 0 6px}

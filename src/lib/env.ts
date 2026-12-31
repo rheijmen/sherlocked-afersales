@@ -55,6 +55,13 @@ export function serverEnv() {
     invoiceEmailEnabled: flag("INVOICE_EMAIL_ENABLED"),
     /** Every product sale tied to a guest; R2 walk-in no longer reached (Rik, 2026-12-16). Off by default. */
     cartGuestRequired: flag("CART_GUEST_REQUIRED"),
+    /**
+     * "Nog een ronde?" / "Volgende keer" (docs/streams/upsell.md section 8): a host books a room for the guest.
+     * Off by default. Live it also needs CRON_SECRET: without the sweep an abandoned sale would keep a slot closed.
+     */
+    route2Enabled: flag("ROUTE2_ENABLED") && (dataMode === "demo" || !!clean("CRON_SECRET")),
+    /** Only offer slots with a host on the L1nda roster. On unless switched off here, in this one place. */
+    route2HostCheck: !/^(0|false|off|no)$/i.test(clean("ROUTE2_HOST_CHECK")),
     defaultLocation: (process.env.APP_LOCATION === "alchemist" ? "alchemist" : "beurs") as LocationId,
   };
 }

@@ -3,6 +3,7 @@ import { ACCESS_HEADER, DEVICE_COOKIE, DEVICE_HEADER, DEVICE_READER_HEADER, enco
 import { clientIp, isIpAllowed, loadAllowlist } from "@/lib/ip-allowlist";
 import { readOsIpWhitelist } from "@/lib/ip-allowlist-os";
 import { csrfRefusal } from "@/lib/csrf";
+import { isCronRequest } from "@/lib/cron-auth";
 import { isOsStatusRequest } from "@/lib/os-status-path";
 
 // One central check in front of every /api/* route (Next.js 16 "proxy" file convention).
@@ -10,7 +11,7 @@ import { isOsStatusRequest } from "@/lib/os-status-path";
 //   1. a device with a valid signed cookie passes (the admin route: a code, once);
 //   2. a request from a whitelisted IP address passes without a code;
 //   3. anything else gets 401. POST /api/enrol is the one open route; GET /api/readers/status (OS, own
-//      secret header) skips the device and IP checks.
+//      secret header) and GET /api/cron/rounds (Vercel's schedule, CRON_SECRET) skip the device and IP checks.
 // Before all of that, a write (non-GET) must be same-origin JSON (src/lib/csrf.ts).
 // Identity is handed to route handlers in request headers that the proxy sets itself (incoming
 // copies are dropped).
@@ -32,6 +33,9 @@ export async function proxy(request: NextRequest) {
   // OS reads the Solo status server to server (Rik, 2026-12-30): exactly GET /api/readers/status skips
   // the device and IP checks; the route itself demands the x-os-secret header.
   if (isOsStatusRequest(request.method, request.nextUrl.pathname)) return NextResponse.next({ request: { headers } });
+
+  // Vercel's schedule has no fixed address: exactly GET /api/cron/rounds; the route demands CRON_SECRET.
+  if (isCronRequest(request.method, request.nextUrl.pathname)) return NextResponse.next({ request: { headers } });
 
   // The cookie goes first: an enrolled device keeps its name and its bound Solo, also at the Beurs.
   if (!cfg.misconfigured) {
