@@ -147,7 +147,7 @@ describe("Solo lamp on Settings (Rik, 2026-12-30)", () => {
     expect(soloAlert(red, true, NL)).toEqual(["Solo niet verbonden", "Tik voor hulp"]);
     expect(soloAlert(red, true, EN)).toEqual(["Solo not connected", "Tap for help"]);
     expect(soloAlert(soloLight(true, null, false, { unpaired: true }), true, NL)?.[0]).toBe("Solo niet meer gekoppeld");
-    expect(soloAlert(soloLight(false, null, false), false, NL)).toEqual(["Geen Solo gekozen", "Tik om te kiezen"]);
+    expect(soloAlert(soloLight(false, null, false), false, NL)).toEqual(["SumUp is niet gekozen", "Tik om te kiezen"]);
     expect(soloAlert(soloLight(true, on(80), false, { now }), true, NL)).toBeNull();
     expect(soloAlert(soloLight(true, null, false), true, NL)).toBeNull();
   });
