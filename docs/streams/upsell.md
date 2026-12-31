@@ -370,3 +370,14 @@ Rik's general rule of 2026-12-30: one single source of truth per fact, no overla
 Already right: room prices are read live from Quinbook (existing `room-prices` code, reuse it), the guest picker is shared with the cart, SumUp owns the payment and tip.
 
 **Slot discounts hit "Nog een ronde?" for today (read-only, 2026-12-30 10:40).** The scan of "3 of 826 free slots" looked six weeks ahead and hides this. On 16 Dec, 5 of the 6 open room slots of that day carried 15%. On 30 Dec the only open slot today (Vault 22:00) carries 10% and the only one tomorrow (Vault 10:00) 5%; the 61 open slots of 1-6 Jan carry none (calendar reads `c0f4d15e76174c91a4e107697e624c08`, `3c763a0f74224b23ac24bbc0930b46b9`). The old rule (hide any own discount other than 15%) would have left the app nothing to offer today or tomorrow; Rik replaced it the same day (8.3).
+
+### 8.9 Handover to the "Sherlocked OS" project (2026-12-31)
+
+The project plans, merges and deploys this work since 2026-12-30 (docs/DEPLOYS.md). Where this file says "orchestrator", read: that project. Design is finished; nothing of route 2 is built or live.
+
+- **Start from** 8.1-8.8, the mock `docs/prototype/upsell.html` and Rik's decisions in 8.7. Check `main` right before the build: player limits from Quinbook (PR 23) may have landed.
+- **Refunds:** retry only on SumUp's 409 "not refundable in its current state", a few times with a growing pause. Never retry on a timeout or unknown answer: that could refund twice. `src/lib/test-payment.ts` refunds once without a retry (switched off in production on 2026-12-30).
+- **Cancelled orders:** rely on the `cancelled` field, not on the status number (seen: 99 when cancelled unpaid, 8 after a payment).
+- **Before go-live, each with Rik's OK:** P17, P18, P8; P12 for booking plus merch in one payment (fallback: two payments). See 8.6 for the rest.
+- **To arrange:** a `booking` category in OS with EUR 10 for a later date and EUR 0 for today; which `aftersales_*` columns OS reads (8.8 item 3); the impact of a minimum of 4 for The Alchemist in Quinbook (8.8 item 2).
+- **Test data left in Quinbook:** item TEST-ROUTE2 (iSku 241687, keep offline until P17, P18 and P8 are done), cancelled orders 12045931 and 12045991, disabled coupons 4631245 and 4631263.
