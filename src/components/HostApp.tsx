@@ -4,7 +4,7 @@ import { SoloArt } from "./SoloArt";
 import { SoloSteps } from "./SoloSteps";
 import { SoloStatusContext, useSoloMonitor, useSoloStatus } from "./useSoloStatus";
 import { isLowBattery, isRecent, isSilent, readingTime, soloAlert, soloLabel, type ReaderLive } from "@/lib/solo-light";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LOCATIONS,
   MAX_PAYMENT_ATTEMPTS,
@@ -126,7 +126,7 @@ type Config = {
   invoiceEmail?: boolean;
   /** Every product sale tied to a guest (CART_GUEST_REQUIRED): the guest picker before checkout. */
   cartGuest?: boolean;
-  /** "Nog een ronde?" in Players (ROUTE2_ENABLED). */
+  /** "Next Game?" in the menu (ROUTE2_ENABLED). */
   route2?: boolean;
   /** The location the host list is for. */
   location?: LocationId;
@@ -298,10 +298,11 @@ export default function HostApp() {
   // "Nog een ronde?": the open booking screen, and the round that is being paid. A sale of its own, next to
   // the cart: one payment over two Quinbook orders is not proven yet (docs/streams/upsell.md, P12).
   const [roundUi, setRoundUi] = useState<RoundUi | null>(null);
+  const [roundKey, setRoundKey] = useState(0);
   const [roundSale, setRoundSale] = useState<RoundSale | null>(null);
   /** The slot is being booked; the amount is not on the Solo yet. */
   const [reserving, setReserving] = useState(false);
-  useEffect(() => setAppBusy(cart.length > 0 || step === "pay" || !!roundUi), [cart.length, step, roundUi]);
+  useEffect(() => setAppBusy(cart.length > 0 || step === "pay" || !!roundUi?.recipient), [cart.length, step, roundUi]);
   // Today's guests kept in memory only (never on the device or in the service worker), prefetched
   // when a host logs in so the picker usually opens without waiting.
   const guestMem = useRef<{ at: number; list: GuestButton[] } | null>(null);
@@ -1220,14 +1221,11 @@ export default function HostApp() {
   else if (roundUi)
     body = (
       <RoundFlow
+        key={roundKey}
         ui={roundUi}
         setUi={setRoundUi}
         guests={guests}
         loadGuests={() => void loadGuests()}
-        onBack={() => {
-          setRoundUi(null);
-          setView("players");
-        }}
         onBook={(s) => {
           if (config?.ordersEnabled && !reader) return setReaderModal("required");
           startPayment(s);
@@ -1296,14 +1294,6 @@ export default function HostApp() {
         location={location}
         onAdd={(line) => add(line)}
         flash={flash}
-        onRound={
-          config?.route2
-            ? (b) => {
-                setRoundSale(null);
-                setRoundUi({ recipient: b.maskedEmail ? { type: "guest", guest: b } : null, players: b.players, date: null, offer: null });
-              }
-            : undefined
-        }
         // A completed change ends the host's turn, as every sale does (Rik, 2026-12-11).
         onDone={(m) => {
           flash(m);
@@ -1366,9 +1356,9 @@ export default function HostApp() {
             })()}
           </div>
           {cats.map((c) => (
+            <Fragment key={c.id}>
             <button
-              key={c.id}
-              className={`nav ${view === c.id && !step && !terms ? "on" : ""}`}
+              className={`nav ${view === c.id && !step && !terms && !roundUi ? "on" : ""}`}
               onClick={() => {
                 setView(c.id);
                 setProd(null);
@@ -1379,12 +1369,32 @@ export default function HostApp() {
               }}
             >
               <CategoryIcon id={c.id} />
-              {c.name}
+              {/* Next to "Next Game?" the name says what it does (Rik, 2026-12-31). */}
+              {c.id === "players" && config?.route2 ? "Add players" : c.name}
             </button>
+            {c.id === "players" && config?.route2 && (
+              <button
+                className={`nav ${roundUi && !step && !terms ? "on" : ""}`}
+                onClick={() => {
+                  setProd(null);
+                  setStep(null);
+                  setTerms(null);
+                  setChatOpen(false);
+                  setRoundSale(null);
+                  // Always starts at the groups; the key makes a second tap start over.
+                  setRoundKey((k) => k + 1);
+                  setRoundUi({ recipient: null, players: 4, date: null, offer: null });
+                }}
+              >
+                <NextGameIcon />
+                Next Game?
+              </button>
+            )}
+            </Fragment>
           ))}
           {config?.tips && !host.test && (
             <button
-              className={`nav ${view === "tip" && !step && !terms ? "on" : ""}`}
+              className={`nav ${view === "tip" && !step && !terms && !roundUi ? "on" : ""}`}
               onClick={() => {
                 setView("tip");
                 setProd(null);
@@ -1400,7 +1410,7 @@ export default function HostApp() {
           )}
           {config?.pickup && (
             <button
-              className={`nav ${view === "pickup" && !step && !terms ? "on" : ""}`}
+              className={`nav ${view === "pickup" && !step && !terms && !roundUi ? "on" : ""}`}
               onClick={() => {
                 setView("pickup");
                 setProd(null);
@@ -1416,7 +1426,7 @@ export default function HostApp() {
           )}
           {/* "Payment" header + cart summary are one block that opens the cart / checkout (Rik, 2026-12-09). */}
           <button
-            className={`paybox ${cartCount ? "has" : ""} ${view === "cart" && !step ? "on" : ""}`}
+            className={`paybox ${cartCount ? "has" : ""} ${view === "cart" && !step && !roundUi ? "on" : ""}`}
             onClick={() => {
               setView("cart");
               setProd(null);
@@ -3157,8 +3167,6 @@ function SoldOutModal({ name, variant, onCancel, onReport }: { name: string; var
   );
 }
 
-/** Groups shown under "Nog een ronde?" before "Toon alle". */
-const ROUND_LIST = 6;
 type PlayersStage = "mode" | "room" | "pick" | "other" | "add" | "mail";
 
 // Players: add players to an existing booking. The price difference comes from the room price
@@ -3170,19 +3178,15 @@ function PlayersView({
   onAdd,
   onDone,
   flash,
-  onRound,
 }: {
   hostId: string;
   location: LocationId;
   onAdd: (line: Omit<CartLine, "qty">) => void;
   onDone: (message: string) => void;
   flash: (t: string, kind?: "ok" | "error") => void;
-  /** "Nog een ronde?" (route 2); missing: switched off. */
-  onRound?: (b: BookingInfo) => void;
 }) {
   const L = useL();
   const ul = useUiLang();
-  const [allRounds, setAllRounds] = useState(false);
   const [mailing, setMailing] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
@@ -3266,8 +3270,6 @@ function PlayersView({
     }
   }
 
-  // "Nog een ronde?": groups that played or are playing, the latest first.
-  const played = [...(list ?? [])].filter((b) => b.when !== "next").sort((a, b) => b.start.localeCompare(a.start));
   let title = L("Spelers toevoegen", "Add players");
   let body: React.ReactNode = null;
   if (stage === "mode")
@@ -3298,29 +3300,6 @@ function PlayersView({
             {L("Verstuur mail opnieuw", "Send email again")}
           </button>
         </div>
-        {onRound && !!played.length && (
-          <section className="rd-list">
-            <h2>{L("Nog een ronde?", "One more round?")}</h2>
-            {(allRounds ? played : played.slice(0, ROUND_LIST)).map((b) => (
-              <button key={b.ref} className="guest" onClick={() => onRound(b)}>
-                <span className="t">{hm(b.start)}</span>
-                <span>
-                  <b>{b.room}</b> · {b.when === "now" ? L("speelt nu", "playing now") : L("net klaar", "finished")}
-                  <br />
-                  <span className="e">
-                    {b.shortName} · {b.players} {L("spelers", "players")}
-                  </span>
-                </span>
-                <span className="tag now">{L("Nog een ronde?", "One more round?")}</span>
-              </button>
-            ))}
-            {!allRounds && played.length > ROUND_LIST && (
-              <button className="linkbtn" onClick={() => setAllRounds(true)}>
-                {L(`Toon alle ${played.length} groepen`, `Show all ${played.length} groups`)}
-              </button>
-            )}
-          </section>
-        )}
       </>
     );
   if (stage === "mail") {
@@ -3858,6 +3837,15 @@ function PickupView({ hostId, flash }: { hostId: string; flash: (t: string, kind
         </button>
       ))}
     </>
+  );
+}
+
+function NextGameIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M20 12a8 8 0 1 1-2.6-5.9L20 8.5M20 4v4.5h-4.5" />
+      <path d="M10.5 9.3v5.4l4.3-2.7z" />
+    </svg>
   );
 }
 

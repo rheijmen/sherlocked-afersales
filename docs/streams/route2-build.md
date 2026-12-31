@@ -4,8 +4,14 @@ Built after `upsell.md` section 8 (start at 8.9). Off by default: nothing change
 Built against recorded shapes and a fake Quinbook. **No live booking, coupon or payment was made for this build.**
 
 ## What the host does
-Players, a group under "Nog een ronde?", then guest, players, day and time. The guest reads the price on the offer
-screen, the host taps Book, the guest pays on the Solo. "Later" goes up to 42 days ahead.
+Menu item "Next Game?" (Rik, 2026-12-31), right under "Add players" (the name of "Players" while the switch is on).
+It opens the groups that are playing or just finished, the latest first; "Another email address" takes any guest.
+Then a day and a time, the offer screen for the guest, Book, and the guest pays on the Solo.
+
+The date picker works like Reschedule in the booking portal (Rik, 2026-12-31): month chips, a strip of days with
+arrows, a calendar. Differences, because of the iPad: four rooms at once, one row per room, and the usual price is
+said once per room; a time with another price shows it on its tile. 42 days ahead. The first 7 days are read at once,
+a later day when it is tapped, so only days already read can be dimmed for having no time.
 
 ## How a sale runs
 1. The server reads the slot, price and roster again. Gone, no host or another price: back to the screen, nothing made.
