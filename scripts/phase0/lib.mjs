@@ -138,6 +138,7 @@ export async function api(method, apiPath, body = undefined, opts = {}) {
   const env = loadEnv();
   const tok = await getToken();
   const headers = { Authorization: `Bearer ${tok.access_token}`, Accept: "application/json" };
+  if (opts.headers) Object.assign(headers, opts.headers);
   const init = { method, headers };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
