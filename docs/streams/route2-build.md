@@ -10,7 +10,8 @@ Then a day and a time, the offer screen for the guest, Book, and the guest pays 
 
 The date picker works like Reschedule in the booking portal (Rik, 2026-12-31): month chips, a strip of days with
 arrows, a calendar. Differences, because of the iPad: four rooms at once, one row per room, and the usual price is
-said once per room; a time with another price shows it on its tile. 42 days ahead. The first 7 days are read at once,
+said once per room; a time with another price shows it on its tile. The logic and layout come from the portal, the
+look from this app: only its own tiles, panels and buttons (Rik, 2026-12-31). 42 days ahead. The first 7 days are read at once,
 a later day when it is tapped, so only days already read can be dimmed for having no time.
 
 ## How a sale runs

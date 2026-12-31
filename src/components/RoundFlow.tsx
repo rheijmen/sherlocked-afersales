@@ -140,15 +140,15 @@ export function RoundFlow(props: {
     return (
       <div className="rd-guest" role="dialog" aria-label={room}>
         <div className="rd-col">
-          <div className="rd-k">{isToday ? "One more round?" : "Come back for another one?"}</div>
+          <div className="note">{isToday ? "One more round?" : "Come back for another one?"}</div>
           <h1>Your next game</h1>
-          <section className="rd-panel rd-two">
+          <section className="panel rd-two">
             <div>
               <h2>{room}</h2>
               <p className="rd-when">
                 {isToday ? "Today" : dayLabel(slot.start.slice(0, 10), "en")} · {time(slot.start)}
               </p>
-              {isToday && <p className="mut">{inEn(Math.max(0, minutesUntil(slot.start)))}</p>}
+              {isToday && <p className="note">{inEn(Math.max(0, minutesUntil(slot.start)))}</p>}
             </div>
             <Stepper
               n={k}
@@ -158,19 +158,19 @@ export function RoundFlow(props: {
               onChange={(players) => setUi({ ...ui, players, offer: { room, slot } })}
             />
           </section>
-          <section className="rd-panel rd-total">
+          <section className="panel rd-two rd-total">
             <span>Total</span>
             <span className="amt">{p && <Price list={p.listCents} price={price} lang="en" />}</span>
           </section>
           {newPriceCents !== undefined && <p className="rd-new">The price has changed. This is the new price.</p>}
           <button
-            className="rd-pillbtn gold"
+            className="go"
             disabled={!p}
             onClick={() => props.onBook({ line: { type: "round", slotId: slot.id, start: slot.start, players: k, priceCents: price }, room, recipient: ui.recipient! })}
           >
             Book
           </button>
-          <button className="rd-pillbtn" onClick={() => setUi({ ...ui, offer: null })}>
+          <button className="ghost" onClick={() => setUi({ ...ui, offer: null })}>
             Other time
           </button>
         </div>
@@ -197,10 +197,10 @@ export function RoundFlow(props: {
       { when: "now", title: L("Speelt nu", "Playing now") },
     ].map((x) => ({ ...x, list: all.filter((g) => g.when === x.when).sort((a, b) => b.start.localeCompare(a.start)) }));
     return (
-      <div className="rd">
-        <div className="rd-head">
+      <>
+        <div className="top">
           <h1>Next Game?</h1>
-          <button className="rd-chip" onClick={() => setStage("email")}>
+          <button className="back" onClick={() => setStage("email")}>
             {L("Ander e-mailadres", "Another email address")}
           </button>
         </div>
@@ -210,19 +210,19 @@ export function RoundFlow(props: {
           (x) =>
             !!x.list.length && (
               <section key={x.when}>
-                <p className="rd-eye">{x.title}</p>
-                <div className="rd-groups">
+                <p className="grp">{x.title}</p>
+                <div className="grid">
                   {x.list.map((g) => (
                     <button
                       key={g.ref}
-                      className="rd-group"
+                      className="tile choice"
                       onClick={() => {
                         setUi({ ...ui, recipient: { type: "guest", guest: g }, players: g.players ?? ui.players });
                         setStage("pick");
                       }}
                     >
                       <b>{g.room}</b>
-                      <span>
+                      <span className="sub">
                         {new Date(g.start).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })} · {g.shortName}
                         {g.players ? ` · ${g.players} ${L("spelers", "players")}` : ""}
                       </span>
@@ -232,7 +232,7 @@ export function RoundFlow(props: {
               </section>
             ),
         )}
-      </div>
+      </>
     );
   }
   if (stage === "email") {
@@ -273,10 +273,10 @@ export function RoundFlow(props: {
   const months = all.filter((d, i) => i === 0 || d.endsWith("-01"));
   return (
     <div className="rd">
-      <div className="rd-panel rd-who">
+      <div className="panel rd-two rd-who">
         <div>
           <h2>{who?.name}</h2>
-          <p className="mut">
+          <p className="note">
             {ui.recipient?.type === "guest" ? `${ui.recipient.guest.room} · ` : ""}
             {who?.mail}
           </p>
@@ -284,21 +284,23 @@ export function RoundFlow(props: {
         <Stepper n={n} min={min} max={max} label={[L("spelers", "players"), L("Minder spelers", "Fewer players"), L("Meer spelers", "More players")]} onChange={(k) => setUi({ ...ui, players: k })} />
       </div>
 
-      <p className="rd-eye">{L("Kies een datum en tijd", "Find a date and time")}</p>
-      <div className="rd-bar">
-        {months.map((m) => (
-          <button key={m} className={`rd-chip up ${m.slice(0, 7) === date.slice(0, 7) ? "on" : ""}`} aria-pressed={m.slice(0, 7) === date.slice(0, 7)} onClick={() => pickDate(m)}>
-            {part(m, lang, { month: "short" })}
-          </button>
-        ))}
-        <button className="rd-chip rd-right" onClick={() => setCalendar(true)}>
+      <p className="grp">{L("Kies een datum en tijd", "Find a date and time")}</p>
+      <div className="rd-two">
+        <div className="lang">
+          {months.map((m) => (
+            <button key={m} className={m.slice(0, 7) === date.slice(0, 7) ? "on" : ""} aria-pressed={m.slice(0, 7) === date.slice(0, 7)} onClick={() => pickDate(m)}>
+              {part(m, lang, { month: "short" })}
+            </button>
+          ))}
+        </div>
+        <button className="back rd-calbtn" onClick={() => setCalendar(true)}>
           <CalendarIcon />
           {L("Kalender", "Calendar")}
         </button>
       </div>
       <DayStrip dates={all} active={date} lang={lang} today={today} empty={(d) => !!days[d] && !fits(days[d], n)} onPick={pickDate} />
 
-      <p className="rd-eye">
+      <p className="grp">
         {L("Tijden op", "Available on")} <b>{longDay(date, lang)}</b>
       </p>
       {problem ? (
@@ -336,7 +338,7 @@ export function RoundFlow(props: {
                       const soon = date === today ? Math.max(0, minutesUntil(x.start)) : null;
                       const other = usual && x.prices[n].priceCents !== usual.priceCents;
                       return (
-                        <button key={`${x.id}${x.start}`} className="rd-time" onClick={() => setUi({ ...ui, players: n, date, offer: { room: r.room, slot: x } })}>
+                        <button key={`${x.id}${x.start}`} className="size rd-time" onClick={() => setUi({ ...ui, players: n, date, offer: { room: r.room, slot: x } })}>
                           {time(x.start)}
                           {other ? <small>{eur(x.prices[n].priceCents, lang)}</small> : soon !== null && soon < 120 && <small>{lang === "en" ? inEn(soon) : inNl(soon)}</small>}
                         </button>
@@ -350,7 +352,7 @@ export function RoundFlow(props: {
         </div>
       )}
       <button
-        className="rd-pillbtn small"
+        className="ghost rd-other"
         onClick={() => {
           props.loadGuests();
           setUi({ ...ui, recipient: null, date: null, offer: null });
@@ -371,13 +373,13 @@ export function RoundFlow(props: {
                 <span key={`x${i}`} />
               ))}
               {all.map((d, i) => (
-                <button key={d} className={`rd-cd ${d === date ? "on" : ""}`} aria-label={longDay(d, lang)} onClick={() => pickDate(d)}>
+                <button key={d} className={`size rd-cd ${d === date ? "on" : ""}`} aria-label={longDay(d, lang)} onClick={() => pickDate(d)}>
                   {Number(d.slice(8))}
                   {(i === 0 || d.endsWith("-01")) && <small>{part(d, lang, { month: "short" })}</small>}
                 </button>
               ))}
             </div>
-            <button className="rd-pillbtn" onClick={() => setCalendar(false)}>
+            <button className="ghost" onClick={() => setCalendar(false)}>
               {L("Sluiten", "Close")}
             </button>
           </div>
@@ -403,19 +405,19 @@ function DayStrip({ dates, active, today, lang, empty, onPick }: { dates: string
   const move = (dir: 1 | -1) => strip.current?.scrollBy({ left: dir * strip.current.clientWidth * 0.8, behavior: "smooth" });
   return (
     <div className="rd-strip">
-      <button className="rd-arrow" aria-label={L("Eerdere dagen", "Earlier days")} onClick={() => move(-1)}>
+      <button className="qb" aria-label={L("Eerdere dagen", "Earlier days")} onClick={() => move(-1)}>
         ‹
       </button>
       <div className="rd-days" ref={strip}>
         {dates.map((d) => (
-          <button key={d} ref={d === active ? chip : undefined} className={`rd-day ${d === active ? "on" : ""} ${empty(d) ? "none" : ""}`} aria-pressed={d === active} onClick={() => onPick(d)}>
-            <small className="up">{d === today ? L("Vandaag", "Today") : part(d, lang, { weekday: "short" })}</small>
+          <button key={d} ref={d === active ? chip : undefined} className={`size rd-day ${d === active ? "on" : ""} ${empty(d) ? "off" : ""}`} aria-pressed={d === active} onClick={() => onPick(d)}>
+            <small>{d === today ? L("Vandaag", "Today") : part(d, lang, { weekday: "short" })}</small>
             <b>{Number(d.slice(8))}</b>
             <small>{part(d, lang, { month: "short" })}</small>
           </button>
         ))}
       </div>
-      <button className="rd-arrow" aria-label={L("Latere dagen", "Later days")} onClick={() => move(1)}>
+      <button className="qb" aria-label={L("Latere dagen", "Later days")} onClick={() => move(1)}>
         ›
       </button>
     </div>
