@@ -42,6 +42,7 @@ vi.mock("@/lib/quinbook/client", async () => {
       const perc = own || (qb.cartCoupon && !err.length ? 15 : 0);
       return { totalPrice: (list * (100 - perc)) / 100, totalDiscount: (list * perc) / 100, items: [{ couponErrors: err }] };
     }
+    if (path === "/v2/order/cart/55") return { iCart: 55, items: [{ iCartItem: 1, ...qb.cart }] };
     if (path.startsWith("/v2/order?")) return [...qb.orders].map(([iOrder, o]) => ({ iOrder, cancelled: o.cancelled, orderItems: [{ iEvent: o.iEvent }], customer: { iCustomer: 1, emailAddress: "x@example.com" } }));
     const m = /^\/v2\/order\/(\d+)$/.exec(path);
     if (m) return { iOrder: Number(m[1]), orderNumber: `Q-${m[1]}`, ...structuredClone(qb.orders.get(Number(m[1]))!) };
@@ -57,7 +58,7 @@ vi.mock("@/lib/quinbook/client", async () => {
         qb.coupons.set(id, { disabled: false, body: body as Record<string, unknown> });
         return { iCoupon: id };
       }
-      if (path === "/v2/order/cart/items") return (qb.cart = body as Record<string, unknown>), { iCart: 55 };
+      if (path === "/v2/order/cart/items") return (qb.cart = body as Record<string, unknown>), { iCart: 55, items: [{ iCartItem: 1, ...qb.cart }] };
       if (/cart\/55\/coupons$/.test(path)) return (qb.cartCoupon = (body as { iCoupon: number }).iCoupon), {};
       if (/cart\/55\/checkout$/.test(path)) {
         const id = 9000 + qb.orders.size;

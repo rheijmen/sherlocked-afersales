@@ -8,6 +8,7 @@ import { ROUND_DISCOUNT_PERCENT, ROUND_MAX_DAYS, type RoundDay, type RoundLineIn
 import { RoundStopped } from "@/lib/order/types";
 import { amsterdamToIso } from "./bookings";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
+import { assertOwnCart, openOwnCart, withCartLock } from "./own-cart";
 import { sendConfirmation } from "./confirmation";
 
 // Route 2 against Quinbook (docs/streams/upsell.md 8.3 and 8.5). Reading: calendar + pool prices + L1nda roster.
@@ -157,32 +158,33 @@ export async function reserveRound(input: RoundBookInput, progress: RoundProgres
       if (!iCoupon) throw new RoundStopped({ reason: "coupon_failed" });
       await progress({ iCoupon });
     }
-    const cart = data<{ iCart?: number }>(
-      await quinbookWrite("POST", "/v2/order/cart/items", { iSku: plan.iSku, quantity: plan.players, iEvent: plan.iEvent, iEventSlot: plan.iEventSlot, slotStart: plan.start, slotEnd: plan.end }),
-    );
-    const iCart = cart?.iCart;
-    if (!iCart) throw new Error("Quinbook returned no cart");
-    await progress({ iCart });
-    if (iCoupon) await quinbookWrite("POST", `/v2/order/cart/${iCart}/coupons`, { iCoupon });
-    const check = checkCalculation(data(await quinbookGet(`/v2/order/cart/${iCart}/calculate`)), plan);
-    if (!check.ok) throw new RoundStopped(check);
+    // One cart at a time, and only our own line in it (own-cart.ts).
+    return await withCartLock(async () => {
+      const line = { iSku: plan.iSku, quantity: plan.players };
+      const iCart = await openOwnCart({ ...line, iEvent: plan.iEvent, iEventSlot: plan.iEventSlot, slotStart: plan.start, slotEnd: plan.end });
+      await progress({ iCart });
+      if (iCoupon) await quinbookWrite("POST", `/v2/order/cart/${iCart}/coupons`, { iCoupon });
+      const check = checkCalculation(data(await quinbookGet(`/v2/order/cart/${iCart}/calculate`)), plan);
+      if (!check.ok) throw new RoundStopped(check);
+      await assertOwnCart(iCart, [line]);
 
-    await progress({ checkoutAt: input.now.toISOString() });
-    const order = data<{ iOrder?: number; orderNumber?: string }>(
-      await quinbookWrite(
-        "POST",
-        `/v2/order/cart/${iCart}/checkout`,
-        { customer: input.customer, paymentHandler: "onsite", silent: true, internalInfo: `${input.test ? "TEST " : ""}Beurs route 2, sale ${saleId}, host ${input.hostName}` },
-        `checkout-${saleId}`,
-      ).catch(async (e) => {
-        // Refused: no order was made, so there is nothing to look for later.
-        if (refused(e)) await progress({ checkoutAt: undefined });
-        throw e;
-      }),
-    );
-    if (!order?.iOrder) throw new Error("Quinbook returned no order");
-    await progress({ orderId: order.iOrder, orderNumber: order.orderNumber ?? null });
-    return { orderId: order.iOrder };
+      await progress({ checkoutAt: input.now.toISOString() });
+      const order = data<{ iOrder?: number; orderNumber?: string }>(
+        await quinbookWrite(
+          "POST",
+          `/v2/order/cart/${iCart}/checkout`,
+          { customer: input.customer, paymentHandler: "onsite", silent: true, internalInfo: `${input.test ? "TEST " : ""}Beurs route 2, sale ${saleId}, host ${input.hostName}` },
+          `checkout-${saleId}`,
+        ).catch(async (e) => {
+          // Refused: no order was made, so there is nothing to look for later.
+          if (refused(e)) await progress({ checkoutAt: undefined });
+          throw e;
+        }),
+      );
+      if (!order?.iOrder) throw new Error("Quinbook returned no order");
+      await progress({ orderId: order.iOrder, orderNumber: order.orderNumber ?? null });
+      return { orderId: order.iOrder };
+    });
   } catch (e) {
     if (e instanceof RoundStopped) throw e;
     // Only status and path: a request body could hold guest data.

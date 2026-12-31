@@ -47,11 +47,12 @@ No schema change.
 - P16, the cancel-and-reopen timing on a real slot, and any real iPad.
 
 ## Known gaps
-- **Shared cart, also in the live app**: `POST /v2/order/cart/items` without `iCart` adds to the most recent open cart of our API
-  account; only when there is none it makes a new one (documented by Quinbook; seen live 2026-12-31: two calls at the same moment
-  gave one cart with both items). Two sales in the same second, or a cart left behind by a failed checkout, can end up in one
-  order. A round is protected by the price check (it stops before the card). A product sale (`orders.ts` book()) has no such
-  check and books after the payment. Not fixed yet.
+- **Shared cart (fixed on this branch, 2026-12-31)**: `POST /v2/order/cart/items` without `iCart` adds to the most recent open cart of
+  our API user; only when there is none it makes a new one, and no call forces a new one (`iCart` 0, null, -1 and `POST /v2/order/cart`
+  tried live). Two sales in the same second could end up in one order. Now (`src/lib/quinbook/own-cart.ts`): one cart at a time over
+  all tablets (lock in the OS database, no schema change), and a cart must hold only the sale's own lines, else the line is taken out
+  and tried again. Seen live with two simultaneous carts without the lock: each got its own. The lock was tested on a local Postgres,
+  not on the OS database. Looked back at 8 to 31 December: 16 shop orders of the app, each with one line and paid = total, so no mix.
 - A coupon whose create answer got lost stays in Quinbook: one-time and with an end date.
 - A crash between starting the Solo and storing the checkout id cannot be checked at SumUp (same as other sales).
 - A slot that was just released can stay hidden for up to 20 seconds (calendar cache).

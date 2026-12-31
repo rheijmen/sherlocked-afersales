@@ -3,15 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // R3 (Rik approved 2026-12-15): a voucher to "Ander e-mailadres". Quinbook mocked: never called live.
 const calls: { method: string; path: string; body?: unknown }[] = [];
 let searchRows: unknown[] = [];
+let cartLines: unknown[] = [];
 vi.mock("@/lib/quinbook/client", () => ({
   quinbookGet: async (path: string) => {
     calls.push({ method: "GET", path });
     if (path.startsWith("/v2/order?search=")) return { items: searchRows };
+    if (path === "/v2/order/cart/9") return { iCart: 9, items: cartLines };
     return { iOrder: 555, orderNumber: "TEST-555" };
   },
   quinbookWrite: async (method: string, path: string, body: unknown) => {
     calls.push({ method, path, body });
-    if (path === "/v2/order/cart/items") return { iCart: 9 };
+    if (path === "/v2/order/cart/items") return { iCart: 9, items: (cartLines = [...(((body as { iCart?: number }).iCart && cartLines) || []), body]) };
     if (path.endsWith("/checkout")) return { iOrder: 555, iCustomer: 7000001 };
     return {};
   },
