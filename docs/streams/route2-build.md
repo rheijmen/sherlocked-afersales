@@ -41,12 +41,17 @@ No schema change.
 - P17: the payment of a slot sold at its own discount. Booking, price and cancel are proven (2026-12-31, upsell.md 8.6).
 - P18: a coupon booking whose slot later got its own discount. Adding players to a slot-discount booking is proven (same run).
 - P8: fixed in code, tested step by step on a live order but not as one run: checkout stays silent, after the payment the app
-  lifts `silent` and resends (`src/lib/quinbook/confirmation.ts`). The guest gets two mails; one is nicer, see upsell.md 8.6.
+  lifts `silent` and resends (`src/lib/quinbook/confirmation.ts`). The guest gets two mails; no way to one mail found, see upsell.md 8.6.
 - "Verstuur mail opnieuw" uses the same function, because Players checks out silently too. Not tested on a players booking.
 - P12: one card payment over two orders. Until then a round and products are two payments.
 - P16, the cancel-and-reopen timing on a real slot, and any real iPad.
 
 ## Known gaps
+- **Shared cart, also in the live app**: `POST /v2/order/cart/items` without `iCart` adds to the most recent open cart of our API
+  account; only when there is none it makes a new one (documented by Quinbook; seen live 2026-12-31: two calls at the same moment
+  gave one cart with both items). Two sales in the same second, or a cart left behind by a failed checkout, can end up in one
+  order. A round is protected by the price check (it stops before the card). A product sale (`orders.ts` book()) has no such
+  check and books after the payment. Not fixed yet.
 - A coupon whose create answer got lost stays in Quinbook: one-time and with an end date.
 - A crash between starting the Solo and storing the checkout id cannot be checked at SumUp (same as other sales).
 - A slot that was just released can stay hidden for up to 20 seconds (calendar cache).
