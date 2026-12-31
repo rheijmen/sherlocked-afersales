@@ -47,15 +47,22 @@ beforeEach(() => vi.resetModules());
 afterEach(() => vi.unstubAllEnvs());
 
 describe("device gate", () => {
-  it("answers 401 on every API route without a cookie (live), except /api/enrol and GET /api/readers/status (OS, own secret)", async () => {
+  it("answers 401 on every API route without a cookie (live), except /api/enrol, GET /api/readers/status (OS, own secret) and GET /api/cron/rounds (Vercel, own secret)", async () => {
     liveEnv();
     const routes = apiRoutes();
     expect(routes.length).toBeGreaterThan(10);
     expect(routes).toContain("/api/readers/status");
     for (const r of routes) {
       const res = await callProxy(r);
-      if (r === "/api/enrol" || r === "/api/readers/status") expect(passed(res)).toBe(true);
+      if (r === "/api/enrol" || r === "/api/readers/status" || r === "/api/cron/rounds") expect(passed(res)).toBe(true);
       else expect([r, res.status]).toEqual([r, 401]);
+    }
+    // Past the proxy, the schedule route refuses by itself: without the secret, and when none is configured.
+    const { GET } = await import("@/app/api/cron/rounds/route");
+    for (const secret of ["test-cron-secret-123", ""]) {
+      vi.stubEnv("CRON_SECRET", secret);
+      expect((await GET(new Request("https://beurs.example/api/cron/rounds"))).status).toBe(401);
+      expect((await GET(new Request("https://beurs.example/api/cron/rounds", { headers: { authorization: "Bearer wrong" } }))).status).toBe(401);
     }
   });
 

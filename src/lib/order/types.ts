@@ -1,6 +1,7 @@
 import type { LocationId } from "@/config/app";
 import type { CartLineInput, QuotedLine, QuoteProblem } from "./quote";
 import type { InvoiceRequest, InvoiceState } from "./invoice";
+import type { RoundLineInput, RoundPlan, RoundQuote, RoundState, RoundStop } from "@/lib/rounds/types";
 
 /** email: "Ander e-mailadres"; name is required for R3 (the new Quinbook customer). */
 export type Recipient = { type: "guest"; guestRef: string } | { type: "email"; email: string; name?: string };
@@ -71,6 +72,8 @@ export type Sale = {
   /** When the payment was confirmed (OS sold_at). */
   paidAt?: string | null;
   order: { orderId: number; orderNumber: string | null } | null;
+  /** "Nog een ronde" sales only: booked in Quinbook BEFORE the payment; what exists there so far. */
+  round?: RoundState | null;
   vouchers: IssuedVoucher[];
   lastError: string | null;
 };
@@ -110,7 +113,31 @@ export type NotBookableReason =
   | "voucher_needs_booked_guest" // voucher to "another email" while R3 (VOUCHER_TO_EMAIL_ENABLED) is off
   | "walkin_not_configured" // R2 on but QUINBOOK_WALKIN_CUSTOMER_ID unset
   | "players_not_bookable" // PLAYERS_ENABLED off
-  | "players_mixed"; // players together with another booking line (one players line per sale, tip allowed)
+  | "players_mixed" // players together with another booking line (one players line per sale, tip allowed)
+  | "round_not_bookable" // ROUTE2_ENABLED off
+  | "round_mixed"; // a round is a sale of its own (tip allowed) until one payment over two orders is proven (P12)
+
+/**
+ * "Nog een ronde" (docs/streams/upsell.md section 8). The slot is booked before the payment, so it can never
+ * be paid and then turn out to be taken. `progress` stores each step before the next one starts.
+ */
+export interface RoundBooker {
+  enabled: boolean;
+  quote(line: RoundLineInput): Promise<RoundQuote>;
+  /** Coupon, cart, price check, checkout. Throws RoundStopped. */
+  reserve(sale: Sale, plan: RoundPlan, progress: (patch: Partial<RoundState>) => Promise<void>): Promise<void>;
+  /** Cancel the unpaid order and disable the coupon. Throws while anything is still open. */
+  release(sale: Sale, plan: RoundPlan, reason: string, progress: (patch: Partial<RoundState>) => Promise<void>): Promise<void>;
+  /** Payment record on the order, then the confirmation mail. */
+  confirm(input: { saleId: string; orderId: number; amountCents: number; transactionCode: string }): Promise<{ orderNumber: string | null; mail: "sent" | "failed" }>;
+}
+
+export class RoundStopped extends Error {
+  constructor(public stop: RoundStop) {
+    super(`round_${stop.reason}`);
+    this.name = "RoundStopped";
+  }
+}
 
 export interface OrderBooker {
   book(input: BookOrderInput): Promise<BookedOrder>;
@@ -160,6 +187,8 @@ export interface SaleLog {
   findByClientSaleId(clientSaleId: string): Promise<Sale | null>;
   /** Booked sales of this host whose invoice is still pending or failed (the login notice). Optional for fakes. */
   openInvoices?(hostId: string): Promise<Sale[]>;
+  /** Round sales started before this ISO time that are not finished or not cleaned up (the sweep). */
+  openRounds?(before: string): Promise<Sale[]>;
 }
 
 /** Resolves a guest button (masked on the tablet) to the real email, server-side. */
@@ -177,6 +206,8 @@ export type StartSaleResult =
   /** Total above the SumUp safety cap (SUMUP_MAX_AMOUNT_CENTS): refused before anything is logged or written. */
   | { ok: false; error: "above_cap"; capCents: number }
   | { ok: false; error: "payment_misconfigured" }
+  /** "Nog een ronde": the booking could not be made; nothing was charged and whatever was made is undone. */
+  | ({ ok: false; error: "round_failed" } & RoundStop)
   /** "Factuur mailen naar...": switched off, nothing to invoice (tip only), or a field is invalid. */
   | { ok: false; error: "invoice_disabled" | "invoice_not_possible" | "invoice_email" | "invoice_vat" | "invoice_country" | "invoice_field" }
   | { ok: false; error: "reader_offline" | "reader_busy" };
