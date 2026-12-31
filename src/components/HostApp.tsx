@@ -3144,8 +3144,8 @@ function PlayersView({
         </div>
         <div className="panel managetip">
           <div>
-            <b>{L("Gasten kunnen dit ook zelf, tot het einde van de dag", "Guests can do this themselves too, until the end of the day")}</b>
-            <p>{L("Met “Manage my booking” in hun bevestigingsmail. Mail kwijt? Stuur hem opnieuw.", "With “Manage my booking” in their confirmation email. Lost it? Send it again.")}</p>
+            <b>{L("Via Manage my booking kan de gast zelf wijzigingen aanbrengen zoals het aantal spelers veranderen.", "With Manage my booking guests can make changes themselves, such as changing the number of players.")}</b>
+            <p>{L("De link staat in de bevestigingsmail. Mail kwijt? Stuur hem opnieuw.", "The link is in the confirmation email. Lost it? Send it again.")}</p>
           </div>
           <button className="ghost" onClick={() => setStage("mail")}>
             {L("Verstuur mail opnieuw", "Send email again")}

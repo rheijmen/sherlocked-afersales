@@ -123,7 +123,7 @@ export function soloAlert(light: SoloLight | null, hasReader: boolean, L: L): [s
     case "unpaired":
       return [L("Solo niet meer gekoppeld", "Solo no longer paired"), L("Tik om te kiezen", "Tap to choose")];
     default:
-      return hasReader ? [L("Solo niet verbonden", "Solo not connected"), L("Tik voor hulp", "Tap for help")] : [L("SumUp is niet gekozen", "SumUp is not chosen"), L("Tik om te kiezen", "Tap to choose")];
+      return hasReader ? [L("Solo niet verbonden", "Solo not connected"), L("Tik voor hulp", "Tap for help")] : [L("SumUp storing", "SumUp problem"), L("Tik om te wijzigen", "Tap to change")];
   }
 }
 
