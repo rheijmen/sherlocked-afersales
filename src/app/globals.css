@@ -423,3 +423,14 @@ input.codedisplay::placeholder{color:var(--line)}
 .soloalert b{font-size:15px}
 .soloalert.red{border-color:#e5484d}.soloalert.red b{color:#ff7b7f}
 .soloalert.orange{border-color:#e8912d}.soloalert.orange b{color:#f0a64f}
+
+/* One-time introduction of the room prices and NL | EN (Rik, 2026-12-30): dim all but the real buttons. */
+.introdim{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:5}
+.introring{position:fixed;border:3px solid var(--gold2);border-radius:16px;pointer-events:none;z-index:5}
+.introcard{position:fixed;right:max(16px,env(safe-area-inset-right));width:min(440px,calc(100vw - 32px));max-height:60vh;overflow:auto;z-index:5;border-color:var(--gold);padding:22px}
+.introcard p{margin:14px 0 0;color:var(--mut);font-size:17px}.introcard p b{display:block;color:var(--ink);font-size:18px}
+.introcard .row{display:flex;align-items:center;justify-content:flex-end;gap:14px;margin-top:20px}.introcard .row .note{margin-right:auto;font-size:15px}
+
+/* Players: "Manage my booking" tip with the resend button (Rik, 2026-12-30). */
+.managetip{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;max-width:900px;margin-top:20px}
+.managetip>div{flex:1 1 300px}.managetip p{margin:4px 0 0;color:var(--mut)}.managetip .ghost{min-height:52px}

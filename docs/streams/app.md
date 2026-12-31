@@ -555,9 +555,37 @@ the earlier rule (low battery + silent = red) blinked red on that iPad.
   low reading stays green without an alarm; the Solo modal shows "Laatste meting: 1.8% om 09:26" and
   "Kijk op de Solo", the Solo list "Gemeten: 09:26" and "Kijk op de Solo". Red stays for OFFLINE,
   unpaired, no Solo chosen and iPad offline. (Age text and list refresh from PR #24.)
+- The time of the reading now stands with every battery level, also a recent one. Before, only a reading
+  older than 30 minutes had it, so one Solo in the list showed a time and the other did not (Rik asked why).
+  "Kijk op de Solo" and the light still follow the 30-minute rule.
 - The open Solo list re-reads itself every 10 seconds.
 - Not built: contacting the Solo through Get Reader Settings (PR #24's askReaderStatus). Read-only probe,
   2026-12-30 12:41Z: GET settings answered 200 in about 0.9 s for both Solos, but the status did not
   change (Vault-Architect last_activity stayed 10:28:58Z at +1, +6, +17 and +62 s). SumUp documents that an
   offline Solo returns its last saved settings (404 only when none are saved), so a 200 is no proof of
   life either. Off-Solo behaviour not tested (no Solo was off).
+
+## One-time introduction: room prices and NL | EN (Rik, 2026-12-30)
+
+Hosts asked where to find the room prices; they were there, top right on the voucher screen. Rik: show it once.
+
+- `src/components/PricesIntro.tsx`: on a host's first login the screen dims except for the two real buttons,
+  with a short card below. The buttons stay tappable (prices open, NL | EN also switches the card). Only
+  "Duidelijk" closes it for good; an idle logout before that shows it again next time.
+- Every host gets it once, also hosts who already used the app. Stored as `pricesIntroSeen` in
+  `host-prefs.ts`, so once per host per iPad, like language and theme.
+- It waits for the Solo picker, and shows on the voucher screen only.
+
+## Players: "Manage my booking" tip and "Verstuur mail opnieuw" (Rik, 2026-12-30)
+
+Guests can change their booking themselves through "Manage my booking" in the confirmation email.
+
+- Players start screen: a tip with the button "Verstuur mail opnieuw" › today's bookings (playing now first)
+  › one tap sends › back to the Players start screen. The host stays logged in.
+- `POST /api/bookings/resend { hostId, bookingRef }` calls Quinbook `POST /v2/order/{iOrder}/resend-confirmation`
+  (no body; Quinbook uses the booker's address and language). Known host, today's bookings, ORDERS_ENABLED;
+  one mail per order per minute. The booking-portal repo proved the endpoint live on 2026-04-18
+  (docs/quinbook-mail-behaviour.md, scenario D). Not yet run from this app against live Quinbook.
+- What the link allows is the portal's own policy: adding players is open until the end of
+  the game day (booking-portal PR 147, live since 2026-12-31), changing the date
+  only more than 48 hours before.

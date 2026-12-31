@@ -13,7 +13,7 @@ export const LOW_BATTERY_PERCENT = 20;
 export const LOW_BATTERY_CLEAR_PERCENT = 25;
 /**
  * A reading older than this is old: its battery level never makes the light orange or red, and the
- * screens show when it was measured. SumUp documents no heartbeat; read-only samples (2026-12-30,
+ * screens ask to check the Solo when that old level is low. SumUp documents no heartbeat; read-only samples (2026-12-30,
  * docs/streams/app.md "Solo last_activity samples") showed a healthy idle Solo silent for hours, and
  * GET settings does not renew the reading. Silence alone is normal and never alarms.
  */
@@ -55,17 +55,17 @@ export function isRecent(lastActivity: string | null | undefined, now = Date.now
 }
 
 /**
- * When an old reading was taken, in Amsterdam time: "09:26" today, "29-12 09:26" on another day.
- * Null when the reading is recent or its time is unknown: then the percentage stands on its own.
+ * When a reading was taken, in Amsterdam time: "09:26" today, "29-12 09:26" on another day. Shown with
+ * every battery level, also a recent one. Null only when SumUp gave no (valid) time.
  */
-export function oldReadingTime(lastActivity: string | null | undefined, now = Date.now()): string | null {
-  if (!isSilent(lastActivity, now)) return null;
+export function readingTime(lastActivity: string | null | undefined, now = Date.now()): string | null {
+  if (!lastActivity || !Number.isFinite(Date.parse(lastActivity))) return null;
   const parts = (t: number) => {
     const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Amsterdam", hourCycle: "h23", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(t));
     const get = (type: string) => p.find((x) => x.type === type)?.value ?? "";
     return { day: `${get("day")}-${get("month")}`, time: `${get("hour")}:${get("minute")}` };
   };
-  const at = parts(Date.parse(lastActivity as string));
+  const at = parts(Date.parse(lastActivity));
   return at.day === parts(now).day ? at.time : `${at.day} ${at.time}`;
 }
 
@@ -123,7 +123,7 @@ export function soloAlert(light: SoloLight | null, hasReader: boolean, L: L): [s
     case "unpaired":
       return [L("Solo niet meer gekoppeld", "Solo no longer paired"), L("Tik om te kiezen", "Tap to choose")];
     default:
-      return hasReader ? [L("Solo niet verbonden", "Solo not connected"), L("Tik voor hulp", "Tap for help")] : [L("Geen Solo gekozen", "No Solo chosen"), L("Tik om te kiezen", "Tap to choose")];
+      return hasReader ? [L("Solo niet verbonden", "Solo not connected"), L("Tik voor hulp", "Tap for help")] : [L("SumUp storing", "SumUp problem"), L("Tik om te wijzigen", "Tap to change")];
   }
 }
 

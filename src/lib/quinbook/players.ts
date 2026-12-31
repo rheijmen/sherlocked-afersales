@@ -3,6 +3,7 @@ import { playersDelta } from "@/lib/players";
 import { ROOM_EVENTS } from "@/config/app";
 import { amsterdamToIso } from "./bookings";
 import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
+import { planListPricePin, type CalcItem } from "./list-price-add";
 import { DISCOUNT_LOST_MESSAGE, discountLost, matchCartLine, pickRoomItem, PlayersError, roomItems, type QbCartItem, type QbOrder } from "./players-pure";
 import { readRoomLimits } from "./room-limits";
 
@@ -11,6 +12,8 @@ import { readRoomLimits } from "./room-limits";
 //   POST  /v2/order/{iOrder}/to-cart                 -> parallel cart (the order itself is untouched)
 //   PATCH /v2/order/cart/{iCart}/items/{iCartItem}    { quantity: current + k }
 //   GET   /v2/order/cart/{iCart}/calculate            -> new total
+//   A late discount makes that total too low: then PATCH { manualAdjustment } pins the line at the
+//   booking's own total plus the difference in list price, and calculate must confirm it (list-price-add.ts).
 //   delta = new total - order.totalPayed, floored at 0 (discount-bleed guard)
 //   DELETE /v2/order/cart/{iCart} for a preview; keep it for checkout-adopt after payment.
 //
@@ -21,6 +24,8 @@ import { readRoomLimits } from "./room-limits";
 type OrderResponse = {
   iOrder: number;
   orderNumber?: string;
+  /** What the booking costs, euros. */
+  total?: number;
   totalPayed: number;
   /** Discount on the booking (coupon), euros. */
   totalDiscount?: number | string | null;
@@ -31,7 +36,7 @@ type OrderResponse = {
 type OrderItemRaw = { iOrderItem?: number; id?: number; iEvent?: number | string | null; skuName?: string | null; iSku: number; quantity: number; slotStart?: string | null; iEventSlot?: number | null; eventName?: string | null; name?: string | null };
 // Quinbook names line ids iCartItem / iOrderItem, on some responses just id (quinbook stream, 2026-12-16).
 type CartResponse = { iCart: number; items: (Omit<QbCartItem, "iCartItem"> & { iCartItem?: number; id?: number })[] };
-type CalculateResponse = { total: number; totalDiscount?: number | string | null; items?: { couponErrors?: { iCoupon?: number; error?: number }[] | null }[] | null };
+type CalculateResponse = { total: number; totalDiscount?: number | string | null; items?: (CalcItem & { couponErrors?: { iCoupon?: number; error?: number }[] | null })[] | null };
 
 export type LivePlayersDelta = {
   iCart: number | null;
@@ -114,13 +119,31 @@ export async function calculateAddPlayers(input: {
     const cartItems: QbCartItem[] = (cart.items ?? []).map((c) => ({ ...c, iCartItem: Number(c.iCartItem ?? c.id) }));
     const line = matchCartLine(cartItems, room, roomItems(order.items).length === 1);
     if (!Number.isInteger(line.iCartItem) || line.iCartItem <= 0) throw new PlayersError("Quinbook cart line has no id.", "CART_MISMATCH");
-    await quinbookWrite("PATCH", `/v2/order/cart/${cart.iCart}/items/${line.iCartItem}`, { quantity: newQty });
-    const calc = await quinbookGet<CalculateResponse>(`/v2/order/cart/${cart.iCart}/calculate`);
+    const calcPath = `/v2/order/cart/${cart.iCart}/calculate`;
+    const linePath = `/v2/order/cart/${cart.iCart}/items/${line.iCartItem}`;
+    const before = await quinbookGet<CalculateResponse>(calcPath);
+    await quinbookWrite("PATCH", linePath, { quantity: newQty });
+    let calc = await quinbookGet<CalculateResponse>(calcPath);
     // Never charge back a booking's discount (T5): stop before any payment; the cart is deleted below.
     const disc = discountLost(raw, calc);
     if (disc.lost) {
       console.warn("players: blocked, the booking's discount would be lost", { iOrder: order.iOrder, iCart: cart.iCart, ...disc });
       throw new PlayersError(DISCOUNT_LOST_MESSAGE, "DISCOUNT_LOST");
+    }
+    if (typeof raw.total === "number") {
+      const pin = planListPricePin({ orderTotal: raw.total, orderDiscount: disc.orderDiscount, iSku: line.iSku, currentQty: room.quantity, newQty, before, after: calc });
+      if (pin) {
+        await quinbookWrite("PATCH", linePath, {
+          manualAdjustment: pin.linePrice,
+          manualAdjustmentNotice: `Players ${room.quantity} to ${newQty}, After Sales app: normal price difference EUR ${pin.listDiff.toFixed(2)}, no late discount`,
+        });
+        calc = await quinbookGet<CalculateResponse>(calcPath);
+        if (Math.abs(calc.total - pin.targetTotal) > 0.01) throw new Error(`pinned total ${calc.total} is not ${pin.targetTotal}`);
+      } else if (calc.total < raw.total - 0.005) {
+        // More players never make a booking cheaper. No pin possible (coupon): stop, do not give players away.
+        console.warn("players: blocked, the booking would become cheaper", { iOrder: order.iOrder, iCart: cart.iCart, total: raw.total, newTotal: calc.total });
+        throw new PlayersError(DISCOUNT_LOST_MESSAGE, "DISCOUNT_LOST");
+      }
     }
     const newTotalCents = Math.round(calc.total * 100);
     const paidCents = Math.round(order.totalPayed * 100);

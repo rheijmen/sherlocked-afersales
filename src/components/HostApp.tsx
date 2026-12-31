@@ -3,7 +3,7 @@
 import { SoloArt } from "./SoloArt";
 import { SoloSteps } from "./SoloSteps";
 import { SoloStatusContext, useSoloMonitor, useSoloStatus } from "./useSoloStatus";
-import { isLowBattery, isRecent, oldReadingTime, soloAlert, soloLabel, type ReaderLive } from "@/lib/solo-light";
+import { isLowBattery, isRecent, isSilent, readingTime, soloAlert, soloLabel, type ReaderLive } from "@/lib/solo-light";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LOCATIONS,
@@ -32,6 +32,7 @@ import { railLocked } from "@/lib/rail";
 import { failedOutcome } from "@/lib/pay-outcome";
 import { parseEuroCents, TIP_CONFIRM_CENTS, TIP_MAX_CENTS } from "@/lib/order/tip";
 import { HelpModal } from "./HelpModal";
+import { PricesIntro } from "./PricesIntro";
 import { CompanyFields, emptyInvoice, invoiceBody, invoiceCompanyBody, invoiceEmailOk, InvoiceFields, InvoiceStatus, OpenInvoices, type InvoiceForm, type PublicInvoice } from "./Invoice";
 import type { Quote, QuoteProblem } from "@/lib/order/quote";
 import { type BookingInfo, type PlayersQuote } from "@/lib/players";
@@ -208,6 +209,10 @@ export default function HostApp() {
   const [chatOpen, setChatOpen] = useState(false);
   const [chatLog, setChatLog] = useState<number[]>([]);
   const [showPrices, setShowPrices] = useState(false);
+  // One-time introduction of the room prices and NL | EN (Rik, 2026-12-30), per host on this iPad. The ref
+  // also remembers it while the app is open, so blocked storage never shows it again after every sale.
+  const [introOpen, setIntroOpen] = useState(false);
+  const introSeen = useRef(new Set<string>());
   const [confirmOut, setConfirmOut] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -385,6 +390,7 @@ export default function HostApp() {
     setLang(prefs.lang);
     setUiLang(prefs.lang);
     setTheme(prefs.theme);
+    setIntroOpen(!prefs.pricesIntroSeen && !introSeen.current.has(h.id));
     void refresh(); // fresh prices, stock and items for every shift
     void fetchGuests(); // warm the server cache and keep today's guests in memory
   }
@@ -470,6 +476,15 @@ export default function HostApp() {
     flash(L("Testbetaling: geen uitslag. Kijk in SumUp.", "Test payment: no result. Check SumUp."), "error");
   }
 
+  // Not while the Solo picker is open: first the Solo, then the introduction.
+  const showIntro = introOpen && readerModal === null;
+  function closeIntro() {
+    setIntroOpen(false);
+    if (!host) return;
+    introSeen.current.add(host.id);
+    saveHostPrefs(host.id, { pricesIntroSeen: true });
+  }
+
   // ---- idle logout ----
   // Never during a payment on the Solo or a test payment; the full time starts again afterwards.
   idleBusy.current = step === "pay" || testPaying || invoiceWaiting;
@@ -539,6 +554,7 @@ export default function HostApp() {
     setChatOpen(false);
     setChatLog([]);
     setShowPrices(false);
+    setIntroOpen(false);
     setConfirmOut(false);
     setQuoteProblems(null);
     setRecipient(null);
@@ -1168,7 +1184,7 @@ export default function HostApp() {
         guestFirst={hasVoucher || (!!config?.cartGuest && cart.some((l) => GUEST_KINDS.has(l.kind)))}
       />
     );
-  else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" />;
+  else if (view === "vouchers") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={chooseVoucher} category="vouchers" onIntroDone={showIntro ? closeIntro : undefined} />;
   else if (view === "test") body = <VouchersView catalogue={catalogue} T={T} lang={lang} setLang={setLang} onPrices={() => setShowPrices(true)} onChoose={(p) => (p.kind === "voucher" ? chooseVoucher(p) : chooseMerch(p))} category="test" />;
   else if (view === "players")
     body = (
@@ -1176,6 +1192,7 @@ export default function HostApp() {
         hostId={host.id}
         location={location}
         onAdd={(line) => add(line)}
+        flash={flash}
         // A completed change ends the host's turn, as every sale does (Rik, 2026-12-11).
         onDone={(m) => {
           flash(m);
@@ -1592,11 +1609,12 @@ function LangSwitch({ lang, setLang }: { lang: Lang; setLang: (l: Lang) => void 
 
 type TT = (typeof TEXT)["nl"];
 
-function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang: (l: Lang) => void; onPrices: () => void; onChoose: (p: Product) => void; category: "vouchers" | "test" }) {
+function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang: (l: Lang) => void; onPrices: () => void; onChoose: (p: Product) => void; category: "vouchers" | "test"; onIntroDone?: () => void }) {
   const { catalogue, T, lang } = props;
   const items = catalogue.products.filter((p) => p.category === props.category);
   const test = props.category === "test";
   const [info, setInfo] = useState(false);
+  const tools = useRef<HTMLDivElement>(null);
   return (
     <>
       {info && (
@@ -1626,7 +1644,7 @@ function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang:
           </h1>
         </div>
         {!test && (
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <div ref={tools} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <button className="ghost" style={{ minHeight: 48 }} onClick={props.onPrices}>
               {T.roomPrices}
             </button>
@@ -1656,6 +1674,8 @@ function VouchersView(props: { catalogue: Catalogue; T: TT; lang: Lang; setLang:
           );
         })}
       </div>
+      {/* Last: its first measure needs the ref on the buttons above, which React sets in tree order. */}
+      {props.onIntroDone && <PricesIntro target={tools} lang={lang} onDone={props.onIntroDone} />}
     </>
   );
 }
@@ -2615,7 +2635,7 @@ function ReaderModal({
               {readers?.map((r) => {
                 const online = r.live ? r.live.online : null;
                 const battery = r.live?.batteryLevel ?? null;
-                const measured = battery != null ? oldReadingTime(r.live?.lastActivity) : null;
+                const measured = battery != null ? readingTime(r.live?.lastActivity) : null;
                 return (
                   <button key={r.id} className={`readerpick ${current?.id === r.id ? "on" : ""}`} onClick={() => choose(r)}>
                     <SoloArt online={online} />
@@ -2686,7 +2706,9 @@ function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const battery = live?.batteryLevel ?? null;
-  const measured = battery != null && light?.label !== "unpaired" && light?.label !== "ipad_offline" ? oldReadingTime(live?.lastActivity) : null;
+  const measured = battery != null && light?.label !== "unpaired" && light?.label !== "ipad_offline" ? readingTime(live?.lastActivity) : null;
+  // A recent level stands next to the status; an old one only in the line with its time.
+  const levelInStatus = battery != null && isRecent(live?.lastActivity) && (light?.color === "green" || light?.color === "orange");
   const problem = light && light.color !== "green" ? light.label : null;
   return (
     <>
@@ -2699,11 +2721,17 @@ function CurrentSolo({ current, onClose, onPick }: { current: ChosenReader; onCl
           <b>{current.name}</b>
           <span className="solonow" role="status">
             {soloLabel(light, L)}
-            {battery != null && isRecent(live?.lastActivity) && (light?.color === "green" || light?.color === "orange") ? ` · ${battery}%` : ""}
+            {levelInStatus ? ` · ${battery}%` : ""}
           </span>
-          {measured && <small>{L(`Laatste meting: ${battery}% om ${measured}`, `Last reading: ${battery}% at ${measured}`)}</small>}
+          {measured && (
+            <small>
+              {levelInStatus
+                ? L(`Gemeten: ${measured}`, `Measured: ${measured}`)
+                : L(`Laatste meting: ${battery}% om ${measured}`, `Last reading: ${battery}% at ${measured}`)}
+            </small>
+          )}
           {/* An old low reading may be out of date (Alchemist, 2026-12-30): check, do not claim, no alarm. */}
-          {measured && isLowBattery(battery) && <small className="warnline">{L("Kijk op de Solo", "Check the Solo")}</small>}
+          {measured && isSilent(live?.lastActivity) && isLowBattery(battery) && <small className="warnline">{L("Kijk op de Solo", "Check the Solo")}</small>}
         </div>
       </div>
       {problem && <SoloSteps problem={problem} live={live} L={L} />}
@@ -2990,7 +3018,7 @@ function SoldOutModal({ name, variant, onCancel, onReport }: { name: string; var
   );
 }
 
-type PlayersStage = "mode" | "room" | "pick" | "other" | "add";
+type PlayersStage = "mode" | "room" | "pick" | "other" | "add" | "mail";
 
 // Players: add players to an existing booking. The price difference comes from the room price
 // table (Quinbook room voucher items). Bookings come from a MOCKED route for now (/api/bookings);
@@ -3000,14 +3028,17 @@ function PlayersView({
   location,
   onAdd,
   onDone,
+  flash,
 }: {
   hostId: string;
   location: LocationId;
   onAdd: (line: Omit<CartLine, "qty">) => void;
   onDone: (message: string) => void;
+  flash: (t: string, kind?: "ok" | "error") => void;
 }) {
   const L = useL();
   const ul = useUiLang();
+  const [mailing, setMailing] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [stage, setStage] = useState<PlayersStage>("mode");
@@ -3056,7 +3087,7 @@ function PlayersView({
     setStage("add");
   };
   const back = () => {
-    const prev: Record<PlayersStage, PlayersStage> = { mode: "mode", room: "mode", other: "mode", pick: "room", add: mode === "other" ? "other" : "pick" };
+    const prev: Record<PlayersStage, PlayersStage> = { mode: "mode", room: "mode", other: "mode", mail: "mode", pick: "room", add: mode === "other" ? "other" : "pick" };
     const b = prev[stage];
     if (b === "mode") setMode(null);
     setStage(b);
@@ -3072,6 +3103,21 @@ function PlayersView({
       setMiss(true);
     } finally {
       setSearching(false);
+    }
+  }
+
+  // Quinbook mails the booker the confirmation again, with the "Manage my booking" link (Rik, 2026-12-30).
+  async function resend(b: BookingInfo) {
+    setMailing(b.ref);
+    try {
+      const res = await fetch("/api/bookings/resend", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hostId, bookingRef: b.ref }) }).catch(() => null);
+      const d = (await res?.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (d?.error === "just_sent") return flash(L("Net al verstuurd. Laat de gast ook in de spam kijken.", "Just sent already. Ask the guest to check spam too."), "error");
+      if (!res?.ok || !d?.ok) return flash(L("Mail versturen lukte niet. Probeer het opnieuw.", "Sending the email failed. Please try again."), "error");
+      flash(L(`Mail verstuurd naar ${b.maskedEmail}`, `Email sent to ${b.maskedEmail}`));
+      setStage("mode");
+    } finally {
+      setMailing(null);
     }
   }
 
@@ -3096,8 +3142,40 @@ function PlayersView({
             </button>
           ))}
         </div>
+        <div className="panel managetip">
+          <div>
+            <b>{L("Via Manage my booking kan de gast zelf wijzigingen aanbrengen zoals het aantal spelers veranderen.", "With Manage my booking guests can make changes themselves, such as changing the number of players.")}</b>
+            <p>{L("De link staat in de bevestigingsmail. Mail kwijt? Stuur hem opnieuw.", "The link is in the confirmation email. Lost it? Send it again.")}</p>
+          </div>
+          <button className="ghost" onClick={() => setStage("mail")}>
+            {L("Verstuur mail opnieuw", "Send email again")}
+          </button>
+        </div>
       </>
     );
+  if (stage === "mail") {
+    title = L("Wie krijgt de mail?", "Who gets the email?");
+    // Playing first (they are at the desk with an extra player), then still to start, then played.
+    const order = { now: 0, next: 1, done: 2 };
+    const rows = [...(list ?? [])].sort((a, b) => order[a.when] - order[b.when] || a.start.localeCompare(b.start));
+    body = (
+      <>
+        <p className="note" style={{ marginTop: 0 }}>{L("Tik op de boeking: de bevestigingsmail gaat meteen naar de boeker.", "Tap the booking: the confirmation email goes to the booker right away.")}</p>
+        {rows.map((b) => (
+          <button key={b.ref} className="guest" disabled={mailing !== null || !b.maskedEmail} onClick={() => void resend(b)}>
+            <span className="t">{hm(b.start)}</span>
+            <span>
+              <b>{b.shortName}</b> · {b.room}
+              <br />
+              <span className="e">{b.maskedEmail || L("Geen e-mailadres", "No email address")}</span>
+            </span>
+            <span className="tag">{mailing === b.ref ? L("Bezig…", "Sending…") : L("Verstuur", "Send")}</span>
+          </button>
+        ))}
+        {list !== null && !list.length && <p className="note">{L("Geen boekingen vandaag.", "No bookings today.")}</p>}
+      </>
+    );
+  }
   if (stage === "room") {
     title = L("Welke kamer?", "Which room?");
     body = (
@@ -3287,7 +3365,7 @@ function PlayersView({
   const crumbs = mode && stage !== "mode" ? `${MODES[mode][0]}${room && stage !== "room" && mode !== "other" ? ` › ${room}` : ""}` : "";
   return (
     <>
-      <LiveLoader active={list === null && (stage === "room" || stage === "pick")} label={L("Boekingen ophalen", "Fetching bookings")} onRetry={() => setBookingsKey((n) => n + 1)} onClose={() => setStage("mode")} />
+      <LiveLoader active={list === null && (stage === "room" || stage === "pick" || stage === "mail")} label={L("Boekingen ophalen", "Fetching bookings")} onRetry={() => setBookingsKey((n) => n + 1)} onClose={() => setStage("mode")} />
       <div className="top">
         <div>
           {stage !== "mode" && (
