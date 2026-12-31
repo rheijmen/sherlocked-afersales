@@ -160,4 +160,25 @@ describe.skipIf(!url)("OS sale log on real Postgres (postgres.js, prepare: false
     const cols = await pg!.unsafe("select * from aftersales_sales where sale_id = $1", [id]);
     expect(JSON.stringify(cols)).not.toMatch(/inkoop|Acme/);
   });
+
+  it("openRounds: only unfinished rounds older than the limit", async () => {
+    await pg!.unsafe("delete from aftersales_app_sessions");
+    const store = createSessionStore(sql);
+    const old = "2026-12-31T10:00:00.000Z";
+    const rows: [string, Record<string, unknown>][] = [
+      ["a", { status: "paying", createdAt: old, round: {} }],
+      ["b", { status: "paid", createdAt: old, round: {} }],
+      ["c", { status: "failed", createdAt: old, round: {} }], // not released yet
+      ["d", { status: "failed", createdAt: old, round: { releasedAt: old } }],
+      ["e", { status: "booked", createdAt: old, round: {} }],
+      ["f", { status: "paying", createdAt: old }], // an ordinary sale
+      ["g", { status: "paying", createdAt: "2026-12-31T10:20:00.000Z", round: {} }], // too recent
+    ];
+    const uuid = (k: string) => `${k.repeat(8)}-2222-4333-8444-555555555555`;
+    for (const [k] of rows) await pg!.unsafe("insert into aftersales_sales (sale_id, status, host_id, host_name, location_id, sold_at, payment_channel) values ($1, 'pending', 'h', 'TEST', 'beurs', now(), 'card')", [uuid(k)]);
+    for (const [k, state] of rows) await pg!.unsafe("insert into aftersales_app_sessions (sale_id, state) values ($1, $2::text::jsonb)", [uuid(k), JSON.stringify({ id: uuid(k), ...state })]);
+    const open = await store.openRounds("2026-12-31T10:15:00.000Z");
+    expect(open.map((s) => s.id).sort()).toEqual([uuid("a"), uuid("b"), uuid("c")]);
+    await pg!.unsafe("delete from aftersales_app_sessions");
+  });
 });

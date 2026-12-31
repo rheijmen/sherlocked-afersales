@@ -78,9 +78,10 @@ export function toOsRows(sale: Sale): { sale: OsSaleRow; lines: OsLineRow[] } {
       sale_id: sale.id,
       line_id: l.key,
       // (c) players: no item of ours, the booking ref instead.
-      product_id: l.kind === "players" ? `booking:${l.booking?.ref ?? ""}` : String(l.itemId),
+      product_id: l.kind === "players" ? `booking:${l.booking?.ref ?? ""}` : l.kind === "round" ? `room:${l.round?.iEvent ?? ""}` : String(l.itemId),
       // (e) the free-amount note never goes to OS; it stays on the Quinbook order.
-      product_name: l.kind === "free" ? "Vrij bedrag" : `${l.name}${l.size ? ` · ${l.size}` : ""}`,
+      // A round: the room only, so OS can add them up; date and players are on the Quinbook order.
+      product_name: l.kind === "free" ? "Vrij bedrag" : l.kind === "round" ? (l.round?.room ?? l.name) : `${l.name}${l.size ? ` · ${l.size}` : ""}`,
       // (d) every line of a Test Account sale is category "test".
       category_id: sale.testHost ? "test" : l.category,
       quantity: l.qty,
@@ -211,6 +212,17 @@ export function createSessionStore(sql: SqlClient) {
       );
       return rows.map((r) => parse([r])!).filter(Boolean);
     },
+    /** Rounds the sweep still has to look at: not settled, or failed and not yet undone in Quinbook. */
+    async openRounds(before: string) {
+      const rows = await sql.query(
+        `select state from aftersales_app_sessions
+         where jsonb_typeof(${STATE}->'round') = 'object' and ${STATE}->>'createdAt' < $1
+           and (${STATE}->>'status' in ('paying', 'paid') or (${STATE}->>'status' = 'failed' and ${STATE}->'round'->>'releasedAt' is null))
+         order by updated_at limit 20`,
+        [before],
+      );
+      return rows.map((r) => parse([r])!).filter(Boolean);
+    },
     /** Voucher codes are kept only while a sale is in flight: drop state 7 days after it ended. */
     async purgeFinished(days = 7) {
       await sql.query(
@@ -275,6 +287,7 @@ export function createOsSaleLog(sql: SqlClient, opts: { onSyncError?: (saleId: s
     },
     findByClientSaleId: (c) => sessions.findByClientSaleId(c),
     openInvoices: (h) => sessions.openInvoices(h),
+    openRounds: (b) => sessions.openRounds(b),
   };
 }
 

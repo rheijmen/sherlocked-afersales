@@ -5,6 +5,7 @@ import { bookingByRef, guestDirectory } from "@/lib/guests";
 import { sumupProvider } from "@/lib/payment/sumup";
 import { findHost } from "@/lib/hosts";
 import { quinbookOrderBooker } from "@/lib/quinbook/orders";
+import { quinbookRoundBooker } from "@/lib/quinbook/round-booker";
 import { quinbookInvoiceSender } from "@/lib/quinbook/invoice";
 import { playersQuotesFor } from "./pricing";
 import { isPairedReader, readerStatus } from "@/lib/readers";
@@ -45,6 +46,9 @@ export const memorySaleLog: SaleLog = {
   async openInvoices(hostId) {
     return [...sales.values()].filter((s) => s.hostId === hostId && s.status === "booked" && (s.invoice?.status === "pending" || s.invoice?.status === "failed")).map((s) => structuredClone(s));
   },
+  async openRounds(before) {
+    return [...sales.values()].filter((s) => s.round && s.createdAt < before && (s.status === "paying" || s.status === "paid" || (s.status === "failed" && !s.round.releasedAt))).map((s) => structuredClone(s));
+  },
 };
 
 // Sale log choice: OS_SALES_LOG_ENABLED (off by default) + DATABASE_URL -> the OS database
@@ -69,6 +73,7 @@ const lazyLog: SaleLog = {
   get: async (id) => (await saleLog()).get(id),
   findByClientSaleId: async (c) => (await saleLog()).findByClientSaleId(c),
   openInvoices: async (h) => (await saleLog()).openInvoices?.(h) ?? [],
+  openRounds: async (b) => (await saleLog()).openRounds?.(b) ?? [],
 };
 
 export const saleService = createSaleService({
@@ -86,6 +91,7 @@ export const saleService = createSaleService({
   guests: guestDirectory,
   bookings: bookingByRef,
   playersQuotes: playersQuotesFor,
+  rounds: quinbookRoundBooker,
   newId: () => randomUUID(),
   // Same cap and default as the SumUp provider (src/lib/payment/sumup.ts).
   // Invalid value: null, and the sale service refuses every card payment (payment_misconfigured).

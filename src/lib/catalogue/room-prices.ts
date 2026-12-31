@@ -31,7 +31,7 @@ const isWeekdays = (name: string) => /^\s*weekdays?\s*$/i.test(name);
 const isWeekend = (name: string) => /weekend|holiday/i.test(name);
 
 /** Per player count: the current total price in cents (type total, enabled, valid now, single count). */
-function priceByPlayers(rows: QbPoolPriceRow[], now: Date): Map<number, number> {
+export function priceByPlayers(rows: QbPoolPriceRow[], now: Date): Map<number, number> {
   const t = now.getTime();
   const best = new Map<number, { cents: number; from: number }>();
   for (const r of rows) {

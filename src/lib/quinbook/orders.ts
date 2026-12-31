@@ -1,6 +1,7 @@
 import "server-only";
 import { HOSTS } from "@/config/app";
-import { quinbookGet, quinbookWrite } from "./client";
+import { QuinbookError, quinbookGet, quinbookWrite } from "./client";
+import { assertOwnCart, dropCart, openOwnCart, withCartLock } from "./own-cart";
 import { commitAddPlayers } from "./players";
 import { parseLiveRef } from "@/lib/order/live-ref";
 import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher, NotBookableReason } from "@/lib/order/types";
@@ -9,7 +10,7 @@ import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher, NotBookab
 // Every write goes through quinbookWrite, which refuses while ORDERS_ENABLED is off.
 //
 // Proven on 2026-12-06/08 (docs/streams/quinbook.md Q4, e2e spike, order 11895121):
-//   POST /v2/order/cart/items            { iSku, quantity }                 -> { iCart }
+//   POST /v2/order/cart/items            { iSku, quantity }                 -> { iCart }  (own-cart.ts)
 //   GET  /v2/order/cart/{iCart}/calculate
 //   POST /v2/order/cart/{iCart}/checkout  { customer: { iCustomer }, paymentHandler: "onsite", silent: false, internalInfo }
 //   POST /v2/order/{iOrder}/payments      { amount, paymentHandler: "sumup", reference: <SumUp transaction code> }
@@ -20,7 +21,6 @@ import type { OrderBooker, BookOrderInput, BookedOrder, IssuedVoucher, NotBookab
 //   - turning a guest email into a customer (iCustomer): lookup or create. Not implemented.
 //   - the voucher code / value / valid-until field names on issuedCoupons.
 
-type CartResponse = { iCart: number };
 type CheckoutResponse = { iOrder: number; orderNumber?: string };
 type OrderResponse = {
   iOrder: number;
@@ -65,7 +65,8 @@ export function customerRoute(
   env: Record<string, string | undefined> = process.env,
 ): CustomerRoute {
   if (input.hostIsTest) return { iCustomer: TEST_CUSTOMER_ID, silent: false, route: "test" };
-  const hasVoucher = input.lines.some((l) => l.kind === "voucher");
+  // A round ("Nog een ronde") is always booked on the guest's own account, like a voucher.
+  const hasVoucher = input.lines.some((l) => l.kind === "voucher" || l.kind === "round");
   // CART_GUEST_REQUIRED (Rik 2026-12-16): every product sale goes to the chosen guest's account, as a
   // voucher does (R1 / R3, Quinbook mails them). R2 walk-in is then never reached.
   if (hasVoucher || on(env.CART_GUEST_REQUIRED)) {
@@ -86,7 +87,7 @@ export function customerRoute(
 }
 
 // Lines that create a NEW Quinbook order (cart + checkout), which needs a Quinbook customer.
-const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway"]);
+const NEW_ORDER_KINDS = new Set(["voucher", "merch", "free", "giveaway", "round"]);
 
 /**
  * Players (adding players to a booking, paid on the Solo) is behind PLAYERS_ENABLED, default off
@@ -144,6 +145,8 @@ export const quinbookOrderBooker: OrderBooker = {
         transactionCode: input.transactionCode,
       });
     }
+    // A round has its own path (src/lib/quinbook/rounds.ts): its order exists before the payment.
+    if (input.lines.some((l) => l.kind === "round")) throw new Error("round: cannot be booked as a product order");
     if (input.lines.some((l) => l.kind === "free" && !l.sku)) throw new Error('Quinbook item "Vrij bedrag 9%" / "Vrij bedrag 21%" is missing');
     const route = customerRoute({
       hostIsTest: HOSTS.some((h) => h.test && h.id === input.hostId),
@@ -155,38 +158,47 @@ export const quinbookOrderBooker: OrderBooker = {
     if ("refused" in route) throw new CustomerResolutionNotImplemented();
     // R3: the existing customer with this email, else a new one created by the checkout.
     const customer = route.route === "email" ? await customerForEmail(route.email, route.name, input.saleId) : { iCustomer: route.iCustomer };
-    let iCart: number | null = null;
-    for (const line of input.lines) {
+    const items = input.lines.map((line) => {
       // Free amount: the line price is set with manualAdjustment (absolute line price, proven
       // 2026-12-08 on a cart: docs/streams/quinbook.md), the host's note as its notice.
       // Giveaway (promo): same item, line price 0 via manualAdjustment, marked "Giveaway".
       // UNPROVEN: whether manualAdjustment 0 is applied or read as "no adjustment" (docs/streams/app.md).
-      const item =
-        line.kind === "free"
-          ? { iSku: line.sku, quantity: 1, manualAdjustment: line.priceCents / 100, manualAdjustmentNotice: line.note }
-          : line.kind === "giveaway"
-            ? { iSku: line.sku, quantity: line.qty, manualAdjustment: 0, manualAdjustmentNotice: "Giveaway" }
-            : { iSku: line.sku, quantity: line.qty };
-      const res: CartResponse = await quinbookWrite<CartResponse>("POST", "/v2/order/cart/items", iCart ? { iCart, ...item } : item);
-      iCart = res.iCart;
-    }
-    if (!iCart) throw new Error("Quinbook returned no cart");
-    const checkout = await quinbookWrite<CheckoutResponse>(
-      "POST",
-      `/v2/order/cart/${iCart}/checkout`,
-      {
-        customer,
-        paymentHandler: "onsite",
-        // Test contact, R1 (booker) and R3 (typed address): Quinbook mails the confirmation with the voucher PDF. R2 walk-in: no mail.
-        silent: route.silent,
-        internalInfo: [
-          `host-app sale=${input.saleId} host=${input.hostId} location=${input.location}${input.device ? ` device="${input.device}"` : ""} sumup=${input.transactionCode ?? "none (EUR 0.00)"}`,
-          ...input.lines.filter((l) => l.kind === "giveaway").map((l) => `Giveaway ${l.qty}x ${l.name} (host ${input.hostId})`),
-          ...input.lines.filter((l) => l.kind === "free").map((l) => `Vrij bedrag ${l.taxRate}% EUR ${(l.priceCents / 100).toFixed(2)}: ${l.note} (host ${input.hostId})`),
-        ].join("\n"),
-      },
-      `checkout-${input.saleId}`,
-    );
+      return line.kind === "free"
+        ? { iSku: line.sku, quantity: 1, manualAdjustment: line.priceCents / 100, manualAdjustmentNotice: line.note }
+        : line.kind === "giveaway"
+          ? { iSku: line.sku, quantity: line.qty, manualAdjustment: 0, manualAdjustmentNotice: "Giveaway" }
+          : { iSku: line.sku, quantity: line.qty };
+    });
+    // One cart at a time, and only our own lines in it (own-cart.ts).
+    const checkout = await withCartLock(async () => {
+      const iCart = await openOwnCart(items[0]);
+      let sent = false;
+      try {
+        for (const item of items.slice(1)) await quinbookWrite("POST", "/v2/order/cart/items", { iCart, ...item });
+        await assertOwnCart(iCart, items);
+        sent = true;
+        return await quinbookWrite<CheckoutResponse>(
+          "POST",
+          `/v2/order/cart/${iCart}/checkout`,
+          {
+            customer,
+            paymentHandler: "onsite",
+            // Test contact, R1 (booker) and R3 (typed address): Quinbook mails the confirmation with the voucher PDF. R2 walk-in: no mail.
+            silent: route.silent,
+            internalInfo: [
+              `host-app sale=${input.saleId} host=${input.hostId} location=${input.location}${input.device ? ` device="${input.device}"` : ""} sumup=${input.transactionCode ?? "none (EUR 0.00)"}`,
+              ...input.lines.filter((l) => l.kind === "giveaway").map((l) => `Giveaway ${l.qty}x ${l.name} (host ${input.hostId})`),
+              ...input.lines.filter((l) => l.kind === "free").map((l) => `Vrij bedrag ${l.taxRate}% EUR ${(l.priceCents / 100).toFixed(2)}: ${l.note} (host ${input.hostId})`),
+            ].join("\n"),
+          },
+          `checkout-${input.saleId}`,
+        );
+      } catch (e) {
+        // Leave no cart behind for the next sale. Not after a checkout without an answer: that may have worked.
+        if (!sent || (e instanceof QuinbookError && e.status >= 400 && e.status < 500)) await dropCart(iCart);
+        throw e;
+      }
+    });
     // Nothing paid (giveaway only): no payment to record.
     if (input.amountCents > 0)
       await quinbookWrite(
@@ -233,7 +245,7 @@ export function splitName(name: string): { firstName: string; lastName: string }
   return { firstName: parts[0] ?? "", lastName: parts.slice(1).join(" ") || "-" };
 }
 
-async function customerForEmail(email: string, name: string, saleId: string): Promise<{ iCustomer: number } | { firstName: string; lastName: string; emailAddress: string; language: string }> {
+export async function customerForEmail(email: string, name: string, saleId: string): Promise<{ iCustomer: number } | { firstName: string; lastName: string; emailAddress: string; language: string }> {
   const to = new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().slice(0, 10);
   let rows: CustomerSearchRow[];
   try {

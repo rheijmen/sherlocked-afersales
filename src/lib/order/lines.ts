@@ -6,6 +6,7 @@ export function sanitizeLines(raw: unknown): CartLineInput[] {
   return raw.map((l): CartLineInput => {
     const o = (l ?? {}) as Record<string, unknown>;
     if (o.type === "tip") return { type: "tip", amountCents: Number(o.amountCents) };
+    if (o.type === "round") return { type: "round", slotId: Number(o.slotId), start: String(o.start ?? ""), players: Number(o.players), priceCents: Number(o.priceCents) };
     if (o.type === "players") return { type: "players", bookingRef: String(o.bookingRef ?? ""), add: Number(o.add), priceCents: Number(o.priceCents) };
     if (o.type === "free")
       return { type: "free", id: String(o.id ?? ""), amountCents: Number(o.amountCents), vat: Number(o.vat) as 9 | 21, note: String(o.note ?? "") };

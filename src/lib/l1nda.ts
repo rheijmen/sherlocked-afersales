@@ -100,3 +100,14 @@ export async function rosterPeople(opts: { layerNames: string[]; todayLayers: st
   }
   return [...people.values()];
 }
+
+/**
+ * Shifts per layer between two dates (YYYY-MM-DD, at most 31 days), for "is there a host on this room?".
+ * Only layer name and times leave this module, never who works.
+ */
+export async function layerShifts(from: string, to: string): Promise<{ layer: string; from: string; to: string }[]> {
+  type Row = { shifts?: { layer?: { name?: string | null } | null; datetime_from?: string | null; datetime_to?: string | null }[] | null };
+  const r = await get<{ data?: { employees?: Row[] } }>(`/api/metrics/affiliates/1/employees/?from=${from}&to=${to}&include_shifts=true`);
+  if (!Array.isArray(r.data?.employees)) throw new L1ndaError("L1nda gave no roster", "unreachable");
+  return r.data.employees.flatMap((e) => (e.shifts ?? []).flatMap((s) => (s.layer?.name && s.datetime_from && s.datetime_to ? [{ layer: s.layer.name, from: s.datetime_from, to: s.datetime_to }] : [])));
+}
